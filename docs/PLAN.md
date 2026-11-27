@@ -182,3 +182,18 @@ house-plan/
 - **Shopping / BOM CSV** export.
 - Full portable **`.zip` project backup & restore** bundling SQLite project records plus all referenced blueprints, `.glb` meshes, and custom PBR textures.
 - **Phase 6 Verification Gate:** Export a `1:50` PDF floor plan and check measured scale, export BOM CSV, and round-trip a `.zip` project backup.
+
+---
+
+## 10. Implementation Pipeline & Quality Gates
+
+- **Phase 0 — Design System & Visual Mockup Gate:** Establish [DESIGN.md](./DESIGN.md) (semantic CSS tokens, spatial CAD UX standards, typography, component hierarchy) and approve high-fidelity visual mockups (Stitch) before implementing React UI.
+- **Git Workflow:** Feature branch per phase (`phase-1-shell`, `phase-2-cad-catalog`, etc.), atomic commits per vertical slice (`shared` → `server` → `web`); merge to `main` and tag (`v0.1-phase-1`, etc.) only after user hands-on testing & sign-off.
+- **Four-Layer Automated Verification Gate:**
+  1. **Static Safety:** Strict TypeScript (`tsc --noEmit`) across `packages/shared`, `apps/server`, and `apps/web`, shared Zod schemas, and ESLint.
+  2. **Pure CAD Math Unit Tests (`vitest` in `packages/shared`):** Integer-`mm` units, wall miter joins, opening bounds, room polygon areas, stair ergonomics math, and snapping/collision/clearance math.
+  3. **Server API & Persistence Integration Tests (`vitest` + Fastify `inject()` + temp SQLite):** Project CRUD, blueprint/asset uploads, `.zip` archives, and offline contract mocks for AI adapters.
+  4. **Visual & UX Polish Gate (Live Browser Audit):** Start the real dev stack (`npm run dev`), drive core flows in Chrome, verify zero console/WebGL errors, and inspect rendered screenshots across key states (Dashboard populated & empty, 3D Orbit, Top-Down Plan, Multi-Floor Ghost, active tool HUD, inspector & modals) at `1440×900` and `1280×800` for visual hierarchy, contrast, zero overlap/clipping, and responsive micro-interactions.
+- **Live External API Verification Policy:** Commit `.env.example` in Phase 1; keep Phases 1–2 zero-key. Prompt for real API keys right when Phase 3 begins (`GEMINI_API_KEY` + chosen Image-to-3D key) and run dedicated live tests (`npm run test:ai:live` + live UI upload), plus live CC0 PBR fetch tests in Phase 4, while routine `npm run check` remains fast and credit-free via contract mocks.
+- **Dev Ergonomics & Seed Fixture:** Single root `npm run dev` (shared TypeScript watch + Fastify + Vite proxy) and idempotent `npm run seed:demo` seeding `Demo — Two-Story Residence`.
+

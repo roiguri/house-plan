@@ -8,7 +8,7 @@ interface BuilderState {
   positions: number[];
   normals: number[];
   uvs: number[];
-  indicesByGroup: [number[], number[], number[]];
+  indicesByGroup: [number[], number[], number[], number[]];
   vertexCount: number;
 }
 
@@ -17,7 +17,7 @@ function createBuilder(): BuilderState {
     positions: [],
     normals: [],
     uvs: [],
-    indicesByGroup: [[], [], []],
+    indicesByGroup: [[], [], [], []],
     vertexCount: 0,
   };
 }
@@ -41,7 +41,7 @@ function pushVertex(
 
 function addTriangle(
   b: BuilderState,
-  groupIndex: 0 | 1 | 2,
+  groupIndex: 0 | 1 | 2 | 3,
   p0: THREE.Vector3,
   p1: THREE.Vector3,
   p2: THREE.Vector3,
@@ -72,7 +72,7 @@ function addTriangle(
 
 function addQuad(
   b: BuilderState,
-  groupIndex: 0 | 1 | 2,
+  groupIndex: 0 | 1 | 2 | 3,
   p0: THREE.Vector3,
   p1: THREE.Vector3,
   p2: THREE.Vector3,
@@ -280,10 +280,10 @@ export function buildWallGeometry(
   const erH = er0.clone().setY(hM);
   const srH = sr0.clone().setY(hM);
 
-  // 2. Top Cap (y = wall.heightMm)
+  // 2. Top Cap (y = wall.heightMm) -> distinct section-cut material group 3
   addQuad(
     b,
-    2,
+    3,
     slH,
     elH,
     erH,
@@ -460,6 +460,7 @@ export function buildWallGeometry(
     ...b.indicesByGroup[0],
     ...b.indicesByGroup[1],
     ...b.indicesByGroup[2],
+    ...b.indicesByGroup[3],
   ];
 
   const geom = new THREE.BufferGeometry();
@@ -469,7 +470,7 @@ export function buildWallGeometry(
   geom.setIndex(mergedIndices);
 
   let offset = 0;
-  for (let g = 0; g < 3; g++) {
+  for (let g = 0; g < 4; g++) {
     const count = b.indicesByGroup[g]!.length;
     if (count > 0) {
       geom.addGroup(offset, count, g);

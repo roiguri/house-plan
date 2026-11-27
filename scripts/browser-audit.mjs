@@ -201,7 +201,7 @@ async function main() {
     // 1. Projects Dashboard (1440x900)
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto(url, { waitUntil: 'load', timeout: 30_000 });
-    await page.getByRole('button', { name: 'Demo — Two-Story Residence', exact: true }).waitFor({ timeout: 15_000 });
+    await page.getByRole('button', { name: /^Demo [—-] Two-Story Residence$/ }).first().waitFor({ timeout: 15_000 });
     await page.getByText('160.0 m²').first().waitFor({ timeout: 5_000 });
     await page.screenshot({ path: path.join(outDir, 'audit-01-dashboard-1440.png') });
     console.log('1/8 Dashboard (1440x900) OK');
@@ -217,7 +217,7 @@ async function main() {
     console.log('2/8 New Project Modal OK');
 
     // 3. Open Demo Residence — 3D Orbit View (1440x900)
-    await page.getByRole('button', { name: 'Demo — Two-Story Residence', exact: true }).click();
+    await page.getByRole('button', { name: /^Demo [—-] Two-Story Residence$/ }).first().click();
     await page.locator('canvas').waitFor({ timeout: 10_000 });
     await page.getByText('Living & Dining').waitFor({ timeout: 10_000 });
     await page.getByText('Kitchen').waitFor({ timeout: 5_000 });

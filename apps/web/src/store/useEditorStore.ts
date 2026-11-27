@@ -182,14 +182,14 @@ export interface EditorState {
     options?: { kind?: WallKind; thicknessMm?: number; heightMm?: number; select?: boolean },
   ) => Wall | null;
   addRoomRectangle: (cornerA: Point2DMm, cornerB: Point2DMm, kind?: WallKind) => void;
-  updateWall: (wallId: string, patch: { thicknessMm?: number; heightMm?: number; kind?: WallKind; lengthMm?: number; angleDeg?: number }) => void;
+  updateWall: (wallId: string, patch: { thicknessMm?: number; heightMm?: number; kind?: WallKind; lengthMm?: number; angleDeg?: number; locked?: boolean }) => void;
   moveWallEndpoint: (wallId: string, endpoint: 'start' | 'end', nextPoint: Point2DMm, pushHistory?: boolean) => void;
   deleteWall: (wallId: string) => void;
 
   addOpening: (wallId: string, offsetAlongWallMm: number, kind: OpeningKind) => Opening | null;
   updateOpening: (
     openingId: string,
-    patch: Partial<Pick<Opening, 'kind' | 'offsetAlongWallMm' | 'widthMm' | 'heightMm' | 'sillHeightMm' | 'hingeSide' | 'swingDirection' | 'swingAngleDeg'>>,
+    patch: Partial<Pick<Opening, 'kind' | 'offsetAlongWallMm' | 'widthMm' | 'heightMm' | 'sillHeightMm' | 'hingeSide' | 'swingDirection' | 'swingAngleDeg' | 'locked'>>,
   ) => void;
   deleteOpening: (openingId: string) => void;
 
@@ -652,10 +652,16 @@ export const useEditorStore = create<EditorState>((set, get) => ({
 
   updateWall(wallId, patch) {
     let clampedNotice: string | null = null;
+    let blockedLocked = false;
     get().mutateProject((p) =>
       updateActiveFloorInProject(p, (floor) => {
         const wall = floor.walls.find((w) => w.id === wallId);
         if (!wall) return floor;
+
+        if (wall.locked && patch.locked === undefined) {
+          blockedLocked = true;
+          return floor;
+        }
 
         let nextEnd = { ...wall.end };
         const currentLen = Math.max(100, wallLengthMm(wall));
@@ -684,6 +690,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
               ? Math.max(500, Math.min(8000, Math.round(patch.heightMm)))
               : wall.heightMm,
           kind: patch.kind ?? wall.kind,
+          locked: patch.locked ?? wall.locked,
         };
 
         // Re-clamp openings on this wall to keep geometry strictly valid.
@@ -713,7 +720,9 @@ export const useEditorStore = create<EditorState>((set, get) => ({
         };
       }),
     );
-    if (clampedNotice) {
+    if (blockedLocked) {
+      get().pushToast('warning', 'Wall is locked — unlock it in the Inspector to edit.');
+    } else if (clampedNotice) {
       get().pushToast('warning', clampedNotice);
     }
   },
@@ -723,7 +732,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       (p) =>
         updateActiveFloorInProject(p, (floor) => {
           const wall = floor.walls.find((w) => w.id === wallId);
-          if (!wall) return floor;
+          if (!wall || wall.locked) return floor;
           const rounded = { x: Math.round(nextPoint.x), z: Math.round(nextPoint.z) };
           const candidate: Wall = {
             ...wall,
@@ -741,6 +750,15 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   },
 
   deleteWall(wallId) {
+    const project = get().project;
+    if (project) {
+      const floor = getActiveFloorFromProject(project);
+      const wall = floor.walls.find((w) => w.id === wallId);
+      if (wall?.locked) {
+        get().pushToast('warning', 'Wall is locked — unlock it in the Inspector before deleting.');
+        return;
+      }
+    }
     get().mutateProject((p) =>
       updateActiveFloorInProject(p, (floor) => ({
         ...floor,
@@ -804,8 +822,24 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       updateActiveFloorInProject(p, (floor) => {
         const current = floor.openings.find((o) => o.id === openingId);
         if (!current) return floor;
+        if (current.locked && patch.locked === undefined) {
+          feedback = {
+            tone: 'warning',
+            message: 'Opening is locked — unlock it in the Inspector to edit.',
+          };
+          return floor;
+        }
         const wall = floor.walls.find((w) => w.id === current.wallId);
         if (!wall) return floor;
+
+        if (patch.locked !== undefined && Object.keys(patch).length === 1) {
+          return {
+            ...floor,
+            openings: floor.openings.map((o) =>
+              o.id === openingId ? { ...o, locked: patch.locked } : o,
+            ),
+          };
+        }
 
         const nextCandidate: Opening = {
           ...current,
@@ -853,6 +887,15 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   },
 
   deleteOpening(openingId) {
+    const project = get().project;
+    if (project) {
+      const floor = getActiveFloorFromProject(project);
+      const current = floor.openings.find((o) => o.id === openingId);
+      if (current?.locked) {
+        get().pushToast('warning', 'Opening is locked — unlock it in the Inspector before deleting.');
+        return;
+      }
+    }
     get().mutateProject((p) =>
       updateActiveFloorInProject(p, (floor) => ({
         ...floor,
@@ -888,34 +931,50 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   },
 
   updateStair(stairId, patch) {
+    let blockedLocked = false;
     get().mutateProject((p) =>
       updateActiveFloorInProject(p, (floor) => ({
         ...floor,
-        stairs: floor.stairs.map((st) =>
-          st.id === stairId
-            ? {
-                ...st,
-                ...patch,
-                widthMm:
-                  patch.widthMm !== undefined
-                    ? Math.max(600, Math.round(patch.widthMm))
-                    : st.widthMm,
-                runMm:
-                  patch.runMm !== undefined ? Math.max(1000, Math.round(patch.runMm)) : st.runMm,
-                riseMm:
-                  patch.riseMm !== undefined ? Math.max(500, Math.round(patch.riseMm)) : st.riseMm,
-                riserCount:
-                  patch.riserCount !== undefined
-                    ? Math.max(2, Math.min(60, Math.round(patch.riserCount)))
-                    : st.riserCount,
-              }
-            : st,
-        ),
+        stairs: floor.stairs.map((st) => {
+          if (st.id !== stairId) return st;
+          if (st.locked && patch.locked === undefined) {
+            blockedLocked = true;
+            return st;
+          }
+          return {
+            ...st,
+            ...patch,
+            widthMm:
+              patch.widthMm !== undefined
+                ? Math.max(600, Math.round(patch.widthMm))
+                : st.widthMm,
+            runMm:
+              patch.runMm !== undefined ? Math.max(1000, Math.round(patch.runMm)) : st.runMm,
+            riseMm:
+              patch.riseMm !== undefined ? Math.max(500, Math.round(patch.riseMm)) : st.riseMm,
+            riserCount:
+              patch.riserCount !== undefined
+                ? Math.max(2, Math.min(60, Math.round(patch.riserCount)))
+                : st.riserCount,
+          };
+        }),
       })),
     );
+    if (blockedLocked) {
+      get().pushToast('warning', 'Staircase is locked — unlock it in the Inspector to edit.');
+    }
   },
 
   deleteStair(stairId) {
+    const project = get().project;
+    if (project) {
+      const floor = getActiveFloorFromProject(project);
+      const stair = floor.stairs.find((st) => st.id === stairId);
+      if (stair?.locked) {
+        get().pushToast('warning', 'Staircase is locked — unlock it in the Inspector before deleting.');
+        return;
+      }
+    }
     get().mutateProject((p) =>
       updateActiveFloorInProject(p, (floor) => ({
         ...floor,
@@ -947,26 +1006,42 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   },
 
   updateSlabCutout(cutoutId, patch) {
+    let blockedLocked = false;
     get().mutateProject((p) =>
       updateActiveFloorInProject(p, (floor) => ({
         ...floor,
-        slabCutouts: floor.slabCutouts.map((c) =>
-          c.id === cutoutId
-            ? {
-                ...c,
-                ...patch,
-                widthMm:
-                  patch.widthMm !== undefined ? Math.max(300, Math.round(patch.widthMm)) : c.widthMm,
-                depthMm:
-                  patch.depthMm !== undefined ? Math.max(300, Math.round(patch.depthMm)) : c.depthMm,
-              }
-            : c,
-        ),
+        slabCutouts: floor.slabCutouts.map((c) => {
+          if (c.id !== cutoutId) return c;
+          if (c.locked && patch.locked === undefined) {
+            blockedLocked = true;
+            return c;
+          }
+          return {
+            ...c,
+            ...patch,
+            widthMm:
+              patch.widthMm !== undefined ? Math.max(300, Math.round(patch.widthMm)) : c.widthMm,
+            depthMm:
+              patch.depthMm !== undefined ? Math.max(300, Math.round(patch.depthMm)) : c.depthMm,
+          };
+        }),
       })),
     );
+    if (blockedLocked) {
+      get().pushToast('warning', 'Cutout is locked — unlock it in the Inspector to edit.');
+    }
   },
 
   deleteSlabCutout(cutoutId) {
+    const project = get().project;
+    if (project) {
+      const floor = getActiveFloorFromProject(project);
+      const cutout = floor.slabCutouts.find((c) => c.id === cutoutId);
+      if (cutout?.locked) {
+        get().pushToast('warning', 'Cutout is locked — unlock it in the Inspector before deleting.');
+        return;
+      }
+    }
     get().mutateProject((p) =>
       updateActiveFloorInProject(p, (floor) => ({
         ...floor,

@@ -98,7 +98,7 @@ describe('buildWallGeometry & buildRoomSlabGeometry (BVH / outward normals)', ()
     const geom = buildWallGeometry(walls[0]!, fp1, openings);
 
     assertFiniteValidGeometry(geom);
-    expect(geom.groups.length).toBe(3);
+    expect(geom.groups.length).toBe(4);
 
     // Check left/right group normals match outward wall normals (-Z is leftNormal for +X wall, +Z is right)
     const norm = geom.getAttribute('normal');

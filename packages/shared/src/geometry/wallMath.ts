@@ -23,6 +23,7 @@ export interface WallFootprint {
 export interface SnapResult {
   point: Point2DMm;
   snappedTo: 'endpoint' | 'wall' | 'grid' | 'none';
+  snappedWallId?: string;
 }
 
 export interface OpeningValidationResult {
@@ -92,12 +93,14 @@ export function snapPoint2D(
   pt: Point2DFloat,
   walls: Wall[],
   gridStepMm: number,
-  endpointSnapRadiusMm = 180,
+  endpointSnapRadiusMm = 300,
+  excludeWallId?: string,
 ): SnapResult {
   let bestEndpoint: Point2DMm | null = null;
   let bestEndpointDist = endpointSnapRadiusMm;
 
   for (const wall of walls) {
+    if (wall.id === excludeWallId) continue;
     for (const candidate of [wall.start, wall.end]) {
       const dist = Math.hypot(pt.x - candidate.x, pt.z - candidate.z);
       if (dist <= bestEndpointDist) {
@@ -111,16 +114,19 @@ export function snapPoint2D(
   }
 
   let bestWallPt: Point2DMm | null = null;
-  let bestWallDist = endpointSnapRadiusMm * 0.75;
+  let bestWallId: string | undefined;
+  let bestWallDist = endpointSnapRadiusMm * 0.8;
   for (const wall of walls) {
+    if (wall.id === excludeWallId) continue;
     const proj = projectPointOntoSegment(pt, wall.start, wall.end);
     if (proj.perpDistMm <= bestWallDist) {
       bestWallDist = proj.perpDistMm;
       bestWallPt = { x: Math.round(proj.projected.x), z: Math.round(proj.projected.z) };
+      bestWallId = wall.id;
     }
   }
-  if (bestWallPt) {
-    return { point: bestWallPt, snappedTo: 'wall' };
+  if (bestWallPt && bestWallId) {
+    return { point: bestWallPt, snappedTo: 'wall', snappedWallId: bestWallId };
   }
 
   if (gridStepMm > 0) {

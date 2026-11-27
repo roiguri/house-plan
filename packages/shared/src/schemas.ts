@@ -37,6 +37,7 @@ export const WallSchema = z.object({
   thicknessMm: PositiveIntMmSchema,
   heightMm: PositiveIntMmSchema,
   kind: WallKindSchema,
+  locked: z.boolean().optional(),
   materialLeftId: z.string().optional(),
   materialRightId: z.string().optional(),
 });
@@ -56,6 +57,7 @@ export const OpeningSchema = z.object({
   hingeSide: z.enum(['left', 'right']),
   swingDirection: z.enum(['inward', 'outward']),
   swingAngleDeg: z.number().min(0).max(180),
+  locked: z.boolean().optional(),
 });
 export type Opening = z.infer<typeof OpeningSchema>;
 
@@ -69,6 +71,7 @@ export const StairSchema = z.object({
   riseMm: PositiveIntMmSchema,
   riserCount: z.number().int().min(2).max(60),
   autoCutSlabAbove: z.boolean(),
+  locked: z.boolean().optional(),
 });
 export type Stair = z.infer<typeof StairSchema>;
 
@@ -79,6 +82,7 @@ export const SlabCutoutSchema = z.object({
   depthMm: PositiveIntMmSchema,
   rotationDeg: z.number().finite(),
   label: z.string().optional(),
+  locked: z.boolean().optional(),
 });
 export type SlabCutout = z.infer<typeof SlabCutoutSchema>;
 

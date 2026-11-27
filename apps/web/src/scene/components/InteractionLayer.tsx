@@ -22,6 +22,83 @@ import { publishLiveDrawBadge } from './SceneHtmlOverlay';
 
 const MM_TO_M = 0.001;
 
+function intersectRayWithSegment(
+  origin: Point2DMm,
+  dir: { x: number; z: number },
+  a: Point2DMm,
+  b: Point2DMm,
+): Point2DMm | null {
+  const sx = b.x - a.x;
+  const sz = b.z - a.z;
+  const det = -dir.x * sz + dir.z * sx;
+  if (Math.abs(det) < 1e-6) return null;
+  const rhsX = a.x - origin.x;
+  const rhsZ = a.z - origin.z;
+  const tRay = (-rhsX * sz + rhsZ * sx) / det;
+  const uSeg = (dir.x * rhsZ - dir.z * rhsX) / det;
+  if (tRay <= 0 || uSeg < 0 || uSeg > 1) return null;
+  return {
+    x: Math.round(origin.x + dir.x * tRay),
+    z: Math.round(origin.z + dir.z * tRay),
+  };
+}
+
+function resolveSnapForWallTool(
+  rawMm: Point2DMm,
+  walls: Wall[],
+  gridStep: number,
+  wallChainStart: Point2DMm | null,
+  shiftHeld: boolean,
+  excludeWallId?: string,
+): ReturnType<typeof snapPoint2D> {
+  const snapped = snapPoint2D(rawMm, walls, gridStep, undefined, excludeWallId);
+  if (!wallChainStart || snapped.snappedTo === 'endpoint') {
+    return snapped;
+  }
+
+  const dx = snapped.point.x - wallChainStart.x;
+  const dz = snapped.point.z - wallChainStart.z;
+  if (dx === 0 && dz === 0) {
+    return snapped;
+  }
+  const deg = (Math.atan2(dz, dx) * 180) / Math.PI;
+  const nearest90 = Math.round(deg / 90) * 90;
+
+  // Preserve wall-to-wall contact when snapping near another wall centerline
+  if (snapped.snappedTo === 'wall') {
+    if (!shiftHeld && snapped.snappedWallId && Math.abs(deg - nearest90) <= 6) {
+      const targetWall = walls.find((w) => w.id === snapped.snappedWallId);
+      if (targetWall) {
+        const rad = (nearest90 * Math.PI) / 180;
+        const orthoHit = intersectRayWithSegment(
+          wallChainStart,
+          { x: Math.cos(rad), z: Math.sin(rad) },
+          targetWall.start,
+          targetWall.end,
+        );
+        if (orthoHit) {
+          return { ...snapped, point: orthoHit };
+        }
+      }
+    }
+    return snapped;
+  }
+
+  if (shiftHeld) {
+    return {
+      ...snapped,
+      point: constrainWallAngle(wallChainStart, snapped.point, 15),
+    };
+  }
+  if (Math.abs(deg - nearest90) <= 4) {
+    return {
+      ...snapped,
+      point: constrainWallAngle(wallChainStart, snapped.point, 90),
+    };
+  }
+  return snapped;
+}
+
 interface InteractionLayerProps {
   floor: Floor;
   elevationMm: number;
@@ -49,10 +126,7 @@ export function InteractionLayer({ floor, elevationMm }: InteractionLayerProps) 
   const setDraggingHandle = useEditorStore((s) => s.setDraggingHandle);
   const recordCalibrationPixelPoint = useEditorStore((s) => s.recordCalibrationPixelPoint);
 
-  const [hoverSnap, setHoverSnap] = useState<{
-    point: Point2DMm;
-    snappedTo: 'endpoint' | 'wall' | 'grid' | 'none';
-  } | null>(null);
+  const [hoverSnap, setHoverSnap] = useState<ReturnType<typeof snapPoint2D> | null>(null);
   const [shiftHeld, setShiftHeld] = useState(false);
   const [roomDragStart, setRoomDragStart] = useState<Point2DMm | null>(null);
   const [openingPreview, setOpeningPreview] = useState<{
@@ -143,22 +217,14 @@ export function InteractionLayer({ floor, elevationMm }: InteractionLayerProps) 
       x: Math.round(e.point.x / MM_TO_M),
       z: Math.round(e.point.z / MM_TO_M),
     };
-    let snapped = snapPoint2D(rawMm, floor.walls, gridStep);
-    if (applyWallAngle && wallChainStart) {
-      // Soft orthogonal snap within 4°, or strict 15° when Shift is held
-      const dx = snapped.point.x - wallChainStart.x;
-      const dz = snapped.point.z - wallChainStart.z;
-      const deg = (Math.atan2(dz, dx) * 180) / Math.PI;
-      if (shiftHeld) {
-        snapped = { point: constrainWallAngle(wallChainStart, snapped.point, 15), snappedTo: snapped.snappedTo };
-      } else if (snapped.snappedTo !== 'endpoint') {
-        const nearest90 = Math.round(deg / 90) * 90;
-        if (Math.abs(deg - nearest90) <= 4) {
-          snapped = { point: constrainWallAngle(wallChainStart, snapped.point, 90), snappedTo: snapped.snappedTo };
-        }
-      }
-    }
-    return snapped;
+    return resolveSnapForWallTool(
+      rawMm,
+      floor.walls,
+      gridStep,
+      applyWallAngle ? wallChainStart : null,
+      shiftHeld,
+      dragEndpointRef.current?.wallId,
+    );
   };
 
   const findNearestOpeningTarget = (ptMm: Point2DMm, kind: 'door' | 'window') => {
@@ -281,21 +347,16 @@ export function InteractionLayer({ floor, elevationMm }: InteractionLayerProps) 
     if (activeTool === 'wall') {
       e.stopPropagation();
       const rawMm = { x: Math.round(e.point.x / MM_TO_M), z: Math.round(e.point.z / MM_TO_M) };
-      let pt = snapPoint2D(rawMm, floor.walls, gridStep).point;
+      const pt = resolveSnapForWallTool(
+        rawMm,
+        floor.walls,
+        gridStep,
+        wallChainStart,
+        shiftHeld,
+      ).point;
       if (!wallChainStart) {
         setWallChainStart(pt);
         return;
-      }
-      if (shiftHeld) {
-        pt = constrainWallAngle(wallChainStart, pt, 15);
-      } else {
-        const dx = pt.x - wallChainStart.x;
-        const dz = pt.z - wallChainStart.z;
-        const deg = (Math.atan2(dz, dx) * 180) / Math.PI;
-        const near90 = Math.round(deg / 90) * 90;
-        if (Math.abs(deg - near90) <= 4 && snapPoint2D(rawMm, floor.walls, gridStep).snappedTo !== 'endpoint') {
-          pt = constrainWallAngle(wallChainStart, pt, 90);
-        }
       }
       const created = addWall(wallChainStart, pt);
       if (created) {
@@ -422,8 +483,8 @@ export function InteractionLayer({ floor, elevationMm }: InteractionLayerProps) 
         <meshBasicMaterial transparent opacity={0} depthWrite={false} />
       </mesh>
 
-      {/* Endpoint drag handles when a wall is selected in Select tool */}
-      {activeTool === 'select' && selectedWall && (
+      {/* Endpoint drag handles when an unlocked wall is selected in Select tool */}
+      {activeTool === 'select' && selectedWall && !selectedWall.locked && (
         <group>
           {(['start', 'end'] as const).map((endpoint) => {
             const pt = selectedWall[endpoint];

@@ -4,8 +4,10 @@ import {
   CheckCircle2,
   FlipHorizontal,
   FlipVertical,
+  Lock,
   RotateCw,
   Trash2,
+  Unlock,
   X,
 } from 'lucide-react';
 import {
@@ -87,6 +89,16 @@ export function RightInspector() {
           ? 'Slab Cutout'
           : 'Room Details';
 
+  const lockableItem = selectedWall ?? selectedOpening ?? selectedStair ?? selectedCutout;
+  const isLocked = lockableItem?.locked === true;
+
+  const handleToggleLock = () => {
+    if (selectedWall) updateWall(selectedWall.id, { locked: !isLocked });
+    else if (selectedOpening) updateOpening(selectedOpening.id, { locked: !isLocked });
+    else if (selectedStair) updateStair(selectedStair.id, { locked: !isLocked });
+    else if (selectedCutout) updateSlabCutout(selectedCutout.id, { locked: !isLocked });
+  };
+
   return (
     <aside
       aria-label={title}
@@ -103,19 +115,56 @@ export function RightInspector() {
             {title}
           </h3>
         </div>
-        <button
-          type="button"
-          onClick={() => setSelection(null)}
-          title="Close Inspector (Esc)"
-          aria-label="Close Inspector"
-          className="rounded-md p-1 text-[#57534E] hover:bg-[#F7F6F3] hover:text-[#18181B]"
-        >
-          <X className="h-4 w-4" />
-        </button>
+        <div className="flex items-center gap-1">
+          {lockableItem && (
+            <button
+              type="button"
+              onClick={handleToggleLock}
+              title={
+                isLocked
+                  ? 'Unlock item to allow edits and deletion'
+                  : 'Lock item to prevent accidental edits and deletion'
+              }
+              aria-label={isLocked ? 'Unlock item' : 'Lock item'}
+              className={`rounded-md p-1 transition-colors ${
+                isLocked
+                  ? 'bg-[#B45309]/12 text-[#B45309] hover:bg-[#B45309]/20'
+                  : 'text-[#57534E] hover:bg-[#F7F6F3] hover:text-[#18181B]'
+              }`}
+            >
+              {isLocked ? <Lock className="h-4 w-4" /> : <Unlock className="h-4 w-4" />}
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => setSelection(null)}
+            title="Close Inspector (Esc)"
+            aria-label="Close Inspector"
+            className="rounded-md p-1 text-[#57534E] hover:bg-[#F7F6F3] hover:text-[#18181B]"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
       </div>
 
       {/* Contextual Body */}
       <div className="flex-1 space-y-4 overflow-y-auto p-4">
+        {isLocked && (
+          <div className="flex items-center justify-between gap-2 rounded-lg border border-[#B45309]/25 bg-[#B45309]/8 px-2.5 py-2 text-[11.5px] text-[#B45309]">
+            <span className="flex items-center gap-1.5 font-medium">
+              <Lock className="h-3.5 w-3.5 shrink-0" />
+              Locked — edits &amp; deletion disabled
+            </span>
+            <button
+              type="button"
+              onClick={handleToggleLock}
+              className="shrink-0 font-semibold underline hover:text-[#92400E]"
+            >
+              Unlock
+            </button>
+          </div>
+        )}
+
         {selectedWall && (
           <>
             <div className="space-y-2.5">
@@ -129,6 +178,7 @@ export function RightInspector() {
                 minMm={200}
                 maxMm={80_000}
                 stepMm={10}
+                disabled={isLocked}
                 onChangeMm={(mm) => updateWall(selectedWall.id, { lengthMm: mm })}
               />
               <LengthInput
@@ -138,6 +188,7 @@ export function RightInspector() {
                 minMm={50}
                 maxMm={1000}
                 stepMm={10}
+                disabled={isLocked}
                 onChangeMm={(mm) => updateWall(selectedWall.id, { thicknessMm: mm })}
               />
               <LengthInput
@@ -147,6 +198,7 @@ export function RightInspector() {
                 minMm={500}
                 maxMm={8000}
                 stepMm={50}
+                disabled={isLocked}
                 onChangeMm={(mm) => updateWall(selectedWall.id, { heightMm: mm })}
               />
               <div className="flex items-center justify-between gap-2">
@@ -154,11 +206,12 @@ export function RightInspector() {
                 <input
                   type="number"
                   step="1"
+                  disabled={isLocked}
                   value={Math.round(wallAngleDeg(selectedWall))}
                   onChange={(e) =>
                     updateWall(selectedWall.id, { angleDeg: Number(e.target.value) || 0 })
                   }
-                  className="font-mono-num w-[112px] rounded-md border border-[#E5E2DC] bg-[#F7F6F3] px-2.5 py-1 text-right text-[12.5px] font-medium text-[#18181B]"
+                  className="font-mono-num w-[112px] rounded-md border border-[#E5E2DC] bg-[#F7F6F3] px-2.5 py-1 text-right text-[12.5px] font-medium text-[#18181B] disabled:cursor-not-allowed disabled:opacity-55"
                 />
               </div>
             </div>
@@ -172,6 +225,7 @@ export function RightInspector() {
                   <button
                     key={kind}
                     type="button"
+                    disabled={isLocked}
                     onClick={() =>
                       updateWall(selectedWall.id, {
                         kind,
@@ -179,7 +233,7 @@ export function RightInspector() {
                           kind === 'exterior' ? 200 : kind === 'interior' ? 120 : 100,
                       })
                     }
-                    className={`rounded-md py-1 text-[11.5px] font-medium capitalize transition-all ${
+                    className={`rounded-md py-1 text-[11.5px] font-medium capitalize transition-all disabled:cursor-not-allowed disabled:opacity-55 ${
                       selectedWall.kind === kind
                         ? 'bg-[#FFFFFF] text-[#18181B] shadow-xs'
                         : 'text-[#57534E]'
@@ -219,8 +273,9 @@ export function RightInspector() {
             <div className="border-t border-[#E5E2DC] pt-3.5">
               <button
                 type="button"
+                disabled={isLocked}
                 onClick={() => deleteWall(selectedWall.id)}
-                className="flex w-full items-center justify-center gap-1.5 rounded-lg border border-[#C83232]/25 bg-[#C83232]/8 py-2 text-[12.5px] font-medium text-[#C83232] hover:bg-[#C83232]/15"
+                className="flex w-full items-center justify-center gap-1.5 rounded-lg border border-[#C83232]/25 bg-[#C83232]/8 py-2 text-[12.5px] font-medium text-[#C83232] hover:bg-[#C83232]/15 disabled:cursor-not-allowed disabled:opacity-45"
               >
                 <Trash2 className="h-3.5 w-3.5" />
                 Delete Wall
@@ -240,6 +295,7 @@ export function RightInspector() {
                   <button
                     key={kind}
                     type="button"
+                    disabled={isLocked}
                     onClick={() =>
                       updateOpening(selectedOpening.id, {
                         kind,
@@ -247,7 +303,7 @@ export function RightInspector() {
                         swingAngleDeg: kind === 'door' ? selectedOpening.swingAngleDeg || 90 : 0,
                       })
                     }
-                    className={`rounded-md py-1 text-[11.5px] font-medium capitalize ${
+                    className={`rounded-md py-1 text-[11.5px] font-medium capitalize disabled:cursor-not-allowed disabled:opacity-55 ${
                       selectedOpening.kind === kind
                         ? 'bg-[#FFFFFF] text-[#18181B] shadow-xs'
                         : 'text-[#57534E]'
@@ -270,6 +326,7 @@ export function RightInspector() {
                 minMm={400}
                 maxMm={6000}
                 stepMm={50}
+                disabled={isLocked}
                 onChangeMm={(mm) => updateOpening(selectedOpening.id, { widthMm: mm })}
               />
               <LengthInput
@@ -279,6 +336,7 @@ export function RightInspector() {
                 minMm={400}
                 maxMm={3500}
                 stepMm={50}
+                disabled={isLocked}
                 onChangeMm={(mm) => updateOpening(selectedOpening.id, { heightMm: mm })}
               />
               {selectedOpening.kind === 'window' && (
@@ -289,6 +347,7 @@ export function RightInspector() {
                   minMm={0}
                   maxMm={2400}
                   stepMm={50}
+                  disabled={isLocked}
                   onChangeMm={(mm) => updateOpening(selectedOpening.id, { sillHeightMm: mm })}
                 />
               )}
@@ -299,6 +358,7 @@ export function RightInspector() {
                 minMm={0}
                 maxMm={80_000}
                 stepMm={50}
+                disabled={isLocked}
                 onChangeMm={(mm) => updateOpening(selectedOpening.id, { offsetAlongWallMm: mm })}
               />
             </div>
@@ -311,25 +371,27 @@ export function RightInspector() {
                 <div className="grid grid-cols-2 gap-2">
                   <button
                     type="button"
+                    disabled={isLocked}
                     onClick={() =>
                       updateOpening(selectedOpening.id, {
                         hingeSide: selectedOpening.hingeSide === 'left' ? 'right' : 'left',
                       })
                     }
-                    className="flex items-center justify-center gap-1.5 rounded-lg border border-[#E5E2DC] bg-[#F7F6F3] px-2.5 py-1.5 text-[12px] font-medium text-[#18181B] hover:border-[#D4D0C7] hover:bg-[#EFECE6]"
+                    className="flex items-center justify-center gap-1.5 rounded-lg border border-[#E5E2DC] bg-[#F7F6F3] px-2.5 py-1.5 text-[12px] font-medium text-[#18181B] hover:border-[#D4D0C7] hover:bg-[#EFECE6] disabled:cursor-not-allowed disabled:opacity-55"
                   >
                     <FlipHorizontal className="h-3.5 w-3.5" />
                     Flip Hinge
                   </button>
                   <button
                     type="button"
+                    disabled={isLocked}
                     onClick={() =>
                       updateOpening(selectedOpening.id, {
                         swingDirection:
                           selectedOpening.swingDirection === 'inward' ? 'outward' : 'inward',
                       })
                     }
-                    className="flex items-center justify-center gap-1.5 rounded-lg border border-[#E5E2DC] bg-[#F7F6F3] px-2.5 py-1.5 text-[12px] font-medium text-[#18181B] hover:border-[#D4D0C7] hover:bg-[#EFECE6]"
+                    className="flex items-center justify-center gap-1.5 rounded-lg border border-[#E5E2DC] bg-[#F7F6F3] px-2.5 py-1.5 text-[12px] font-medium text-[#18181B] hover:border-[#D4D0C7] hover:bg-[#EFECE6] disabled:cursor-not-allowed disabled:opacity-55"
                   >
                     <FlipVertical className="h-3.5 w-3.5" />
                     Flip Swing
@@ -342,8 +404,9 @@ export function RightInspector() {
                       <button
                         key={deg}
                         type="button"
+                        disabled={isLocked}
                         onClick={() => updateOpening(selectedOpening.id, { swingAngleDeg: deg })}
-                        className={`font-mono-num rounded px-2 py-0.5 text-[11px] font-medium ${
+                        className={`font-mono-num rounded px-2 py-0.5 text-[11px] font-medium disabled:cursor-not-allowed disabled:opacity-55 ${
                           Math.round(selectedOpening.swingAngleDeg) === deg
                             ? 'bg-[#FFFFFF] text-[#18181B] shadow-xs'
                             : 'text-[#57534E]'
@@ -360,8 +423,9 @@ export function RightInspector() {
             <div className="border-t border-[#E5E2DC] pt-3.5">
               <button
                 type="button"
+                disabled={isLocked}
                 onClick={() => deleteOpening(selectedOpening.id)}
-                className="flex w-full items-center justify-center gap-1.5 rounded-lg border border-[#C83232]/25 bg-[#C83232]/8 py-2 text-[12.5px] font-medium text-[#C83232] hover:bg-[#C83232]/15"
+                className="flex w-full items-center justify-center gap-1.5 rounded-lg border border-[#C83232]/25 bg-[#C83232]/8 py-2 text-[12.5px] font-medium text-[#C83232] hover:bg-[#C83232]/15 disabled:cursor-not-allowed disabled:opacity-45"
               >
                 <Trash2 className="h-3.5 w-3.5" />
                 Delete {selectedOpening.kind}
@@ -389,6 +453,7 @@ export function RightInspector() {
                   minMm={600}
                   maxMm={3000}
                   stepMm={50}
+                  disabled={isLocked}
                   onChangeMm={(mm) => updateStair(selectedStair.id, { widthMm: mm })}
                 />
                 <LengthInput
@@ -398,6 +463,7 @@ export function RightInspector() {
                   minMm={1200}
                   maxMm={12_000}
                   stepMm={100}
+                  disabled={isLocked}
                   onChangeMm={(mm) => updateStair(selectedStair.id, { runMm: mm })}
                 />
                 <LengthInput
@@ -407,6 +473,7 @@ export function RightInspector() {
                   minMm={1000}
                   maxMm={6000}
                   stepMm={50}
+                  disabled={isLocked}
                   onChangeMm={(mm) => updateStair(selectedStair.id, { riseMm: mm })}
                 />
                 <div className="flex items-center justify-between gap-2">
@@ -415,33 +482,40 @@ export function RightInspector() {
                     type="number"
                     min={2}
                     max={40}
+                    disabled={isLocked}
                     value={selectedStair.riserCount}
                     onChange={(e) =>
                       updateStair(selectedStair.id, {
                         riserCount: Math.max(2, Number(e.target.value) || 14),
                       })
                     }
-                    className="font-mono-num w-[112px] rounded-md border border-[#E5E2DC] bg-[#F7F6F3] px-2.5 py-1 text-right text-[12.5px] font-medium text-[#18181B]"
+                    className="font-mono-num w-[112px] rounded-md border border-[#E5E2DC] bg-[#F7F6F3] px-2.5 py-1 text-right text-[12.5px] font-medium text-[#18181B] disabled:cursor-not-allowed disabled:opacity-55"
                   />
                 </div>
                 <button
                   type="button"
+                  disabled={isLocked}
                   onClick={() =>
                     updateStair(selectedStair.id, {
                       rotationDeg: (selectedStair.rotationDeg + 90) % 360,
                     })
                   }
-                  className="flex w-full items-center justify-center gap-1.5 rounded-lg border border-[#E5E2DC] bg-[#F7F6F3] py-1.5 text-[12px] font-medium text-[#18181B] hover:bg-[#EFECE6]"
+                  className="flex w-full items-center justify-center gap-1.5 rounded-lg border border-[#E5E2DC] bg-[#F7F6F3] py-1.5 text-[12px] font-medium text-[#18181B] hover:bg-[#EFECE6] disabled:cursor-not-allowed disabled:opacity-55"
                 >
                   <RotateCw className="h-3.5 w-3.5" />
                   Rotate 90° ({Math.round(selectedStair.rotationDeg)}°)
                 </button>
               </div>
 
-              <label className="flex cursor-pointer items-center justify-between border-t border-[#E5E2DC] pt-3 text-[12px] text-[#18181B]">
+              <label
+                className={`flex items-center justify-between border-t border-[#E5E2DC] pt-3 text-[12px] text-[#18181B] ${
+                  isLocked ? 'cursor-not-allowed opacity-55' : 'cursor-pointer'
+                }`}
+              >
                 <span>Auto-Cut Slab Above</span>
                 <input
                   type="checkbox"
+                  disabled={isLocked}
                   checked={selectedStair.autoCutSlabAbove}
                   onChange={(e) =>
                     updateStair(selectedStair.id, { autoCutSlabAbove: e.target.checked })
@@ -476,8 +550,9 @@ export function RightInspector() {
               <div className="border-t border-[#E5E2DC] pt-3.5">
                 <button
                   type="button"
+                  disabled={isLocked}
                   onClick={() => deleteStair(selectedStair.id)}
-                  className="flex w-full items-center justify-center gap-1.5 rounded-lg border border-[#C83232]/25 bg-[#C83232]/8 py-2 text-[12.5px] font-medium text-[#C83232] hover:bg-[#C83232]/15"
+                  className="flex w-full items-center justify-center gap-1.5 rounded-lg border border-[#C83232]/25 bg-[#C83232]/8 py-2 text-[12.5px] font-medium text-[#C83232] hover:bg-[#C83232]/15 disabled:cursor-not-allowed disabled:opacity-45"
                 >
                   <Trash2 className="h-3.5 w-3.5" />
                   Delete Stair
@@ -494,9 +569,10 @@ export function RightInspector() {
                 <label className="mb-1 block text-[12px] font-medium text-[#57534E]">Label</label>
                 <input
                   type="text"
+                  disabled={isLocked}
                   value={selectedCutout.label ?? 'Slab Opening'}
                   onChange={(e) => updateSlabCutout(selectedCutout.id, { label: e.target.value })}
-                  className="w-full rounded-md border border-[#E5E2DC] bg-[#F7F6F3] px-2.5 py-1 text-[12.5px] font-medium text-[#18181B]"
+                  className="w-full rounded-md border border-[#E5E2DC] bg-[#F7F6F3] px-2.5 py-1 text-[12.5px] font-medium text-[#18181B] disabled:cursor-not-allowed disabled:opacity-55"
                 />
               </div>
               <LengthInput
@@ -506,6 +582,7 @@ export function RightInspector() {
                 minMm={300}
                 maxMm={15_000}
                 stepMm={50}
+                disabled={isLocked}
                 onChangeMm={(mm) => updateSlabCutout(selectedCutout.id, { widthMm: mm })}
               />
               <LengthInput
@@ -515,16 +592,18 @@ export function RightInspector() {
                 minMm={300}
                 maxMm={15_000}
                 stepMm={50}
+                disabled={isLocked}
                 onChangeMm={(mm) => updateSlabCutout(selectedCutout.id, { depthMm: mm })}
               />
               <button
                 type="button"
+                disabled={isLocked}
                 onClick={() =>
                   updateSlabCutout(selectedCutout.id, {
                     rotationDeg: (selectedCutout.rotationDeg + 90) % 360,
                   })
                 }
-                className="flex w-full items-center justify-center gap-1.5 rounded-lg border border-[#E5E2DC] bg-[#F7F6F3] py-1.5 text-[12px] font-medium text-[#18181B] hover:bg-[#EFECE6]"
+                className="flex w-full items-center justify-center gap-1.5 rounded-lg border border-[#E5E2DC] bg-[#F7F6F3] py-1.5 text-[12px] font-medium text-[#18181B] hover:bg-[#EFECE6] disabled:cursor-not-allowed disabled:opacity-55"
               >
                 <RotateCw className="h-3.5 w-3.5" />
                 Rotate 90° ({Math.round(selectedCutout.rotationDeg)}°)
@@ -534,8 +613,9 @@ export function RightInspector() {
             <div className="border-t border-[#E5E2DC] pt-3.5">
               <button
                 type="button"
+                disabled={isLocked}
                 onClick={() => deleteSlabCutout(selectedCutout.id)}
-                className="flex w-full items-center justify-center gap-1.5 rounded-lg border border-[#C83232]/25 bg-[#C83232]/8 py-2 text-[12.5px] font-medium text-[#C83232] hover:bg-[#C83232]/15"
+                className="flex w-full items-center justify-center gap-1.5 rounded-lg border border-[#C83232]/25 bg-[#C83232]/8 py-2 text-[12.5px] font-medium text-[#C83232] hover:bg-[#C83232]/15 disabled:cursor-not-allowed disabled:opacity-45"
               >
                 <Trash2 className="h-3.5 w-3.5" />
                 Delete Cutout

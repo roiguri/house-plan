@@ -54,16 +54,21 @@ function SingleWallMesh({
         roughness: 0.9,
         depthWrite: false,
       });
-      return [m, m, m];
+      return [m, m, m, m];
     }
 
     const leftColor = selected
       ? '#DCE7FD'
       : wall.kind === 'exterior'
-        ? '#FCFBFA'
-        : '#F4F1EC';
-    const rightColor = selected ? '#DCE7FD' : '#F4F1EC';
-    const capColor = selected ? '#B6CEFA' : '#EAE6DD';
+        ? '#FAF9F6'
+        : '#F1EFEA';
+    const rightColor = selected ? '#DCE7FD' : '#F1EFEA';
+    const capColor = selected ? '#B6CEFA' : '#E5E0D6';
+    const topCutColor = selected
+      ? '#2F5FD0'
+      : wall.kind === 'exterior'
+        ? '#4A4640'
+        : '#6B655D';
 
     const leftMat = new THREE.MeshStandardMaterial({
       color: leftColor,
@@ -80,7 +85,12 @@ function SingleWallMesh({
       roughness: 0.92,
       metalness: 0.0,
     });
-    return [leftMat, rightMat, capMat];
+    const topMat = new THREE.MeshStandardMaterial({
+      color: topCutColor,
+      roughness: 0.78,
+      metalness: 0.02,
+    });
+    return [leftMat, rightMat, capMat, topMat];
   }, [ghost, selected, wall.kind]);
 
   useEffect(() => {
@@ -149,8 +159,8 @@ function FloorSlabs({ floor, floorBelow, ghost }: FloorSlabsProps) {
 
   const slabMaterial = useMemo(() => {
     return new THREE.MeshStandardMaterial({
-      color: ghost ? '#5B8FB9' : '#EAE6DC',
-      roughness: 0.9,
+      color: ghost ? '#5B8FB9' : '#DFD6C5',
+      roughness: 0.88,
       metalness: 0.0,
       transparent: ghost,
       opacity: ghost ? 0.1 : 1,

@@ -118,7 +118,7 @@ describe('wallMath', () => {
     expect(res2.reason).toContain('overlaps');
   });
 
-  it('snaps points to endpoints, walls, grids, and constrains angles', () => {
+  it('snaps points to endpoints, walls, grids, excludes dragged wall, and constrains angles', () => {
     const w = makeWall('w1', { x: 1000, z: 1000 }, { x: 5000, z: 1000 });
     expect(snapPoint2D({ x: 1040, z: 970 }, [w], 50, 180)).toEqual({
       point: { x: 1000, z: 1000 },
@@ -127,10 +127,22 @@ describe('wallMath', () => {
     expect(snapPoint2D({ x: 2512, z: 1060 }, [w], 50, 180)).toEqual({
       point: { x: 2512, z: 1000 },
       snappedTo: 'wall',
+      snappedWallId: 'w1',
     });
     expect(snapPoint2D({ x: 2512, z: 2537 }, [w], 50, 180)).toEqual({
       point: { x: 2500, z: 2550 },
       snappedTo: 'grid',
+    });
+
+    const w2 = makeWall('w2', { x: 5000, z: 1000 }, { x: 5000, z: 4000 });
+    expect(snapPoint2D({ x: 2512, z: 1060 }, [w, w2], 50, 300, 'w1')).toEqual({
+      point: { x: 2500, z: 1050 },
+      snappedTo: 'grid',
+    });
+    expect(snapPoint2D({ x: 4860, z: 2500 }, [w, w2], 50, 300, 'w1')).toEqual({
+      point: { x: 5000, z: 2500 },
+      snappedTo: 'wall',
+      snappedWallId: 'w2',
     });
 
     const angled = constrainWallAngle({ x: 0, z: 0 }, { x: 1000, z: 40 }, 15);

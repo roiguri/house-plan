@@ -37,10 +37,10 @@
 - [x] Deterministic Vitest suite (`units.test.ts`, `wallMath.test.ts`, `roomSolver.test.ts`, `stairMath.test.ts`)
 
 ### Slice 3 — `apps/server` Persistence, Assets & Demo Seed
-- [ ] `config.ts`, `db/database.ts` (WAL + FK), `db/migrations.ts` (v1 `schema_migrations`, `projects`, `assets`)
-- [ ] `routes/projects.ts` (`/api/health`, CRUD `/api/projects`, `POST /api/projects/demo`, multipart `/api/projects/:id/blueprints`, static `/assets/`)
-- [ ] `seed/demo.ts` (`Demo — Two-Story Residence`, 2 aligned floors, rooms, windows, doors, stairwell auto-cutout)
-- [ ] Fastify `inject()` + temp SQLite integration tests (`api.test.ts`)
+- [x] `config.ts`, `db/database.ts` (WAL + FK), `db/migrations.ts` (v1 `schema_migrations`, `projects`, `assets`)
+- [x] `routes/projects.ts` (`/api/health`, CRUD `/api/projects`, `POST /api/projects/demo`, multipart `/api/projects/:id/blueprints`, static `/assets/`)
+- [x] `seed/demo.ts` (`Demo — Two-Story Residence`, 2 aligned floors, rooms, windows, doors, stairwell auto-cutout)
+- [x] Fastify `inject()` + temp SQLite integration tests (`api.test.ts`)
 
 ### Slice 4 — `apps/web` Warm Light Architectural Studio
 - [ ] `styles/tokens.css` & Tailwind setup matching `docs/DESIGN.md`

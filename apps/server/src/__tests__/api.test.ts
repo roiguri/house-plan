@@ -1,0 +1,190 @@
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { detectRooms, getEffectiveSlabCutouts, type Project } from '@house-plan/shared';
+import { buildServer, type AppInstance } from '../app.js';
+import { DEMO_PROJECT_ID, seedDemoProject } from '../seed/demo.js';
+
+function createMultipartPayload(
+  fieldName: string,
+  filename: string,
+  mimeType: string,
+  content: Buffer,
+  extraFields: Record<string, string> = {},
+): { body: Buffer; boundary: string } {
+  const boundary = '----HousePlanTestBoundary7f8a9c';
+  const parts: Buffer[] = [];
+
+  for (const [k, v] of Object.entries(extraFields)) {
+    parts.push(
+      Buffer.from(
+        `--${boundary}\r\nContent-Disposition: form-data; name="${k}"\r\n\r\n${v}\r\n`,
+        'utf8',
+      ),
+    );
+  }
+
+  parts.push(
+    Buffer.from(
+      `--${boundary}\r\nContent-Disposition: form-data; name="${fieldName}"; filename="${filename}"\r\nContent-Type: ${mimeType}\r\n\r\n`,
+      'utf8',
+    ),
+  );
+  parts.push(content);
+  parts.push(Buffer.from(`\r\n--${boundary}--\r\n`, 'utf8'));
+
+  return { body: Buffer.concat(parts), boundary };
+}
+
+describe('House Plan Fastify + SQLite API', () => {
+  let tmpDir: string;
+  let instance: AppInstance;
+
+  beforeEach(async () => {
+    tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'house-plan-api-'));
+    instance = await buildServer({
+      dbPath: path.join(tmpDir, 'db', 'test.sqlite'),
+      assetsDir: path.join(tmpDir, 'assets'),
+    });
+  });
+
+  afterEach(async () => {
+    await instance.app.close();
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  });
+
+  it('returns health status and supports full Project CRUD with validation', async () => {
+    const health = await instance.app.inject({ method: 'GET', url: '/api/health' });
+    expect(health.statusCode).toBe(200);
+    expect(health.json()).toEqual({ status: 'ok', service: 'house-plan-server' });
+
+    const invalid = await instance.app.inject({
+      method: 'POST',
+      url: '/api/projects',
+      payload: { name: '' },
+    });
+    expect(invalid.statusCode).toBe(400);
+
+    const createdRes = await instance.app.inject({
+      method: 'POST',
+      url: '/api/projects',
+      payload: {
+        name: 'Family Apartment Plan',
+        unitSystem: 'cm',
+        starterRoom: { widthMm: 6000, depthMm: 4500 },
+      },
+    });
+    expect(createdRes.statusCode).toBe(201);
+    const created = createdRes.json() as Project;
+    expect(created.name).toBe('Family Apartment Plan');
+    expect(created.floors).toHaveLength(1);
+    expect(created.floors[0]!.walls).toHaveLength(4);
+
+    const listRes = await instance.app.inject({ method: 'GET', url: '/api/projects' });
+    expect(listRes.statusCode).toBe(200);
+    const summaries = listRes.json();
+    expect(summaries).toHaveLength(1);
+    expect(summaries[0].totalAreaMm2).toBe(27_000_000);
+
+    const updatedProject: Project = {
+      ...created,
+      name: 'Family Apartment Updated',
+    };
+    const putRes = await instance.app.inject({
+      method: 'PUT',
+      url: `/api/projects/${created.id}`,
+      payload: updatedProject,
+    });
+    expect(putRes.statusCode).toBe(200);
+    expect((putRes.json() as Project).name).toBe('Family Apartment Updated');
+
+    const delRes = await instance.app.inject({
+      method: 'DELETE',
+      url: `/api/projects/${created.id}`,
+    });
+    expect(delRes.statusCode).toBe(204);
+
+    const missingRes = await instance.app.inject({
+      method: 'GET',
+      url: `/api/projects/${created.id}`,
+    });
+    expect(missingRes.statusCode).toBe(404);
+  });
+
+  it('uploads blueprint PNG, serves static asset, and removes file on project delete', async () => {
+    const createdRes = await instance.app.inject({
+      method: 'POST',
+      url: '/api/projects',
+      payload: { name: 'Blueprint House' },
+    });
+    const project = createdRes.json() as Project;
+
+    // Minimal valid 1x1 PNG bytes
+    const pngBytes = Buffer.from(
+      '89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000a49444154789c63000100000500010d0a2db40000000049454e44ae426082',
+      'hex',
+    );
+    const { body, boundary } = createMultipartPayload('file', 'plan.png', 'image/png', pngBytes, {
+      widthPx: '2480',
+      heightPx: '1754',
+      originalName: 'ground_floor_plan.pdf',
+    });
+
+    const uploadRes = await instance.app.inject({
+      method: 'POST',
+      url: `/api/projects/${project.id}/blueprints`,
+      headers: {
+        'content-type': `multipart/form-data; boundary=${boundary}`,
+      },
+      payload: body,
+    });
+    expect(uploadRes.statusCode).toBe(201);
+    const uploaded = uploadRes.json();
+    expect(uploaded.url).toMatch(/^\/assets\/blueprints\/.+\.png$/);
+    expect(uploaded.widthPx).toBe(2480);
+    expect(uploaded.heightPx).toBe(1754);
+    expect(uploaded.originalFileName).toBe('ground_floor_plan.pdf');
+
+    const staticRes = await instance.app.inject({ method: 'GET', url: uploaded.url });
+    expect(staticRes.statusCode).toBe(200);
+    expect(staticRes.rawPayload.length).toBe(pngBytes.length);
+
+    const diskFile = path.join(instance.assetsDir, 'blueprints', path.basename(uploaded.url));
+    expect(fs.existsSync(diskFile)).toBe(true);
+
+    const delRes = await instance.app.inject({
+      method: 'DELETE',
+      url: `/api/projects/${project.id}`,
+    });
+    expect(delRes.statusCode).toBe(204);
+    expect(fs.existsSync(diskFile)).toBe(false);
+  });
+
+  it('seeds the two-story demo fixture idempotently with valid rooms and auto stairwell cutout', async () => {
+    seedDemoProject(instance.db);
+    seedDemoProject(instance.db);
+
+    const listRes = await instance.app.inject({ method: 'GET', url: '/api/projects' });
+    expect(listRes.statusCode).toBe(200);
+    const list = listRes.json();
+    expect(list).toHaveLength(1);
+    expect(list[0].id).toBe(DEMO_PROJECT_ID);
+
+    const getRes = await instance.app.inject({
+      method: 'GET',
+      url: `/api/projects/${DEMO_PROJECT_ID}`,
+    });
+    const demo = getRes.json() as Project;
+    expect(demo.floors).toHaveLength(2);
+
+    const gfRooms = detectRooms(demo.floors[0]!.walls, demo.floors[0]!.roomOverrides);
+    const sfRooms = detectRooms(demo.floors[1]!.walls, demo.floors[1]!.roomOverrides);
+    expect(gfRooms.length).toBeGreaterThanOrEqual(4);
+    expect(sfRooms.length).toBeGreaterThanOrEqual(5);
+
+    const sfCutouts = getEffectiveSlabCutouts(demo.floors[1]!, demo.floors[0]!);
+    expect(sfCutouts).toHaveLength(1);
+    expect(sfCutouts[0]!.label).toBe('Stairwell');
+  });
+});

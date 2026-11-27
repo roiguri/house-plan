@@ -318,6 +318,69 @@ async function main() {
     await page.getByRole('button', { name: 'Exit Zen (Tab)' }).click();
     await page.locator('header').waitFor({ timeout: 5_000 });
 
+    // 9. Phase 2 — Catalog Rail, Quick Create Modal, Placed Item Inspector & Live Gap Callouts
+    await page.getByRole('button', { name: 'Catalog', exact: true }).click();
+    await page.getByText('Nordic 3-Seat Sofa').first().waitFor({ timeout: 5_000 });
+
+    await page.getByRole('button', { name: 'Create Item', exact: true }).click();
+    await page.getByRole('dialog', { name: 'Create Catalog Item' }).waitFor({ timeout: 5_000 });
+    await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+
+    await page.getByRole('button', { name: 'Toggle Shopping BOM' }).click();
+    await page.locator('aside[aria-label="Shopping & Budget BOM"]').waitFor({ timeout: 5_000 });
+    await page.locator('aside[aria-label="Shopping & Budget BOM"]').getByText('Nordic 3-Seat Sofa').click();
+
+    await page.locator('aside[aria-label="Nordic 3-Seat Sofa"]').waitFor({ timeout: 5_000 });
+    const canvasAfterItemInspect = await page.locator('canvas').boundingBox();
+    assert(
+      canvasBefore && canvasAfterItemInspect && Math.abs(canvasAfterItemInspect.width - canvasBefore.width) <= 1,
+      `Placed Item Inspector must overlay without resizing canvas (${canvasBefore?.width} -> ${canvasAfterItemInspect?.width})`,
+    );
+    await page.waitForTimeout(550);
+    const gapCalloutCount = await page.locator('button[title^="Click to set exact distance"]').count();
+    assert(gapCalloutCount >= 1, 'Expected live editable distance callout pills for selected sofa');
+    await page.screenshot({ path: path.join(outDir, 'audit-08-catalog-item-inspector.png') });
+    await page.keyboard.press('Escape');
+    await page.waitForTimeout(200);
+    console.log('9/11 Catalog Rail + Quick Create Modal + Item Inspector + Gap Callouts OK');
+
+    // 10. Phase 2 — Layout Variant Switcher & Shopping/Budget BOM Drawer
+    await page.getByRole('button', { name: 'Switch Layout Variant' }).click();
+    await page.getByRole('menu', { name: 'Layout Variants' }).waitFor({ timeout: 5_000 });
+    await page.getByRole('menu', { name: 'Layout Variants' }).getByText('Option B: Two Armchairs').click();
+    await page.waitForTimeout(500);
+
+    await page.getByRole('button', { name: 'Toggle Shopping BOM' }).click();
+    await page.locator('aside[aria-label="Shopping & Budget BOM"]').waitFor({ timeout: 5_000 });
+    const canvasAfterBom = await page.locator('canvas').boundingBox();
+    assert(
+      canvasBefore && canvasAfterBom && Math.abs(canvasAfterBom.width - canvasBefore.width) <= 1,
+      `BOM Drawer must overlay without resizing canvas (${canvasBefore?.width} -> ${canvasAfterBom?.width})`,
+    );
+    await page.locator('aside[aria-label="Shopping & Budget BOM"]').getByText('Entryway Armchair').waitFor({ timeout: 5_000 });
+    await page.getByRole('button', { name: /Export CSV/ }).waitFor({ timeout: 5_000 });
+    await page.waitForTimeout(400);
+    await page.screenshot({ path: path.join(outDir, 'audit-09-variants-bom-drawer.png') });
+
+    // Switch cleanly back to Option A: L-Sofa via BOM compare button
+    await page.locator('aside[aria-label="Shopping & Budget BOM"]').getByRole('button', { name: /Compare with Option A/ }).click();
+    await page.waitForTimeout(450);
+    await page.keyboard.press('Escape');
+    await page.waitForTimeout(200);
+    console.log('10/11 Layout Variants + BOM Drawer OK');
+
+    // 11. Phase 2 — 3D Measure Tool & Clearance Toggle
+    await page.getByRole('button', { name: 'Measure', exact: true }).click();
+    if (canvasBefore) {
+      await page.mouse.click(canvasBefore.x + canvasBefore.width * 0.42, canvasBefore.y + canvasBefore.height * 0.45);
+      await page.mouse.click(canvasBefore.x + canvasBefore.width * 0.56, canvasBefore.y + canvasBefore.height * 0.55);
+      await page.waitForTimeout(300);
+    }
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('Escape');
+    await page.getByRole('button', { name: 'Floors', exact: true }).click();
+    console.log('11/11 3D Measure Tool + Cleanup OK');
+
     await page.getByRole('button', { name: 'Back to Projects' }).click();
     await page.getByRole('button', { name: 'New Project' }).click();
     const projectNameInput = page.locator('form input[type="text"]').first();

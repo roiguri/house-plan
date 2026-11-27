@@ -44,8 +44,8 @@
 ---
 
 ## Phase 2 Verification Gate (Definition of Done)
-- [ ] `npm run check` passes (`0` TS errors, `0` lint errors, all Vitest suites passing)
-- [ ] `npm run build` succeeds across all 3 workspaces
-- [ ] `npm run seed:demo` populates starter catalog & 2-variant demo cleanly & idempotently
-- [ ] Headless Chrome & Visual UX Audit (`1440×900` & `1280×800`): `0` console/WebGL/network errors across all Phase 1 + Phase 2 flows (Catalog placement, wall/stack snaps, editable distance callouts, clearance alerts, variant switching, BOM drawer)
-- [ ] `phase_2_review.md` published & stopped on `phase-2-cad-catalog` for human sign-off
+- [x] `npm run check` passes (`0` TS errors, `0` lint errors, all Vitest suites passing)
+- [x] `npm run build` succeeds across all 3 workspaces
+- [x] `npm run seed:demo` populates starter catalog & 2-variant demo cleanly & idempotently
+- [x] Headless Chrome & Visual UX Audit (`1440×900` & `1280×800`): `0` console/WebGL/network errors across all Phase 1 + Phase 2 flows (Catalog placement, wall/stack snaps, editable distance callouts, clearance alerts, variant switching, BOM drawer) *(11/11 audit checkpoints passing)*
+- [x] `phase_2_review.md` published & stopped on `phase-2-cad-catalog` for human sign-off

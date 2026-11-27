@@ -20,7 +20,7 @@
 ## Phase 1 Slice Progress
 
 - [x] **Slice 1:** Monorepo scaffold, ESLint architecture rules, scoped `AGENTS.md`, `npm install`, compatibility spike
-- [ ] **Slice 2:** `packages/shared` integer-`mm` units, Zod schemas, wall miter/opening/blueprint/stair/room solvers + unit tests
+- [x] **Slice 2:** `packages/shared` integer-`mm` units, Zod schemas, wall miter/opening/blueprint/stair/room solvers + unit tests
 - [ ] **Slice 3:** `apps/server` Fastify + SQLite WAL + migrations + asset store + `seed:demo` + integration tests
 - [ ] **Slice 4:** `apps/web` Warm Light Studio UI (`01..07.png`) + watertight BVH 3D shell + browser smoke tests
 - [ ] **Phase 1 Gate:** Full 4-layer audit (`npm run check`, `npm run build`, `npm run seed:demo`, Chrome visual audit) + `phase_1_review.md`

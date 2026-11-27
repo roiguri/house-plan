@@ -29,12 +29,12 @@
 - [x] `npm install` + Node 22 `better-sqlite3` & `three`/`three-mesh-bvh`/`three-gpu-pathtracer` compatibility verification
 
 ### Slice 2 — `packages/shared` CAD Math & Schemas
-- [ ] `units.ts` (`mmToMeters`, `metersToMm`, `formatLength`, `formatArea`, `parseLength`)
-- [ ] `schemas.ts` (Zod schemas for `Project`, `Floor`, `Wall`, `Opening`, `Stair`, `SlabCutout`, `RoomOverride`, `BlueprintUnderlay`, helpers)
-- [ ] `geometry/wallMath.ts` (mitered corner quads, T/X-junctions, acute clamp, opening validation, snapping, `computeBlueprintCalibration` with `autoDeskew`)
-- [ ] `geometry/roomSolver.ts` (planar graph splitting, half-edge minimal cycles, area/perimeter, `roomOverrides`, `getEffectiveSlabCutouts`)
-- [ ] `geometry/stairMath.ts` (riser/tread/slope/Blondel ergonomics)
-- [ ] Deterministic Vitest suite (`units.test.ts`, `wallMath.test.ts`, `roomSolver.test.ts`, `stairMath.test.ts`)
+- [x] `units.ts` (`mmToMeters`, `metersToMm`, `formatLength`, `formatArea`, `parseLength`)
+- [x] `schemas.ts` (Zod schemas for `Project`, `Floor`, `Wall`, `Opening`, `Stair`, `SlabCutout`, `RoomOverride`, `BlueprintUnderlay`, helpers)
+- [x] `geometry/wallMath.ts` (mitered corner quads, T/X-junctions, acute clamp, opening validation, snapping, `computeBlueprintCalibration` with `autoDeskew`)
+- [x] `geometry/roomSolver.ts` (planar graph splitting, half-edge minimal cycles, area/perimeter, `roomOverrides`, `getEffectiveSlabCutouts`)
+- [x] `geometry/stairMath.ts` (riser/tread/slope/Blondel ergonomics)
+- [x] Deterministic Vitest suite (`units.test.ts`, `wallMath.test.ts`, `roomSolver.test.ts`, `stairMath.test.ts`)
 
 ### Slice 3 — `apps/server` Persistence, Assets & Demo Seed
 - [ ] `config.ts`, `db/database.ts` (WAL + FK), `db/migrations.ts` (v1 `schema_migrations`, `projects`, `assets`)

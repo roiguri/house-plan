@@ -22,6 +22,7 @@ interface SingleWallMeshProps {
   wall: Wall;
   footprint: WallFootprint;
   openings: Opening[];
+  floorElevationMm: number;
   selected: boolean;
   ghost: boolean;
   onSelect: () => void;
@@ -31,6 +32,7 @@ function SingleWallMesh({
   wall,
   footprint,
   openings,
+  floorElevationMm,
   selected,
   ghost,
   onSelect,
@@ -110,6 +112,8 @@ function SingleWallMesh({
   }, [footprint, topY]);
 
   const activeTool = useEditorStore((s) => s.activeTool);
+  const recordMeasurePoint = useEditorStore((s) => s.recordMeasurePoint);
+  const setMeasureHover = useEditorStore((s) => s.setMeasureHover);
 
   return (
     <group>
@@ -118,8 +122,27 @@ function SingleWallMesh({
         material={materials}
         castShadow={!ghost}
         receiveShadow={!ghost}
+        onPointerMove={(e) => {
+          if (ghost || activeTool !== 'measure') return;
+          e.stopPropagation();
+          setMeasureHover({
+            x: Math.round(e.point.x / MM_TO_M),
+            y: Math.max(0, Math.round(e.point.y / MM_TO_M) - floorElevationMm),
+            z: Math.round(e.point.z / MM_TO_M),
+          });
+        }}
         onClick={(e) => {
-          if (ghost || activeTool !== 'select') return;
+          if (ghost) return;
+          if (activeTool === 'measure') {
+            e.stopPropagation();
+            recordMeasurePoint({
+              x: Math.round(e.point.x / MM_TO_M),
+              y: Math.max(0, Math.round(e.point.y / MM_TO_M) - floorElevationMm),
+              z: Math.round(e.point.z / MM_TO_M),
+            });
+            return;
+          }
+          if (activeTool !== 'select') return;
           e.stopPropagation();
           onSelect();
         }}
@@ -144,6 +167,9 @@ interface FloorSlabsProps {
 }
 
 function FloorSlabs({ floor, floorBelow, ghost }: FloorSlabsProps) {
+  const activeTool = useEditorStore((s) => s.activeTool);
+  const recordMeasurePoint = useEditorStore((s) => s.recordMeasurePoint);
+  const setMeasureHover = useEditorStore((s) => s.setMeasureHover);
   const cutouts = useMemo(() => getEffectiveSlabCutouts(floor, floorBelow), [floor, floorBelow]);
   const rooms = useMemo(() => detectRooms(floor.walls, floor.roomOverrides), [floor.walls, floor.roomOverrides]);
 
@@ -185,6 +211,24 @@ function FloorSlabs({ floor, floorBelow, ghost }: FloorSlabsProps) {
           material={slabMaterial}
           receiveShadow={!ghost}
           castShadow={false}
+          onPointerMove={(e) => {
+            if (ghost || activeTool !== 'measure') return;
+            e.stopPropagation();
+            setMeasureHover({
+              x: Math.round(e.point.x / MM_TO_M),
+              y: 0,
+              z: Math.round(e.point.z / MM_TO_M),
+            });
+          }}
+          onClick={(e) => {
+            if (ghost || activeTool !== 'measure') return;
+            e.stopPropagation();
+            recordMeasurePoint({
+              x: Math.round(e.point.x / MM_TO_M),
+              y: 0,
+              z: Math.round(e.point.z / MM_TO_M),
+            });
+          }}
         />
       ))}
     </group>
@@ -314,6 +358,7 @@ export function WallsMesh({ floor, floorBelow, elevationMm, ghost = false }: Wal
             wall={wall}
             footprint={fp}
             openings={wallOpenings}
+            floorElevationMm={elevationMm}
             selected={isSelected}
             ghost={ghost}
             onSelect={() => setSelection({ kind: 'wall', id: wall.id })}

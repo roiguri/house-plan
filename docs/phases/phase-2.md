@@ -32,9 +32,9 @@
 - [x] Fastify `inject()` integration tests (`catalog.test.ts`) covering seeding, filtering, CRUD, backward compatibility, and demo variant clearances
 
 ### Slice 3 — `apps/web` Parametric 3D Furniture, Snapping, Live Gap Callouts, Clearances & 3D Measure
-- [ ] `MeshBVH`-verified parametric 3D furniture builders & interactive floor/surface/wall-mount placement
-- [ ] Real-time snap guides, clickable/editable live distance callout pills, and `Measure` 3D point-to-point tape-measure tool
-- [ ] Real-time 3D clearance warning overlays (door swing arcs, collision highlights, pull-out zones, narrow walkway alerts `< 80 cm`)
+- [x] `MeshBVH`-verified parametric 3D furniture builders & interactive floor/surface/wall-mount placement
+- [x] Real-time snap guides, clickable/editable live distance callout pills, and `Measure` 3D point-to-point tape-measure tool
+- [x] Real-time 3D clearance warning overlays (door swing arcs, collision highlights, pull-out zones, narrow walkway alerts `< 80 cm`)
 
 ### Slice 4 — `apps/web` Studio UI (`08–09.png`): Catalog Rail, Variants, Inspector, BOM Drawer
 - [ ] Left Sidebar `Catalog` tab (`Search`, category pills, `+ Quick Create Item` modal)

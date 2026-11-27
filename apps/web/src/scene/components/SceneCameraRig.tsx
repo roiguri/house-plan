@@ -59,6 +59,7 @@ export function SceneCameraRig() {
   const activeTool = useEditorStore((s) => s.activeTool);
   const cameraFitTick = useEditorStore((s) => s.cameraFitTick);
   const calibrationActive = useEditorStore((s) => s.calibration.active);
+  const placingCatalogItemId = useEditorStore((s) => s.placingCatalogItemId);
   const isDraggingHandle = useEditorStore((s) => s.isDraggingHandle);
 
   const controlsRef = useRef<OrbitControlsImpl | null>(null);
@@ -189,8 +190,8 @@ export function SceneCameraRig() {
     }
   });
 
-  // Left-click acts as CAD drawing tool whenever a drawing tool or calibration is active.
-  const isDrawingMode = activeTool !== 'select' || calibrationActive;
+  // Left-click acts as CAD drawing tool whenever a drawing tool, placement, or calibration is active.
+  const isDrawingMode = activeTool !== 'select' || calibrationActive || Boolean(placingCatalogItemId);
 
   return (
     <>

@@ -2,12 +2,19 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
 import {
+  applyDistanceCalloutEdit,
+  compute3DMeasure,
   computeFloorElevationsMm,
+  computeItemDistanceCallouts,
   detectRooms,
+  evaluateFloorClearances,
   formatArea,
   formatLength,
+  getFloorPlacedItems,
+  parseLength,
   wallDirection,
   wallLengthMm,
+  type DistanceCallout,
 } from '@house-plan/shared';
 import { useEditorStore } from '../../store/useEditorStore';
 
@@ -53,15 +60,19 @@ function ProjectedPin({
   children,
   className = '',
   interactive = false,
+  offsetYpx = 0,
 }: {
   position: [number, number, number];
   children: React.ReactNode;
   className?: string;
   interactive?: boolean;
+  offsetYpx?: number;
 }) {
   const elRef = useRef<HTMLDivElement | null>(null);
   const posRef = useRef(position);
   posRef.current = position;
+  const offsetRef = useRef(offsetYpx);
+  offsetRef.current = offsetYpx;
 
   useLayoutEffect(() => {
     const vec = new THREE.Vector3();
@@ -78,7 +89,7 @@ function ProjectedPin({
       }
 
       const x = (vec.x * 0.5 + 0.5) * width;
-      const y = (-vec.y * 0.5 + 0.5) * height;
+      const y = (-vec.y * 0.5 + 0.5) * height + offsetRef.current;
       el.style.display = 'block';
       el.style.transform = `translate3d(${x.toFixed(1)}px, ${y.toFixed(1)}px, 0) translate(-50%, -50%)`;
     };
@@ -109,10 +120,22 @@ export function SceneHtmlOverlay() {
   const selection = useEditorStore((s) => s.selection);
   const cameraMode = useEditorStore((s) => s.cameraMode);
   const showRoomAreas = useEditorStore((s) => s.display.showRoomAreas);
+  const showClearances = useEditorStore((s) => s.display.showClearances);
   const activeTool = useEditorStore((s) => s.activeTool);
+  const measureStart = useEditorStore((s) => s.measureStart);
+  const measureEnd = useEditorStore((s) => s.measureEnd);
+  const measureHover = useEditorStore((s) => s.measureHover);
   const setSelection = useEditorStore((s) => s.setSelection);
+  const movePlacedItem = useEditorStore((s) => s.movePlacedItem);
+  const pushToast = useEditorStore((s) => s.pushToast);
 
   const [drawBadge, setDrawBadge] = useState<LiveDrawBadgeState | null>(null);
+  const [editingCalloutId, setEditingCalloutId] = useState<string | null>(null);
+  const [calloutDraft, setCalloutDraft] = useState('');
+
+  useEffect(() => {
+    setEditingCalloutId(null);
+  }, [selection?.kind, selection?.id]);
 
   useEffect(() => {
     drawBadgeListeners.add(setDrawBadge);
@@ -136,7 +159,62 @@ export function SceneHtmlOverlay() {
     [activeFloor],
   );
 
+  const placedItems = useMemo(
+    () => (project && activeFloor ? getFloorPlacedItems(project, activeFloor.id) : []),
+    [project, activeFloor],
+  );
+
+  const selectedItem = useMemo(() => {
+    if (selection?.kind !== 'item') return null;
+    return placedItems.find((i) => i.id === selection.id) ?? null;
+  }, [selection, placedItems]);
+
+  const distanceCallouts = useMemo(() => {
+    if (!activeFloor || !selectedItem) return [];
+    return computeItemDistanceCallouts(selectedItem, activeFloor.walls, placedItems);
+  }, [activeFloor, selectedItem, placedItems]);
+
+  const clearanceBadges = useMemo(() => {
+    if (!activeFloor || !showClearances || placedItems.length === 0) return [];
+    const raw = evaluateFloorClearances(activeFloor, placedItems);
+    const placedAnchors: Array<{ x: number; z: number }> = [];
+    return raw.slice(0, 6).map((issue) => {
+      let overlapCount = 0;
+      for (const prev of placedAnchors) {
+        if (Math.hypot(prev.x - issue.anchor.x, prev.z - issue.anchor.z) < 1100) {
+          overlapCount += 1;
+        }
+      }
+      placedAnchors.push(issue.anchor);
+      return {
+        issue,
+        offsetYpx: -overlapCount * 32,
+      };
+    });
+  }, [activeFloor, showClearances, placedItems]);
+
   if (!project || !activeFloor) return null;
+
+  const commitCalloutEdit = (callout: DistanceCallout) => {
+    setEditingCalloutId(null);
+    if (!selectedItem) return;
+    if (selectedItem.locked) {
+      pushToast('warning', 'Item is locked — unlock it in the Inspector to move.');
+      return;
+    }
+    const parsedMm = parseLength(calloutDraft, project.unitSystem);
+    if (parsedMm === null || parsedMm < 0) return;
+    const nextPos = applyDistanceCalloutEdit(selectedItem, callout, parsedMm);
+    movePlacedItem(
+      selectedItem.id,
+      nextPos,
+      selectedItem.elevationMm,
+      selectedItem.rotationDeg,
+      true,
+    );
+  };
+
+  const activeMeasureEnd = activeTool === 'measure' ? measureEnd ?? measureHover : null;
 
   const yM = elevationMm * MM_TO_M;
   const roomLabelYM =
@@ -244,6 +322,117 @@ export function SceneHtmlOverlay() {
               </div>
             </ProjectedPin>
           </>
+        );
+      })()}
+
+      {/* Live Clickable & Editable Distance Callout Pills for Selected Item */}
+      {selectedItem &&
+        distanceCallouts.map((callout) => {
+          const midX = (callout.from.x + callout.to.x) * 0.5 * MM_TO_M;
+          const midZ = (callout.from.z + callout.to.z) * 0.5 * MM_TO_M;
+          const isEditing = editingCalloutId === callout.id;
+          return (
+            <ProjectedPin
+              key={callout.id}
+              position={[midX, yM + 0.08, midZ]}
+              interactive
+            >
+              {isEditing ? (
+                <input
+                  type="text"
+                  autoFocus
+                  aria-label="Edit distance gap"
+                  value={calloutDraft}
+                  onChange={(e) => setCalloutDraft(e.target.value)}
+                  onBlur={() => commitCalloutEdit(callout)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      commitCalloutEdit(callout);
+                    } else if (e.key === 'Escape') {
+                      e.preventDefault();
+                      setEditingCalloutId(null);
+                    }
+                  }}
+                  className="font-mono-num w-20 rounded border border-[#2F5FD0] bg-[#FFFFFF] px-1.5 py-0.5 text-center text-[11px] font-semibold text-[#18181B] shadow-sm outline-none"
+                />
+              ) : (
+                <button
+                  type="button"
+                  title={`Click to set exact distance to ${callout.targetLabel}`}
+                  onClick={() => {
+                    if (selectedItem.locked) {
+                      pushToast('warning', 'Item is locked — unlock it in the Inspector to move.');
+                      return;
+                    }
+                    setCalloutDraft(formatLength(callout.distanceMm, unitSystem));
+                    setEditingCalloutId(callout.id);
+                  }}
+                  className="font-mono-num rounded border border-[#2F5FD0]/40 bg-[#FFFFFF]/95 px-1.5 py-0.5 text-[11px] font-semibold text-[#2F5FD0] shadow-xs whitespace-nowrap transition-colors hover:border-[#2F5FD0] hover:bg-[#EDF2FA]"
+                >
+                  {formatLength(callout.distanceMm, unitSystem)}
+                </button>
+              )}
+            </ProjectedPin>
+          );
+        })}
+
+      {/* Auto-offset Real-Time Clearance Warning Pills */}
+      {clearanceBadges.map(({ issue, offsetYpx }) => {
+        const isError = issue.severity === 'error';
+        const metricLabel =
+          issue.kind === 'narrow_walkway'
+            ? `${formatLength(issue.overlapOrGapMm, unitSystem)} (min 80 cm)`
+            : `${formatLength(issue.overlapOrGapMm, unitSystem)} overlap`;
+        return (
+          <ProjectedPin
+            key={issue.id}
+            position={[issue.anchor.x * MM_TO_M, yM + 0.65, issue.anchor.z * MM_TO_M]}
+            interactive={activeTool === 'select'}
+            offsetYpx={offsetYpx}
+          >
+            <button
+              type="button"
+              onClick={() => {
+                if (activeTool === 'select' && issue.itemIds[0]) {
+                  setSelection({ kind: 'item', id: issue.itemIds[0] });
+                }
+              }}
+              className={`flex items-center gap-1.5 rounded-full border bg-[#FFFFFF]/96 px-2.5 py-1 text-[11px] font-medium shadow-sm whitespace-nowrap transition-colors ${
+                isError
+                  ? 'border-[#C83232]/40 text-[#C83232] hover:border-[#C83232]'
+                  : 'border-[#B45309]/40 text-[#B45309] hover:border-[#B45309]'
+              }`}
+            >
+              <span
+                className={`h-1.5 w-1.5 rounded-full ${
+                  isError ? 'bg-[#C83232]' : 'bg-[#B45309]'
+                }`}
+              />
+              <span className="font-semibold text-[#18181B]">{issue.title}</span>
+              <span className="font-mono-num">{metricLabel}</span>
+            </button>
+          </ProjectedPin>
+        );
+      })}
+
+      {/* 3D Tape Measure Readout */}
+      {activeTool === 'measure' && measureStart && activeMeasureEnd && (() => {
+        const res = compute3DMeasure(measureStart, activeMeasureEnd);
+        const mx = ((measureStart.x + activeMeasureEnd.x) * 0.5) * MM_TO_M;
+        const my = yM + ((measureStart.y + activeMeasureEnd.y) * 0.5) * MM_TO_M + 0.14;
+        const mz = ((measureStart.z + activeMeasureEnd.z) * 0.5) * MM_TO_M;
+        return (
+          <ProjectedPin position={[mx, my, mz]}>
+            <div className="font-mono-num flex items-center gap-1.5 rounded-md border border-[#2F5FD0]/40 bg-[#FFFFFF]/96 px-2 py-0.5 text-[11px] font-semibold text-[#2F5FD0] shadow-sm whitespace-nowrap">
+              <span>{formatLength(res.distanceMm, unitSystem)}</span>
+              {res.verticalMm >= 10 && (
+                <span className="text-[10px] font-medium text-[#57534E]">
+                  (H {formatLength(res.horizontalMm, unitSystem)} · V {formatLength(res.verticalMm, unitSystem)})
+                </span>
+              )}
+            </div>
+          </ProjectedPin>
         );
       })()}
 

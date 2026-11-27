@@ -1,4 +1,11 @@
-import type { CreateProjectInput, Project, ProjectSummary } from '@house-plan/shared';
+import type {
+  CatalogItem,
+  CreateCatalogItemInput,
+  CreateProjectInput,
+  Project,
+  ProjectSummary,
+  UpdateCatalogItemInput,
+} from '@house-plan/shared';
 
 export interface UploadedBlueprintResponse {
   assetId: string;
@@ -90,5 +97,35 @@ export const apiClient = {
         body: formData,
       },
     );
+  },
+
+  listCatalog(params?: { q?: string; category?: string }): Promise<CatalogItem[]> {
+    const search = new URLSearchParams();
+    if (params?.q) search.set('q', params.q);
+    if (params?.category && params.category !== 'all') search.set('category', params.category);
+    const qs = search.toString();
+    return requestJson<CatalogItem[]>(qs ? `/api/catalog?${qs}` : '/api/catalog');
+  },
+
+  createCatalogItem(input: CreateCatalogItemInput): Promise<CatalogItem> {
+    return requestJson<CatalogItem>('/api/catalog', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(input),
+    });
+  },
+
+  updateCatalogItem(id: string, patch: UpdateCatalogItemInput): Promise<CatalogItem> {
+    return requestJson<CatalogItem>(`/api/catalog/${encodeURIComponent(id)}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(patch),
+    });
+  },
+
+  deleteCatalogItem(id: string): Promise<void> {
+    return requestJson<void>(`/api/catalog/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    });
   },
 };

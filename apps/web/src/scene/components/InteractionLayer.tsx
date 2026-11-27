@@ -5,8 +5,10 @@ import {
   constrainWallAngle,
   formatArea,
   formatLength,
+  getFloorPlacedItems,
   parseLength,
   projectPointOntoSegment,
+  snapPlacedItem,
   snapPoint2D,
   validateAndClampOpening,
   wallDirection,
@@ -113,6 +115,9 @@ export function InteractionLayer({ floor, elevationMm }: InteractionLayerProps) 
   const calibration = useEditorStore((s) => s.calibration);
   const wallChainStart = useEditorStore((s) => s.wallChainStart);
   const typedLengthBuffer = useEditorStore((s) => s.typedLengthBuffer);
+  const placingCatalogItemId = useEditorStore((s) => s.placingCatalogItemId);
+  const catalogItems = useEditorStore((s) => s.catalogItems);
+  const placingRotationDeg = useEditorStore((s) => s.placingRotationDeg);
 
   const setWallChainStart = useEditorStore((s) => s.setWallChainStart);
   const clearTypedLength = useEditorStore((s) => s.clearTypedLength);
@@ -125,6 +130,16 @@ export function InteractionLayer({ floor, elevationMm }: InteractionLayerProps) 
   const pushUndoSnapshot = useEditorStore((s) => s.pushUndoSnapshot);
   const setDraggingHandle = useEditorStore((s) => s.setDraggingHandle);
   const recordCalibrationPixelPoint = useEditorStore((s) => s.recordCalibrationPixelPoint);
+  const placeCatalogItem = useEditorStore((s) => s.placeCatalogItem);
+  const setPlacingPreview = useEditorStore((s) => s.setPlacingPreview);
+  const setActiveSnapGuides = useEditorStore((s) => s.setActiveSnapGuides);
+  const recordMeasurePoint = useEditorStore((s) => s.recordMeasurePoint);
+  const setMeasureHover = useEditorStore((s) => s.setMeasureHover);
+
+  const floorItems = useMemo(
+    () => (project ? getFloorPlacedItems(project, floor.id) : []),
+    [project, floor.id],
+  );
 
   const [hoverSnap, setHoverSnap] = useState<ReturnType<typeof snapPoint2D> | null>(null);
   const [shiftHeld, setShiftHeld] = useState(false);
@@ -282,6 +297,62 @@ export function InteractionLayer({ floor, elevationMm }: InteractionLayerProps) 
       return;
     }
 
+    if (placingCatalogItemId) {
+      const catItem = catalogItems.find((c) => c.id === placingCatalogItemId);
+      if (catItem) {
+        const rawMm = { x: Math.round(e.point.x / MM_TO_M), z: Math.round(e.point.z / MM_TO_M) };
+        const snapped = snapPlacedItem(
+          {
+            position: rawMm,
+            elevationMm: catItem.defaultElevationMm,
+            rotationDeg: placingRotationDeg,
+            widthMm: catItem.widthMm,
+            depthMm: catItem.depthMm,
+            heightMm: catItem.heightMm,
+            mountType: catItem.mountType,
+          },
+          floor.walls,
+          floorItems,
+          {
+            gridStepMm: gridStep,
+            freeMove: shiftHeld,
+            ceilingHeightMm: floor.ceilingHeightMm,
+          },
+        );
+        setPlacingPreview({
+          position: snapped.position,
+          elevationMm: snapped.elevationMm,
+          rotationDeg: snapped.rotationDeg,
+          snapLabel: snapped.snapLabel,
+        });
+        setActiveSnapGuides(snapped.guides);
+        if (snapped.snapLabel) {
+          publishLiveDrawBadge({
+            worldPos: [
+              snapped.position.x * MM_TO_M,
+              (elevationMm + snapped.elevationMm + catItem.heightMm + 160) * MM_TO_M,
+              snapped.position.z * MM_TO_M,
+            ],
+            text: snapped.snapLabel,
+            accentText: snapped.snapLabel,
+          });
+        } else {
+          publishLiveDrawBadge(null);
+        }
+      }
+      setHoverSnap(null);
+      setOpeningPreview(null);
+      return;
+    }
+
+    if (activeTool === 'measure') {
+      const snapped = computeSnappedFromEvent(e, false);
+      setHoverSnap(snapped);
+      setMeasureHover({ x: snapped.point.x, y: 0, z: snapped.point.z });
+      setOpeningPreview(null);
+      return;
+    }
+
     if (activeTool === 'wall' || activeTool === 'room' || activeTool === 'stair' || activeTool === 'cutout') {
       const snapped = computeSnappedFromEvent(e, activeTool === 'wall');
       setHoverSnap(snapped);
@@ -338,6 +409,46 @@ export function InteractionLayer({ floor, elevationMm }: InteractionLayerProps) 
   const handlePlaneClick = (e: ThreeEvent<MouseEvent>) => {
     if (e.button !== 0) return;
     if (calibration.active) return;
+
+    if (placingCatalogItemId) {
+      e.stopPropagation();
+      const catItem = catalogItems.find((c) => c.id === placingCatalogItemId);
+      if (catItem) {
+        const rawMm = { x: Math.round(e.point.x / MM_TO_M), z: Math.round(e.point.z / MM_TO_M) };
+        const snapped = snapPlacedItem(
+          {
+            position: rawMm,
+            elevationMm: catItem.defaultElevationMm,
+            rotationDeg: placingRotationDeg,
+            widthMm: catItem.widthMm,
+            depthMm: catItem.depthMm,
+            heightMm: catItem.heightMm,
+            mountType: catItem.mountType,
+          },
+          floor.walls,
+          floorItems,
+          {
+            gridStepMm: gridStep,
+            freeMove: shiftHeld,
+            ceilingHeightMm: floor.ceilingHeightMm,
+          },
+        );
+        placeCatalogItem(placingCatalogItemId, snapped.position, {
+          elevationMm: snapped.elevationMm,
+          rotationDeg: snapped.rotationDeg,
+        });
+        publishLiveDrawBadge(null);
+      }
+      return;
+    }
+
+    if (activeTool === 'measure') {
+      e.stopPropagation();
+      const rawMm = { x: Math.round(e.point.x / MM_TO_M), z: Math.round(e.point.z / MM_TO_M) };
+      const snapped = snapPoint2D(rawMm, floor.walls, gridStep);
+      recordMeasurePoint({ x: snapped.point.x, y: 0, z: snapped.point.z });
+      return;
+    }
 
     if (activeTool === 'select') {
       setSelection(null);

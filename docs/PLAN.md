@@ -186,15 +186,20 @@ house-plan/
 
 ---
 
-## 10. Implementation Pipeline & Quality Gates
+## 10. Implementation Pipeline, Software Factory & Quality Gates
 
-- **Phase 0 — Design System & Visual Mockup Gate:** Establish [DESIGN.md](./DESIGN.md) (semantic CSS tokens, spatial CAD UX standards, typography, component hierarchy) and approve high-fidelity visual mockups (Stitch) before implementing React UI.
+- **Phase 0 — Design System & Visual Mockup Gate:** Establish [DESIGN.md](./DESIGN.md) (semantic CSS tokens, spatial CAD UX standards, typography, component hierarchy) and approve high-fidelity visual mockups ([docs/mockups/](./mockups/README.md)) before implementing React UI.
+- **Persistent Software Factory (Zero Reliance on Chat Memory):**
+  - **Repository Constitution (`AGENTS.md` + scoped `AGENTS.md`):** Auto-injected invariants for integer-`mm` coordinates, pure `packages/shared`, Warm Light Studio UI fidelity, watertight BVH 3D geometry, Zod-bounded AI outputs, and mandatory human phase gates.
+  - **Factory Runbooks & Status Board:** Live tracker at [STATUS.md](./STATUS.md) and per-phase checklists under `docs/phases/phase-<N>.md`, executed via project skills under `.agents/skills/` (`execute-phase-slice`, `phase-gate-audit`, `close-phase`).
+  - **Key Technical Safeguards:** Early Phase 1 Slice 1 compatibility pin for `react@19` + `@react-three/fiber@9` + `three` + `three-mesh-bvh` + `three-gpu-pathtracer`, `better-sqlite3` WAL check, `pdfjs-dist` worker bundling, ESLint import boundaries on `packages/shared`, Zod-strict AI schemas, and mathematical vector SVG → PDF `1:50` scale exports.
 - **Git Workflow:** Feature branch per phase (`phase-1-shell`, `phase-2-cad-catalog`, etc.), atomic commits per vertical slice (`shared` → `server` → `web`); merge to `main` and tag (`v0.1-phase-1`, etc.) only after user hands-on testing & sign-off.
-- **Four-Layer Automated Verification Gate:**
-  1. **Static Safety:** Strict TypeScript (`tsc --noEmit`) across `packages/shared`, `apps/server`, and `apps/web`, shared Zod schemas, and ESLint.
-  2. **Pure CAD Math Unit Tests (`vitest` in `packages/shared`):** Integer-`mm` units, wall miter joins, opening bounds, room polygon areas, stair ergonomics math, and snapping/collision/clearance math.
-  3. **Server API & Persistence Integration Tests (`vitest` + Fastify `inject()` + temp SQLite):** Project CRUD, blueprint/asset uploads, `.zip` archives, and offline contract mocks for AI adapters.
-  4. **Visual & UX Polish Gate (Live Browser Audit):** Start the real dev stack (`npm run dev`), drive core flows in Chrome, verify zero console/WebGL errors, and inspect rendered screenshots across key states (Dashboard populated & empty, 3D Orbit, Top-Down Plan, Multi-Floor Ghost, active tool HUD, inspector & modals) at `1440×900` and `1280×800` for visual hierarchy, contrast, zero overlap/clipping, and responsive micro-interactions.
-- **Live External API Verification Policy:** Commit `.env.example` in Phase 1; keep Phases 1–2 zero-key. Prompt for real API keys right when Phase 3 begins (`GEMINI_API_KEY` + chosen Image-to-3D key) and run dedicated live tests (`npm run test:ai:live` + live UI upload), plus live CC0 PBR fetch tests in Phase 4, while routine `npm run check` remains fast and credit-free via contract mocks.
+- **Agent vs. Human Verification Protocol:**
+  1. **Static Safety (Agent):** Strict TypeScript (`tsc --noEmit`) across `packages/shared`, `apps/server`, and `apps/web`, shared Zod schemas, and ESLint architecture boundaries.
+  2. **Pure CAD Math & Geometry Unit Tests (Agent, `vitest`):** Integer-`mm` units, wall miter joins, opening bounds, room polygon areas, stair ergonomics math, snapping/collision/clearance math, and `MeshBVH` / normal / UV contract tests.
+  3. **Server API & Persistence Integration Tests (Agent, `vitest` + Fastify `inject()` + temp SQLite):** Project CRUD, blueprint/asset uploads, `.zip` archives, and offline contract mocks for AI adapters.
+  4. **Visual & UX Polish Gate (Agent, Live Browser Audit):** Start `npm run dev`, drive core flows in Chrome at `1440×900` and `1280×800`, verify zero console/WebGL/network errors, and audit rendered screenshots against `docs/DESIGN.md` and `docs/mockups/*.png`.
+  5. **Human Acceptance Gate (Stop After Every Phase):** Agent publishes `phase_<N>_review.md` with exact verification results, one-command launch, and a 5–7 item hands-on checklist, stopping on the phase branch until user sign-off.
+- **Live External API Verification Policy:** Commit `.env.example` in Phase 1; keep Phases 1–2 zero-key. Prompt for real API keys right when Phase 3 begins (`GEMINI_API_KEY` + chosen Image-to-3D key, e.g., `FAL_KEY`) and run dedicated live tests (`npm run test:ai:live` + live UI upload), plus live CC0 PBR fetch tests in Phase 4, while routine `npm run check` remains fast and credit-free via contract mocks.
 - **Dev Ergonomics & Seed Fixture:** Single root `npm run dev` (shared TypeScript watch + Fastify + Vite proxy) and idempotent `npm run seed:demo` seeding `Demo — Two-Story Residence`.
 

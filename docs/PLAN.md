@@ -40,7 +40,7 @@
   - Metric architectural defaults: `270 cm` ceiling height, `10 cm` interior wall thickness, `20 cm` exterior wall thickness, `80 cm` door width, `80 cm` minimum walkway clearance.
 - **Base Floor Plan Input:**
   - **Blank 3D Grid:** Draw walls wall-by-wall with exact numeric length/angle entry or start from room presets.
-  - **Blueprint / Floor Plan Underlay:** Place a floor plan image or PDF onto the ground plane, perform **2-point scale calibration** from a single known dimension, and trace 3D walls directly over it in Top-Down Orthographic mode.
+  - **Blueprint / Floor Plan Underlay:** Place a floor plan image or PDF onto the ground plane, perform **2-point scale calibration** (with optional **Auto-Deskew** to straighten crooked scans to `0°/90°`) from a single known dimension, and trace 3D walls directly over it in Top-Down Orthographic mode (enhanced in Phase 3 with optional 1-click Gemini **Auto-Trace Draft Walls**).
 - **Multi-Floor Stacked Building Model:**
   - 1+ stacked floors (basement, ground, upper levels) with flat ceilings, quick active-floor switching, ghosted floor-below alignment reference, stairs, and floor slab cutouts.
   - Arbitrary wall angles, per-wall thickness and height, mitered corner joins.
@@ -146,7 +146,7 @@ house-plan/
 ### Phase 1 — Foundation, Storage & Accurate Multi-Floor 3D Shell
 - Monorepo setup (`packages/shared`, `apps/server`, `apps/web`), SQLite schema & migrations, local `data/` asset store, and Project CRUD dashboard.
 - Integer-`mm` coordinate engine, Metric (`cm`/`m`/`mm`) & Imperial (`ft`/`in`) formatter/parser, and command-based Undo/Redo.
-- 3D-first viewport (Free 3D Orbit + Top-Down Orthographic camera toggle) with blueprint image/PDF underlay and 2-point scale calibration.
+- 3D-first viewport (Free 3D Orbit + Top-Down Orthographic camera toggle) with blueprint image/PDF underlay and 2-point scale calibration (plus optional **Auto-Deskew** to straighten crooked scans to `0°/90°`).
 - Exact numeric wall/room drawing (arbitrary angles, variable thickness/height, mitered corner joins), watertight UV-mapped walls, doors with 3D swing clearance arcs, windows with exact sill & opening heights, room area/perimeter auto-calculation, and multi-floor stacking with ghosted floor-below alignment + stairs/slab cutouts.
 - **Phase 1 Verification Gate:** Create a multi-floor project, calibrate a blueprint image, trace accurate walls, add doors/windows/stairs, and verify measurements & floor switching.
 
@@ -160,9 +160,10 @@ house-plan/
 ### Phase 3 — Hybrid Quick Item Generation (Image / Dimensions → 3D) & Mobile Companion
 - Quick Item Studio: create from exact `W × D × H` + presets/materials/clearance zones.
 - Pluggable **Gemini Vision** backend adapter: upload product photo or dimension spec sheet → extracts name, category, exact `W × D × H`, PBR palette, clearance zones, and an editable compound parametric 3D assembly in seconds.
+- **Gemini "Auto-Trace Draft Walls":** 1-click AI extraction of editable draft walls and openings from a calibrated blueprint underlay, placed directly over the scaled image for quick millimeter refinement.
 - Direct `.glb`/`.obj` import + pluggable **Image-to-3D `.glb`** adapter (`Tripo3D` / `Meshy` / `fal.ai`) with orientation turntable, bottom-center grounding, exact `W × D × H` normalization, and auto-thumbnails.
 - LAN **Mobile Companion** (QR code in desktop UI): browse projects on phone and snap/upload furniture or surface material photos directly into the local catalog.
-- **Phase 3 Verification Gate:** Generate items from product photos (both instant parametric via Gemini and `.glb` upload/3D-gen), confirm exact dimensions in-scene, and upload a photo from a phone over Wi-Fi.
+- **Phase 3 Verification Gate:** Generate items from product photos (both instant parametric via Gemini and `.glb` upload/3D-gen), confirm exact dimensions in-scene, test Gemini Auto-Trace Draft Walls on a calibrated blueprint, and upload a photo from a phone over Wi-Fi.
 
 ### Phase 4 — Photorealistic PBR Materials, Lighting, Walkthrough & MEP Layer
 - **Hybrid PBR Material System:** offline procedural defaults, CC0 material browser/downloader (caching AmbientCG / Poly Haven PBR packs & HDRIs to disk), and **custom photo-to-material** uploader with true tile/plank dimensions (e.g., `60 × 120 cm`, grout & roughness).

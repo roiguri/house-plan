@@ -18,12 +18,12 @@
 ## Vertical Slice Checklist
 
 ### Slice 1 — `packages/shared` Catalog/Variant Schemas, CAD Snapping, Clearances & BOM Math
-- [ ] Extend `schemas.ts` (`CatalogItemSchema`, `PlacedItemSchema`, `LayoutVariantSchema`, optional `variants` / `activeVariantId` on `ProjectSchema`, `ensureProjectVariants`, `getActiveVariant`, `getFloorPlacedItems`)
-- [ ] `catalog/starterCatalog.ts` (`22` realistic built-in parametric catalog items + `createPlacedItemFromCatalog`)
-- [ ] `geometry/placementMath.ts` (`getItemFootprint2D`, `snapPlacedItem` for wall-face flush, wall-mount, vertical stacking, neighbor alignment & grid; `computeItemDistanceCallouts`, `applyDistanceCalloutEdit`, `compute3DMeasure`)
-- [ ] `geometry/clearanceMath.ts` (`getDoorSwingPolygonMm`, `getDoorSwingWedgesMm`, `satPolygonOverlapMm`, `polygonMinDistanceMm`, `evaluateFloorClearances`)
-- [ ] `catalog/bomMath.ts` (`computeVariantBom`, `compareVariantsBom`, `formatPriceCents`, `formatBomCsv`)
-- [ ] Deterministic Vitest suites (`placementMath.test.ts`, `clearanceMath.test.ts`, `bomMath.test.ts`)
+- [x] Extend `schemas.ts` (`CatalogItemSchema`, `PlacedItemSchema`, `LayoutVariantSchema`, optional `variants` / `activeVariantId` on `ProjectSchema`, `ensureProjectVariants`, `getActiveVariant`, `getFloorPlacedItems`)
+- [x] `catalog/starterCatalog.ts` (`22` realistic built-in parametric catalog items + `createPlacedItemFromCatalog`)
+- [x] `geometry/placementMath.ts` (`getItemFootprint2D`, `snapPlacedItem` for wall-face flush, wall-mount, vertical stacking, neighbor alignment & grid; `computeItemDistanceCallouts`, `applyDistanceCalloutEdit`, `compute3DMeasure`)
+- [x] `geometry/clearanceMath.ts` (`getDoorSwingPolygonMm`, `getDoorSwingWedgesMm`, `satPolygonOverlapMm`, `polygonMinDistanceMm`, `evaluateFloorClearances`)
+- [x] `catalog/bomMath.ts` (`computeVariantBom`, `compareVariantsBom`, `formatPriceCents`, `formatBomCsv`)
+- [x] Deterministic Vitest suites (`placementMath.test.ts`, `clearanceMath.test.ts`, `bomMath.test.ts`)
 
 ### Slice 2 — `apps/server` Global Catalog DB, API Routes & Demo Variants
 - [ ] SQLite migration v2 (`catalog_items` table + category/name indexes) in `db/migrations.ts`

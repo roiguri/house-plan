@@ -19,7 +19,7 @@
 
 ## Phase 2 Slice Progress
 
-- [ ] **Slice 1:** `packages/shared` catalog/item/variant schemas, starter parametric catalog, CAD placement/snapping/gap-callout/3D-measure math, collision & clearance engine, BOM calculator + deterministic Vitest suite
+- [x] **Slice 1:** `packages/shared` catalog/item/variant schemas, starter parametric catalog, CAD placement/snapping/gap-callout/3D-measure math, collision & clearance engine, BOM calculator + deterministic Vitest suite
 - [ ] **Slice 2:** `apps/server` SQLite migration v2 (`catalog_items`), idempotent starter catalog seed, `/api/catalog` CRUD routes, demo residence 2-variant seed + Fastify `inject()` integration tests
 - [ ] **Slice 3:** `apps/web` BVH-verified parametric 3D furniture builders + interactive floor/surface/wall-mount placement, live clickable/editable distance callouts, real-time clearance warning overlays, and 3D tape-measure tool
 - [ ] **Slice 4:** `apps/web` Left Sidebar `Catalog` tab, Quick Create Item modal, Top Bar Layout Variants switcher + `BOM` pill + `Measure` tool, Placed Item Inspector, Shopping/Budget BOM drawer (with CSV export & variant cost compare), and keyboard shortcuts/hints

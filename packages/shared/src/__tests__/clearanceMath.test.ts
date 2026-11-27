@@ -1,0 +1,200 @@
+import { describe, expect, it } from 'vitest';
+import {
+  createPlacedItemFromCatalog,
+  evaluateFloorClearances,
+  STARTER_CATALOG_ITEMS,
+  type Floor,
+} from '../index.js';
+
+function getCatalog(id: string) {
+  const item = STARTER_CATALOG_ITEMS.find((c) => c.id === id);
+  if (!item) throw new Error(`Missing starter catalog item: ${id}`);
+  return item;
+}
+
+describe('clearanceMath — overlaps, door swing conflicts, pull-out zones & narrow walkways', () => {
+  const baseFloor: Floor = {
+    id: 'f1',
+    name: 'Ground Floor',
+    levelIndex: 0,
+    ceilingHeightMm: 2700,
+    slabThicknessMm: 200,
+    blueprint: null,
+    walls: [
+      {
+        id: 'w-north',
+        start: { x: 0, z: 0 },
+        end: { x: 5000, z: 0 },
+        thicknessMm: 200,
+        heightMm: 2700,
+        kind: 'exterior',
+      },
+      {
+        id: 'w-south',
+        start: { x: 5000, z: 4000 },
+        end: { x: 0, z: 4000 },
+        thicknessMm: 200,
+        heightMm: 2700,
+        kind: 'exterior',
+      },
+      {
+        id: 'w-west',
+        start: { x: 0, z: 4000 },
+        end: { x: 0, z: 0 },
+        thicknessMm: 200,
+        heightMm: 2700,
+        kind: 'exterior',
+      },
+    ],
+    openings: [
+      {
+        id: 'door-1',
+        wallId: 'w-north',
+        kind: 'door',
+        offsetAlongWallMm: 800,
+        widthMm: 900,
+        heightMm: 2100,
+        sillHeightMm: 0,
+        hingeSide: 'left',
+        swingDirection: 'inward',
+        swingAngleDeg: 90,
+      },
+    ],
+    stairs: [],
+    slabCutouts: [],
+    roomOverrides: [],
+  };
+
+  it('flags item-wall overlap, item-item collision, and ignores stacked vertical non-overlap', () => {
+    const sofaOverlapWall = createPlacedItemFromCatalog(
+      getCatalog('cat-nordic-sofa-3s'),
+      'sofa-bad',
+      'f1',
+      { x: 2500, z: 250 },
+    );
+    const consoleItem = createPlacedItemFromCatalog(
+      getCatalog('cat-tv-console'),
+      'console-1',
+      'f1',
+      { x: 3000, z: 3600 },
+    );
+    const lampStacked = createPlacedItemFromCatalog(
+      getCatalog('cat-table-lamp'),
+      'lamp-ok',
+      'f1',
+      { x: 3000, z: 3600 },
+      { elevationMm: 540 },
+    );
+    const coffeeColliding = createPlacedItemFromCatalog(
+      getCatalog('cat-oak-coffee-table'),
+      'coffee-bad',
+      'f1',
+      { x: 3000, z: 3600 },
+    );
+
+    const issues = evaluateFloorClearances(baseFloor, [
+      sofaOverlapWall,
+      consoleItem,
+      lampStacked,
+      coffeeColliding,
+    ]);
+
+    expect(issues.some((i) => i.kind === 'item_wall_overlap' && i.itemIds.includes('sofa-bad'))).toBe(true);
+    expect(
+      issues.some(
+        (i) =>
+          i.kind === 'item_item_overlap' &&
+          i.itemIds.includes('console-1') &&
+          i.itemIds.includes('coffee-bad'),
+      ),
+    ).toBe(true);
+    // Lamp is stacked above console (y = 540..1000 vs 0..540) — no console/lamp collision!
+    expect(
+      issues.some(
+        (i) =>
+          i.kind === 'item_item_overlap' &&
+          i.itemIds.includes('console-1') &&
+          i.itemIds.includes('lamp-ok'),
+      ),
+    ).toBe(false);
+  });
+
+  it('detects door swing conflict and blocked front pull-out clearance zones', () => {
+    const chairBlockingDoor = createPlacedItemFromCatalog(
+      getCatalog('cat-entry-armchair'),
+      'chair-door',
+      'f1',
+      { x: 1150, z: 620 },
+    );
+    const wardrobeBlocked = createPlacedItemFromCatalog(
+      getCatalog('cat-wardrobe-180'),
+      'wardrobe-1',
+      'f1',
+      { x: 3500, z: 400 }, // frontMm=600 extends to z=1300
+    );
+    const blockerTable = createPlacedItemFromCatalog(
+      getCatalog('cat-oak-dining-table'),
+      'table-block',
+      'f1',
+      { x: 3500, z: 1450 }, // minZ = 1000, encroaches 300mm into wardrobe frontMm=600 clearance
+    );
+
+    const issues = evaluateFloorClearances(baseFloor, [
+      chairBlockingDoor,
+      wardrobeBlocked,
+      blockerTable,
+    ]);
+
+    const doorIssue = issues.find((i) => i.kind === 'door_swing_conflict');
+    expect(doorIssue).toBeDefined();
+    expect(doorIssue!.severity).toBe('error');
+    expect(doorIssue!.itemIds).toEqual(['chair-door']);
+    expect(doorIssue!.overlapOrGapMm).toBeGreaterThan(100);
+
+    expect(
+      issues.some(
+        (i) =>
+          i.kind === 'clearance_zone_blocked' &&
+          i.itemIds.includes('wardrobe-1') &&
+          i.itemIds.includes('table-block'),
+      ),
+    ).toBe(true);
+  });
+
+  it('flags narrow walkways (< 800 mm) while sparing ergonomic sofa+coffee-table & dining chair pairs', () => {
+    const sofa = createPlacedItemFromCatalog(getCatalog('cat-nordic-sofa-3s'), 'sofa', 'f1', {
+      x: 2500,
+      z: 3425,
+    });
+    // Ergonomic coffee table 450 mm in front of sofa -> NOT a narrow walkway error
+    const coffee = createPlacedItemFromCatalog(getCatalog('cat-oak-coffee-table'), 'coffee', 'f1', {
+      x: 2500,
+      z: 2175,
+    });
+    // Desk 580 mm from coffee table -> IS a narrow walkway (< 800 mm)
+    const desk = createPlacedItemFromCatalog(getCatalog('cat-study-desk'), 'desk', 'f1', {
+      x: 2500,
+      z: 930,
+    });
+
+    const issues = evaluateFloorClearances(baseFloor, [sofa, coffee, desk]);
+    expect(
+      issues.some(
+        (i) =>
+          i.kind === 'narrow_walkway' &&
+          i.itemIds.includes('sofa') &&
+          i.itemIds.includes('coffee'),
+      ),
+    ).toBe(false);
+
+    const walkway = issues.find(
+      (i) =>
+        i.kind === 'narrow_walkway' &&
+        i.itemIds.includes('coffee') &&
+        i.itemIds.includes('desk'),
+    );
+    expect(walkway).toBeDefined();
+    // coffee minZ = 1850, desk maxZ = 1270 -> gap = 580 mm
+    expect(walkway!.overlapOrGapMm).toBe(580);
+  });
+});

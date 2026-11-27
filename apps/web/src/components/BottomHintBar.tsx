@@ -2,14 +2,25 @@ import { useEditorStore } from '../store/useEditorStore';
 
 export function BottomHintBar() {
   const activeTool = useEditorStore((s) => s.activeTool);
+  const selection = useEditorStore((s) => s.selection);
   const wallChainStart = useEditorStore((s) => s.wallChainStart);
   const calibrationActive = useEditorStore((s) => s.calibration.active);
+  const placingCatalogItemId = useEditorStore((s) => s.placingCatalogItemId);
+  const measureStart = useEditorStore((s) => s.measureStart);
   const setCommandPaletteOpen = useEditorStore((s) => s.setCommandPaletteOpen);
 
   let text =
-    'W Wall · R Room · D Door · N Window · 1 / 2 View · Esc Deselect · Tab Zen';
+    'W Wall · R Room · D Door · N Window · M Measure · 1 / 2 View · Tab Zen';
   if (calibrationActive) {
     text = 'Calibration active — click 2 known endpoints · Esc to cancel';
+  } else if (placingCatalogItemId) {
+    text = 'Click floor, table, or wall to place · R Rotate 90° · Shift Free move · Esc Cancel';
+  } else if (activeTool === 'measure') {
+    text = measureStart
+      ? 'Click second 3D point on floor, wall, or furniture · Esc Clear'
+      : 'Click first 3D point to measure distance · Esc Return to Select';
+  } else if (selection?.kind === 'item') {
+    text = 'Drag to reposition with wall/surface snap · Click any gap pill to edit · R Rotate 90° · Shift Free move';
   } else if (activeTool === 'wall' && wallChainStart) {
     text =
       'Click next corner · Type length + Enter (e.g. 420) · Hold Shift for 15° · Double-click or Esc to end';

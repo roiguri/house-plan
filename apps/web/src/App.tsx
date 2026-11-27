@@ -6,6 +6,8 @@ import { ProjectsDashboard } from './components/ProjectsDashboard';
 import { TopToolbar } from './components/TopToolbar';
 import { LeftSidebar } from './components/LeftSidebar';
 import { RightInspector } from './components/RightInspector';
+import { BomDrawer } from './components/BomDrawer';
+import { CreateCatalogItemModal } from './components/CreateCatalogItemModal';
 import { CalibrationModal } from './components/CalibrationModal';
 import { BottomHintBar } from './components/BottomHintBar';
 import { EmptyCanvasOverlay } from './components/EmptyCanvasOverlay';
@@ -183,10 +185,12 @@ function StudioWorkspace() {
         </main>
 
         {!zenMode && <RightInspector />}
+        {!zenMode && <BomDrawer />}
       </div>
 
       <CommandPalette />
       <ShortcutsModal />
+      <CreateCatalogItemModal />
     </div>
   );
 }

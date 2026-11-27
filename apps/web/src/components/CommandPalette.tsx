@@ -14,9 +14,12 @@ export function CommandPalette() {
   const open = useEditorStore((s) => s.commandPaletteOpen);
   const project = useEditorStore((s) => s.project);
   const display = useEditorStore((s) => s.display);
+  const bomDrawerOpen = useEditorStore((s) => s.bomDrawerOpen);
 
   const setCommandPaletteOpen = useEditorStore((s) => s.setCommandPaletteOpen);
   const setTool = useEditorStore((s) => s.setTool);
+  const setLeftTab = useEditorStore((s) => s.setLeftTab);
+  const setBomDrawerOpen = useEditorStore((s) => s.setBomDrawerOpen);
   const setCameraMode = useEditorStore((s) => s.setCameraMode);
   const triggerFitCamera = useEditorStore((s) => s.triggerFitCamera);
   const setUnitSystem = useEditorStore((s) => s.setUnitSystem);
@@ -38,10 +41,19 @@ export function CommandPalette() {
       { id: 't-window', label: 'Tool: Place Window', shortcut: 'N', category: 'Tools', run: () => setTool('window') },
       { id: 't-stair', label: 'Tool: Place Straight Stair', shortcut: 'S', category: 'Tools', run: () => setTool('stair') },
       { id: 't-cutout', label: 'Tool: Add Slab Cutout', shortcut: 'C', category: 'Tools', run: () => setTool('cutout') },
+      { id: 't-measure', label: 'Tool: 3D Tape Measure', shortcut: 'M', category: 'Tools', run: () => setTool('measure') },
+      { id: 'p-catalog', label: 'Panel: Open Item Catalog', category: 'Workspace', run: () => setLeftTab('catalog') },
+      { id: 'p-bom', label: `Panel: ${bomDrawerOpen ? 'Close' : 'Open'} Shopping & Budget BOM`, category: 'Workspace', run: () => setBomDrawerOpen(!bomDrawerOpen) },
       { id: 'v-orbit', label: 'Camera: 3D Orbit View', shortcut: '1', category: 'View', run: () => setCameraMode('orbit') },
       { id: 'v-top', label: 'Camera: Top-Down 2D Plan', shortcut: '2', category: 'View', run: () => setCameraMode('top') },
       { id: 'v-fit', label: 'Camera: Fit Plan in Viewport', shortcut: 'F', category: 'View', run: () => triggerFitCamera() },
       { id: 'v-zen', label: 'Toggle Zen Mode', shortcut: 'Tab', category: 'View', run: () => toggleZenMode() },
+      {
+        id: 'd-clearances',
+        label: `Display: ${display.showClearances ? 'Hide' : 'Show'} Clearance Alerts`,
+        category: 'Display',
+        run: () => setDisplayOption('showClearances', !display.showClearances),
+      },
       {
         id: 'd-ghost',
         label: `Display: ${display.ghostFloorBelow ? 'Hide' : 'Show'} Ghost Floor Below`,
@@ -64,7 +76,10 @@ export function CommandPalette() {
   }, [
     project,
     display,
+    bomDrawerOpen,
     setTool,
+    setLeftTab,
+    setBomDrawerOpen,
     setCameraMode,
     triggerFitCamera,
     toggleZenMode,

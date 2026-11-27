@@ -37,9 +37,9 @@
 - [x] Real-time 3D clearance warning overlays (door swing arcs, collision highlights, pull-out zones, narrow walkway alerts `< 80 cm`)
 
 ### Slice 4 — `apps/web` Studio UI (`08–09.png`): Catalog Rail, Variants, Inspector, BOM Drawer
-- [ ] Left Sidebar `Catalog` tab (`Search`, category pills, `+ Quick Create Item` modal)
-- [ ] Top Bar Layout Variants switcher (`Option A` / `Option B` / `+ New Variant`), `BOM` pill, and `Measure` tool
-- [ ] Contextual Placed Item Inspector (dimensions, elevation, rotation, duplicate/delete, lock toggle, shopping metadata) + Shopping & Budget BOM drawer (CSV export + variant cost comparison)
+- [x] Left Sidebar `Catalog` tab (`Search`, category pills, `+ Quick Create Item` modal)
+- [x] Top Bar Layout Variants switcher (`Option A` / `Option B` / `+ New Variant`), `BOM` pill, and `Measure` tool
+- [x] Contextual Placed Item Inspector (dimensions, elevation, rotation, duplicate/delete, lock toggle, shopping metadata) + Shopping & Budget BOM drawer (CSV export + variant cost comparison)
 
 ---
 

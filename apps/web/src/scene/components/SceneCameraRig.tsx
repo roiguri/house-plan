@@ -61,6 +61,8 @@ export function SceneCameraRig() {
   const calibrationActive = useEditorStore((s) => s.calibration.active);
 
   const controlsRef = useRef<OrbitControlsImpl | null>(null);
+  const perspRef = useRef<THREE.PerspectiveCamera | null>(null);
+  const orthoRef = useRef<THREE.OrthographicCamera | null>(null);
   const { size, camera } = useThree();
 
   const transitionRef = useRef<{
@@ -90,13 +92,13 @@ export function SceneCameraRig() {
   const activeFloorId = activeFloor?.id ?? null;
   const projectId = project?.id ?? null;
 
-  const latestRef = useRef({ project, activeFloor, size, camera });
-  latestRef.current = { project, activeFloor, size, camera };
+  const latestRef = useRef({ project, activeFloor, size });
+  latestRef.current = { project, activeFloor, size };
 
   useEffect(() => {
-    const { project: curProject, activeFloor: curFloor, size: curSize, camera: curCam } =
-      latestRef.current;
-    if (!curProject || !curFloor) return;
+    const { project: curProject, activeFloor: curFloor, size: curSize } = latestRef.current;
+    const activeCam = cameraMode === 'top' ? orthoRef.current : perspRef.current;
+    if (!curProject || !curFloor || !activeCam) return;
     const elevations = computeFloorElevationsMm(curProject.floors);
     const elevMm = elevations.get(curFloor.id) ?? 0;
     const bounds = computeFloorBounds(curFloor, elevMm);
@@ -110,33 +112,54 @@ export function SceneCameraRig() {
 
     let toPos: THREE.Vector3;
     let toZoom = 55;
+    let fromPos = activeCam.position.clone();
+    let fromTarget = controlsRef.current?.target.clone() ?? toTarget.clone();
+    let fromZoom = activeCam instanceof THREE.OrthographicCamera ? activeCam.zoom : 55;
 
     if (cameraMode === 'top') {
-      toPos = new THREE.Vector3(bounds.centerX, floorYM + 30, bounds.centerZ + 0.01);
-      const padSpanX = bounds.spanX + 4.5;
-      const padSpanZ = bounds.spanZ + 4.5;
+      toPos = new THREE.Vector3(bounds.centerX, floorYM + 30, bounds.centerZ + 0.15);
+      const padSpanX = bounds.spanX + 2.4;
+      const padSpanZ = bounds.spanZ + 2.4;
       const zoomX = curSize.width / padSpanX;
       const zoomY = curSize.height / padSpanZ;
-      toZoom = Math.max(18, Math.min(180, Math.min(zoomX, zoomY)));
+      toZoom = Math.max(24, Math.min(200, Math.min(zoomX, zoomY)));
+      fromPos = toPos.clone();
+      fromTarget = toTarget.clone();
+      fromZoom = toZoom * 0.88;
+      activeCam.position.copy(toPos);
+      if (activeCam instanceof THREE.OrthographicCamera) {
+        activeCam.zoom = fromZoom;
+        activeCam.updateProjectionMatrix();
+      }
+      if (controlsRef.current) {
+        controlsRef.current.target.copy(toTarget);
+        controlsRef.current.update();
+      }
     } else {
-      const dist = Math.max(9.5, bounds.radius * 1.9);
+      const dist = Math.max(9.5, bounds.radius * 1.85);
       toPos = new THREE.Vector3(
-        bounds.centerX + dist * 0.65,
-        floorYM + Math.max(6.5, dist * 0.72),
-        bounds.centerZ + dist * 0.78,
+        bounds.centerX + dist * 0.55,
+        floorYM + Math.max(8.5, dist * 0.94),
+        bounds.centerZ + dist * 0.65,
       );
+      if (fromPos.y > floorYM + 22) {
+        fromPos = new THREE.Vector3(
+          bounds.centerX + dist * 0.2,
+          floorYM + dist * 1.35,
+          bounds.centerZ + dist * 0.25,
+        );
+      }
     }
 
-    const currTarget = controlsRef.current?.target.clone() ?? toTarget.clone();
     transitionRef.current = {
       active: true,
       elapsed: 0,
       duration: 0.35,
-      fromPos: curCam.position.clone(),
+      fromPos,
       toPos,
-      fromTarget: currTarget,
+      fromTarget,
       toTarget,
-      fromZoom: 'zoom' in curCam ? curCam.zoom : 55,
+      fromZoom,
       toZoom,
     };
   }, [cameraMode, cameraFitTick, activeFloorId, projectId]);
@@ -171,18 +194,20 @@ export function SceneCameraRig() {
   return (
     <>
       <PerspectiveCamera
+        ref={perspRef}
         makeDefault={cameraMode === 'orbit'}
         fov={42}
         near={0.1}
         far={250}
-        position={[9.5, 10.5, 11.5]}
+        position={[9.5, 11.5, 11.0]}
       />
       <OrthographicCamera
+        ref={orthoRef}
         makeDefault={cameraMode === 'top'}
         near={-50}
         far={200}
-        position={[0, 30, 0.01]}
-        zoom={55}
+        position={[0, 30, 0.15]}
+        zoom={68}
       />
       <OrbitControls
         ref={controlsRef}

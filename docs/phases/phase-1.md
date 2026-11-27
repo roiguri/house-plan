@@ -47,7 +47,7 @@
 - [x] `ProjectsDashboard.tsx` & `NewProjectModal.tsx` (`From Dimensions`, `Import Blueprint`, `Blank Grid`, `Load Demo`)
 - [x] `useEditorStore.ts` (100-step command undo/redo, debounced auto-save, contextual selection, tools, camera modes)
 - [x] `buildWallGeometry.ts` & `buildSlabGeometry.ts` + Vitest BVH/normal/UV contract test
-- [x] `StudioCanvas.tsx`, `SceneCameraRig.tsx` (`3D Orbit` ↔ `Top-Down Plan`), `BlueprintPlane.tsx`, `WallsMesh.tsx` (with ghost floor below), `OpeningsMesh.tsx`, `StairsMesh.tsx`, `RoomLabels.tsx`, `InteractionLayer.tsx` (type-while-drawing wall length, room drag, door/window snap, 2-point calibration)
+- [x] `StudioCanvas.tsx`, `SceneCameraRig.tsx` (`3D Orbit` ↔ `Top-Down Plan`), `BlueprintPlane.tsx`, `WallsMesh.tsx` (with ghost floor below), `OpeningsMesh.tsx`, `StairsMesh.tsx`, `SceneHtmlOverlay.tsx`, `InteractionLayer.tsx` (type-while-drawing wall length, room drag, door/window snap, 2-point calibration)
 - [x] `TopToolbar.tsx`, `LeftSidebar.tsx` (`Floors | Blueprint` + `DISPLAY`), `RightInspector.tsx` (contextual slide-in + smart scrubbable `LengthInput`), `CalibrationModal.tsx`, `BottomHintBar.tsx`, `EmptyCanvasOverlay.tsx`, `CommandPalette.tsx` (`⌘K`), `ShortcutsModal.tsx` (`?`), `ToastStack.tsx`
 
 ---
@@ -56,5 +56,5 @@
 - [x] `npm run check` passes (`0` TS errors, `0` lint errors, all Vitest suites passing)
 - [x] `npm run build` succeeds across all 3 workspaces
 - [x] `npm run seed:demo` populates SQLite cleanly & idempotently
-- [ ] Chrome Browser & Visual UX Audit at `1440×900` & `1280×800`: `0` console/WebGL errors, verified Dashboard, New Project modal, 3D Orbit, Top-Down Plan, 2nd Floor Ghost + Stair Cutout, Wall/Door/Stair editing, Undo/Redo, and reload persistence *(Blocked: Chrome DevToolsActivePort not found at `/home/roiguri/.config/google-chrome/DevToolsActivePort` — ready to run once Chrome remote debugging is enabled, or verified during manual review)*
+- [x] Chrome Browser & Visual UX Audit at `1440×900` & `1280×800`: `0` console/WebGL errors, verified Dashboard, New Project modal, 3D Orbit, Top-Down Plan, 2nd Floor Ghost + Stair Cutout, Wall/Door/Stair editing, Undo/Redo, and reload persistence *(verified via `npm run audit:browser -- --headless`, `8/8` flows passing)*
 - [x] `phase_1_review.md` published & stopped on `phase-1-shell` for human sign-off

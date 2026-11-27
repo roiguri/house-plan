@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { ThreeEvent } from '@react-three/fiber';
-import { Html, Line } from '@react-three/drei';
+import { Line } from '@react-three/drei';
 import {
   constrainWallAngle,
   formatArea,
@@ -18,6 +18,7 @@ import {
 } from '@house-plan/shared';
 import { useEditorStore } from '../../store/useEditorStore';
 import { worldToBlueprintPixel } from './BlueprintPlane';
+import { publishLiveDrawBadge } from './SceneHtmlOverlay';
 
 const MM_TO_M = 0.001;
 
@@ -336,6 +337,40 @@ export function InteractionLayer({ floor, elevationMm }: InteractionLayerProps) 
     return { lenMm, angleDeg, endPt: hoverSnap.point };
   }, [activeTool, wallChainStart, hoverSnap]);
 
+  useEffect(() => {
+    if (wallPreview && wallChainStart && wallPreview.lenMm >= 100) {
+      publishLiveDrawBadge({
+        worldPos: [
+          ((wallChainStart.x + wallPreview.endPt.x) * 0.5) * MM_TO_M,
+          yM + 0.35,
+          ((wallChainStart.z + wallPreview.endPt.z) * 0.5) * MM_TO_M,
+        ],
+        text: `${formatLength(wallPreview.lenMm, unitSystem)} · ${wallPreview.angleDeg}°`,
+        accentText: typedLengthBuffer.length > 0 ? `Length: ${typedLengthBuffer} ↵` : undefined,
+      });
+      return () => publishLiveDrawBadge(null);
+    }
+
+    if (activeTool === 'room' && roomDragStart && hoverSnap) {
+      const x1 = Math.min(roomDragStart.x, hoverSnap.point.x);
+      const x2 = Math.max(roomDragStart.x, hoverSnap.point.x);
+      const z1 = Math.min(roomDragStart.z, hoverSnap.point.z);
+      const z2 = Math.max(roomDragStart.z, hoverSnap.point.z);
+      const wMm = x2 - x1;
+      const dMm = z2 - z1;
+      if (wMm >= 200 && dMm >= 200) {
+        publishLiveDrawBadge({
+          worldPos: [((x1 + x2) * 0.5) * MM_TO_M, yM + 0.35, ((z1 + z2) * 0.5) * MM_TO_M],
+          text: `${formatLength(wMm, unitSystem)} × ${formatLength(dMm, unitSystem)} · ${formatArea(wMm * dMm, unitSystem)}`,
+        });
+        return () => publishLiveDrawBadge(null);
+      }
+    }
+
+    publishLiveDrawBadge(null);
+    return undefined;
+  }, [wallPreview, wallChainStart, activeTool, roomDragStart, hoverSnap, typedLengthBuffer, unitSystem, yM]);
+
   return (
     <group>
       {/* Full-plane drafting catcher at active floor elevation */}
@@ -403,40 +438,16 @@ export function InteractionLayer({ floor, elevationMm }: InteractionLayerProps) 
         </mesh>
       )}
 
-      {/* Wall chain preview + cursor dimension readout (supports type-while-drawing!) */}
+      {/* Wall chain preview */}
       {wallPreview && wallChainStart && (
-        <group>
-          <Line
-            points={[
-              [wallChainStart.x * MM_TO_M, yM + 0.03, wallChainStart.z * MM_TO_M],
-              [wallPreview.endPt.x * MM_TO_M, yM + 0.03, wallPreview.endPt.z * MM_TO_M],
-            ]}
-            color="#2F5FD0"
-            lineWidth={3}
-          />
-          {wallPreview.lenMm >= 100 && (
-            <Html
-              position={[
-                ((wallChainStart.x + wallPreview.endPt.x) * 0.5) * MM_TO_M,
-                yM + 0.35,
-                ((wallChainStart.z + wallPreview.endPt.z) * 0.5) * MM_TO_M,
-              ]}
-              center
-              style={{ pointerEvents: 'none' }}
-            >
-              <div className="font-mono-num flex items-center gap-1.5 rounded-md border border-[#1C1917]/20 bg-[#1C1917]/90 px-2 py-0.5 text-[11px] font-medium text-white shadow-sm whitespace-nowrap">
-                {typedLengthBuffer.length > 0 ? (
-                  <span className="text-[#4ADE80]">Length: {typedLengthBuffer} ↵</span>
-                ) : (
-                  <>
-                    <span>{formatLength(wallPreview.lenMm, unitSystem)}</span>
-                    <span className="text-[#A8A29E]">· {wallPreview.angleDeg}°</span>
-                  </>
-                )}
-              </div>
-            </Html>
-          )}
-        </group>
+        <Line
+          points={[
+            [wallChainStart.x * MM_TO_M, yM + 0.03, wallChainStart.z * MM_TO_M],
+            [wallPreview.endPt.x * MM_TO_M, yM + 0.03, wallPreview.endPt.z * MM_TO_M],
+          ]}
+          color="#2F5FD0"
+          lineWidth={3}
+        />
       )}
 
       {/* Room drag preview */}
@@ -447,8 +458,6 @@ export function InteractionLayer({ floor, elevationMm }: InteractionLayerProps) 
             const x2 = Math.max(roomDragStart.x, hoverSnap.point.x);
             const z1 = Math.min(roomDragStart.z, hoverSnap.point.z);
             const z2 = Math.max(roomDragStart.z, hoverSnap.point.z);
-            const wMm = x2 - x1;
-            const dMm = z2 - z1;
             const pts: [number, number, number][] = [
               [x1 * MM_TO_M, yM + 0.03, z1 * MM_TO_M],
               [x2 * MM_TO_M, yM + 0.03, z1 * MM_TO_M],
@@ -456,23 +465,7 @@ export function InteractionLayer({ floor, elevationMm }: InteractionLayerProps) 
               [x1 * MM_TO_M, yM + 0.03, z2 * MM_TO_M],
               [x1 * MM_TO_M, yM + 0.03, z1 * MM_TO_M],
             ];
-            return (
-              <>
-                <Line points={pts} color="#2F5FD0" lineWidth={2.5} />
-                {wMm >= 200 && dMm >= 200 && (
-                  <Html
-                    position={[((x1 + x2) * 0.5) * MM_TO_M, yM + 0.35, ((z1 + z2) * 0.5) * MM_TO_M]}
-                    center
-                    style={{ pointerEvents: 'none' }}
-                  >
-                    <div className="font-mono-num rounded-md bg-[#1C1917]/90 px-2 py-0.5 text-[11px] font-medium text-white shadow-sm whitespace-nowrap">
-                      {formatLength(wMm, unitSystem)} × {formatLength(dMm, unitSystem)} ·{' '}
-                      {formatArea(wMm * dMm, unitSystem)}
-                    </div>
-                  </Html>
-                )}
-              </>
-            );
+            return <Line points={pts} color="#2F5FD0" lineWidth={2.5} />;
           })()}
         </group>
       )}

@@ -1,9 +1,7 @@
 import { useMemo } from 'react';
-import { Line, Html } from '@react-three/drei';
+import { Line } from '@react-three/drei';
 import {
-  formatLength,
   wallDirection,
-  wallLengthMm,
   type Floor,
   type Opening,
   type Wall,
@@ -27,11 +25,8 @@ function SingleOpeningMesh({
   showSwings,
   onSelect,
 }: SingleOpeningProps) {
-  const unitSystem = useEditorStore((s) => s.project?.unitSystem ?? 'cm');
   const activeTool = useEditorStore((s) => s.activeTool);
-
   const dir = useMemo(() => wallDirection(wall), [wall]);
-  const wallLenMm = wallLengthMm(wall);
 
   const centerAlongMm = opening.offsetAlongWallMm + opening.widthMm * 0.5;
   const cxM = (wall.start.x + dir.x * centerAlongMm) * MM_TO_M;
@@ -41,56 +36,45 @@ function SingleOpeningMesh({
   const widthM = opening.widthMm * MM_TO_M;
   const thicknessM = wall.thicknessMm * MM_TO_M;
 
-  // Rotation around +Y mapping local +X to wall.dir and local +Z to -leftNormal (Right)
-  const wallAngleRad = Math.atan2(dir.z, dir.x);
-  const rotY = -wallAngleRad;
+  // Rotation around +Y mapping local +X to wall.dir and local +Z to -leftNormal (interior of CW perimeter)
+  const rotY = -Math.atan2(dir.z, dir.x);
 
   const frameThickness = 0.045;
   const frameDepth = thicknessM + 0.016;
 
-  // Hinge pivot in local opening coordinates (-widthM/2 .. +widthM/2 along X, -thicknessM/2..+thicknessM/2 along Z)
-  const swingSideSign = opening.swingDirection === 'inward' ? -1 : 1; // inward = leftNormal (-Z local)
+  // inward swings toward +Z local (-leftNormal); outward swings toward -Z local
+  const swingSideSign = opening.swingDirection === 'inward' ? 1 : -1;
   const hingeX = opening.hingeSide === 'left' ? -widthM * 0.5 + 0.02 : widthM * 0.5 - 0.02;
   const hingeZ = swingSideSign * (thicknessM * 0.5);
   const leafSpan = Math.max(0.2, widthM - 0.04);
   const swingRad = (Math.min(180, Math.max(5, opening.swingAngleDeg)) * Math.PI) / 180;
 
-  // Determine pivot rotation around +Y so leaf swings toward hingeZ side across the opening
+  // Three.js rotation.y maps local (+1, 0) -> (+cos a, -sin a):
+  // +Z side needs -sin(a) > 0 (negative angle); -Z side needs -sin(a) < 0 (positive angle).
   const doorPivotRotY =
     opening.hingeSide === 'left'
-      ? swingSideSign < 0
-        ? swingRad
-        : -swingRad
-      : swingSideSign < 0
-        ? Math.PI - swingRad
-        : Math.PI + swingRad;
+      ? swingSideSign > 0
+        ? -swingRad
+        : swingRad
+      : swingSideSign > 0
+        ? Math.PI + swingRad
+        : Math.PI - swingRad;
 
   const arcPoints = useMemo<[number, number, number][]>(() => {
     if (opening.kind !== 'door' || !showSwings) return [];
     const pts: [number, number, number][] = [[hingeX, 0.012, hingeZ]];
     const startA = opening.hingeSide === 'left' ? 0 : Math.PI;
-    const endA =
-      opening.hingeSide === 'left'
-        ? swingSideSign < 0
-          ? -swingRad
-          : swingRad
-        : swingSideSign < 0
-          ? Math.PI + swingRad
-          : Math.PI - swingRad;
+    const endA = doorPivotRotY;
 
     const steps = 20;
     for (let i = 0; i <= steps; i++) {
       const t = i / steps;
       const a = startA + (endA - startA) * t;
-      pts.push([hingeX + Math.cos(a) * leafSpan, 0.012, hingeZ + Math.sin(a) * leafSpan]);
+      pts.push([hingeX + Math.cos(a) * leafSpan, 0.012, hingeZ - Math.sin(a) * leafSpan]);
     }
     pts.push([hingeX, 0.012, hingeZ]);
     return pts;
-  }, [opening.kind, showSwings, hingeX, hingeZ, leafSpan, swingRad, swingSideSign, opening.hingeSide]);
-
-  // Wall-end clearance metrics when selected
-  const distLeftMm = opening.offsetAlongWallMm;
-  const distRightMm = Math.max(0, Math.round(wallLenMm - (opening.offsetAlongWallMm + opening.widthMm)));
+  }, [opening.kind, showSwings, hingeX, hingeZ, leafSpan, doorPivotRotY, opening.hingeSide]);
 
   const selectHandler = (e: { stopPropagation: () => void }) => {
     if (activeTool !== 'select') return;
@@ -198,30 +182,6 @@ function SingleOpeningMesh({
           dashSize={0.1}
           gapSize={0.07}
         />
-      )}
-
-      {/* Selected wall-end distance badges matching Mockup 06 */}
-      {selected && (
-        <>
-          <Html
-            position={[-widthM * 0.5 - Math.max(0.45, Math.min(1.4, distLeftMm * MM_TO_M * 0.4)), 0.25, 0.35]}
-            center
-            style={{ pointerEvents: 'none' }}
-          >
-            <div className="font-mono-num rounded border border-[#2F5FD0]/35 bg-[#FFFFFF]/95 px-1.5 py-0.5 text-[10px] font-medium text-[#2F5FD0] shadow-xs whitespace-nowrap">
-              ← {formatLength(distLeftMm, unitSystem)}
-            </div>
-          </Html>
-          <Html
-            position={[widthM * 0.5 + Math.max(0.45, Math.min(1.4, distRightMm * MM_TO_M * 0.4)), 0.25, 0.35]}
-            center
-            style={{ pointerEvents: 'none' }}
-          >
-            <div className="font-mono-num rounded border border-[#2F5FD0]/35 bg-[#FFFFFF]/95 px-1.5 py-0.5 text-[10px] font-medium text-[#2F5FD0] shadow-xs whitespace-nowrap">
-              {formatLength(distRightMm, unitSystem)} →
-            </div>
-          </Html>
-        </>
       )}
     </group>
   );

@@ -9,8 +9,8 @@ import { BlueprintPlane } from './BlueprintPlane';
 import { WallsMesh } from './WallsMesh';
 import { OpeningsMesh } from './OpeningsMesh';
 import { StairsMesh } from './StairsMesh';
-import { RoomLabels } from './RoomLabels';
 import { InteractionLayer } from './InteractionLayer';
+import { ProjectionSync, SceneHtmlOverlay } from './SceneHtmlOverlay';
 
 const MM_TO_M = 0.001;
 
@@ -91,6 +91,7 @@ export function StudioCanvas() {
         <directionalLight position={[-12, 14, -10]} intensity={0.35} color="#EDF2FA" />
 
         <SceneCameraRig />
+        <ProjectionSync />
 
         {/* Matte warm alabaster drafting plane at active floor elevation */}
         <mesh
@@ -144,11 +145,13 @@ export function StudioCanvas() {
         />
         <OpeningsMesh floor={activeFloor} elevationMm={activeElevationMm} />
         <StairsMesh floor={activeFloor} elevationMm={activeElevationMm} />
-        <RoomLabels floor={activeFloor} elevationMm={activeElevationMm} />
 
         {/* CAD interaction hit plane, snap indicators, wall-end handles */}
         <InteractionLayer floor={activeFloor} elevationMm={activeElevationMm} />
       </Canvas>
+
+      {/* Projected 2D DOM overlay for room labels, selected badges, and drawing callouts */}
+      <SceneHtmlOverlay />
     </div>
   );
 }

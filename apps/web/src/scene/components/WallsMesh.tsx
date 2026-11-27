@@ -1,12 +1,10 @@
 import { useEffect, useMemo } from 'react';
 import * as THREE from 'three';
-import { Line, Html } from '@react-three/drei';
+import { Line } from '@react-three/drei';
 import {
   computeWallFootprints,
   detectRooms,
-  formatLength,
   getEffectiveSlabCutouts,
-  wallLengthMm,
   type Floor,
   type Opening,
   type SlabCutout,
@@ -101,10 +99,7 @@ function SingleWallMesh({
     return [sl, el, er, sr, sl];
   }, [footprint, topY]);
 
-  const unitSystem = useEditorStore((s) => s.project?.unitSystem ?? 'cm');
   const activeTool = useEditorStore((s) => s.activeTool);
-  const midX = ((wall.start.x + wall.end.x) * 0.5) * MM_TO_M;
-  const midZ = ((wall.start.z + wall.end.z) * 0.5) * MM_TO_M;
 
   return (
     <group>
@@ -123,17 +118,10 @@ function SingleWallMesh({
         <Line
           points={outlinePts}
           color={ghost ? '#5B8FB9' : '#2F5FD0'}
-          lineWidth={ghost ? 1.5 : 2.25}
+          lineWidth={ghost ? 2.0 : 2.25}
           transparent={ghost}
-          opacity={ghost ? 0.72 : 1}
+          opacity={ghost ? 0.88 : 1}
         />
-      )}
-      {selected && !ghost && (
-        <Html position={[midX, topY + 0.18, midZ]} center style={{ pointerEvents: 'none' }}>
-          <div className="font-mono-num rounded border border-[#2F5FD0]/35 bg-[#FFFFFF]/95 px-2 py-0.5 text-[11px] font-medium text-[#2F5FD0] shadow-sm whitespace-nowrap">
-            {formatLength(wallLengthMm(wall), unitSystem)} · {wall.thicknessMm / 10} cm
-          </div>
-        </Html>
       )}
     </group>
   );

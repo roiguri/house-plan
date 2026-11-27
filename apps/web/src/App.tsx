@@ -147,7 +147,7 @@ function StudioWorkspace() {
       <div className="relative flex flex-1 overflow-hidden">
         {!zenMode && <LeftSidebar />}
 
-        <main className="relative flex-1 overflow-hidden">
+        <main className="relative min-w-0 flex-1 overflow-hidden">
           <StudioCanvas />
           <EmptyCanvasOverlay />
           <CalibrationModal />

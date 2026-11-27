@@ -10,7 +10,7 @@
 | Phase | Branch | Status | Tag | Notes |
 |---|---|---|---|---|
 | **Phase 0** — Design System & Mockups | `main` | Complete | — | `docs/DESIGN.md` + 17/17 mockups in `docs/mockups/` |
-| **Phase 1** — Multi-Floor 3D Shell | `phase-1-shell` | Awaiting Chrome Audit / Human Sign-Off | — | See [phase-1.md](./phases/phase-1.md) |
+| **Phase 1** — Multi-Floor 3D Shell | `phase-1-shell` | Awaiting Human Sign-Off | — | See [phase-1.md](./phases/phase-1.md) |
 | **Phase 2** — CAD Snapping, Clearances, Variants & Catalog | `phase-2-cad-catalog` | Pending | — | — |
 | **Phase 3** — Quick Item Studio (AI / `.glb`) & Mobile Companion | `phase-3-ai-items-mobile` | Pending | — | Requires `GEMINI_API_KEY` + Image-to-3D key |
 | **Phase 4** — PBR Materials, Lighting, Walkthrough & MEP | `phase-4-pbr-lighting-mep` | Pending | — | Live CC0 PBR fetch test |
@@ -23,4 +23,4 @@
 - [x] **Slice 2:** `packages/shared` integer-`mm` units, Zod schemas, wall miter/opening/blueprint/stair/room solvers + unit tests
 - [x] **Slice 3:** `apps/server` Fastify + SQLite WAL + migrations + asset store + `seed:demo` + integration tests
 - [x] **Slice 4:** `apps/web` Warm Light Studio UI (`01..07.png`) + watertight BVH 3D shell + browser smoke tests
-- [ ] **Phase 1 Gate:** Layers 1–3 passed (`npm run check`, `npm run build`, `npm run seed:demo`) + `phase_1_review.md` published; Layer 4 Chrome visual audit blocked on `DevToolsActivePort` ENOENT
+- [x] **Phase 1 Gate:** Full 4-layer audit (`npm run check`, `npm run build`, `npm run seed:demo`, `npm run audit:browser -- --headless`) passed (`0` console/WebGL/network errors) + `phase_1_review.md` published

@@ -16,16 +16,20 @@
 | [06-studio-door-opening-selected.png](./06-studio-door-opening-selected.png) | 3D Architectural Studio — Door Selected + 3D Swing Clearance Arc & Opening Inspector | Approved |
 | [07-studio-multifloor-ghost-stair.png](./07-studio-multifloor-ghost-stair.png) | 3D Architectural Studio — Multi-Floor + Ghost Floor Below & Stair Ergonomics Inspector *(note: implementation keeps a single `FLOORS` list in the left rail and defers finishes/sun compass to Phase 4)* | Approved |
 
-## Upcoming State Mockups (Phases 2–6)
+## Approved Phase 2–3 Mockups
 
-### Phases 2–3 (Batch 2 — In Review)
-- Catalog Rail + Live Editable Gap Callouts
-- Clearance / Collision Warnings + Layout Variants + Shopping / Budget BOM Drawer
-- Quick Item Studio (Photo/Spec → Gemini Vision → Instant Parametric 3D)
-- Quick Item Studio — `.glb` Normalization & Orientation Turntable
-- LAN Mobile Companion (Snap Item/Material & 3D Viewer)
+| Mockup | Screen & State | Status |
+|---|---|---|
+| [08-studio-catalog-snapping-gaps.png](./08-studio-catalog-snapping-gaps.png) | 3D Architectural Studio — Item Catalog Rail + Live Editable Gap Callouts *(note: live build uses a single `+` icon on Quick Create Item and solid frosted-white bottom hint pill)* | Approved |
+| [09-studio-clearances-variants-bom.png](./09-studio-clearances-variants-bom.png) | 3D Architectural Studio — Clearance Warnings, Layout Variants & Shopping/Budget BOM Drawer *(note: live build auto-offsets warning pills so they never overlap)* | Approved |
+| [10-studio-quick-item-vision.png](./10-studio-quick-item-vision.png) | Quick Item Studio — Photo/Spec → Gemini Vision → Instant Parametric 3D | Approved |
+| [11-studio-glb-turntable-import.png](./11-studio-glb-turntable-import.png) | Quick Item Studio — `.glb` Normalization & Orientation Turntable | Approved |
+| [12-mobile-companion-lan.png](./12-mobile-companion-lan.png) | LAN Mobile Companion — Snap Item/Material & 3D Projects Viewer | Approved |
 
-### Phases 4–6 (Batch 3 — Pending)
-- PBR Materials, Custom Photo-to-Material, Sun/Lighting, Walkthrough & MEP Layer
-- GPU Path-Tracing Render Studio
-- Scaled 2D Architectural Plan (`1:50` / `1:100` PDF/SVG) Export Preview
+## Upcoming State Mockups (Phases 4–6 — Batch 3 In Review)
+
+- Hybrid PBR Materials Rail + Custom Photo-to-Material Modal (`60 × 120 cm` Tile)
+- Physical Sun/Lighting Controls + Eye-Level 1st-Person Walkthrough
+- Toggleable Technical / MEP Layer (Outlets, Switches, AC & Plumbing)
+- GPU Path-Tracing Render Studio (`three-gpu-pathtracer`)
+- Scaled 2D Architectural Plan (`1:50` / `1:100` PDF & SVG) Export Preview Modal

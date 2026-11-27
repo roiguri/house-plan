@@ -263,10 +263,16 @@ async function main() {
     await page.getByRole('button', { name: /Ground Floor/ }).click();
     await page.getByRole('button', { name: /Kitchen/ }).waitFor({ timeout: 12_000 });
     await page.waitForTimeout(800);
+    const canvasBefore = await page.locator('canvas').boundingBox();
     await page.getByRole('button', { name: /Kitchen/ }).click();
     await page.locator('aside[aria-label="Room Details"]').waitFor({ timeout: 5_000 });
     await page.getByText('Floor Area').waitFor({ timeout: 5_000 });
     await page.waitForTimeout(500);
+    const canvasAfter = await page.locator('canvas').boundingBox();
+    assert(
+      canvasBefore && canvasAfter && Math.abs(canvasAfter.width - canvasBefore.width) <= 1,
+      `Right Inspector must overlay without resizing canvas (${canvasBefore?.width} -> ${canvasAfter?.width})`,
+    );
     await page.screenshot({ path: path.join(outDir, 'audit-07-inspector-selected.png') });
 
     const roomNameInput = page.locator('aside[aria-label="Room Details"] input[type="text"]');

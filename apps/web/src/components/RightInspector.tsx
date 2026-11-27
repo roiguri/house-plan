@@ -90,7 +90,8 @@ export function RightInspector() {
   return (
     <aside
       aria-label={title}
-      className="z-20 flex h-full w-[276px] shrink-0 flex-col border-l border-[#E5E2DC] bg-[#FFFFFF]"
+      className="pointer-events-auto absolute top-0 right-0 bottom-0 z-30 flex w-[276px] flex-col border-l border-[#E5E2DC] bg-[#FFFFFF]"
+      style={{ boxShadow: 'var(--shadow-subtle)' }}
     >
       {/* Header */}
       <div className="flex items-center justify-between border-b border-[#E5E2DC] px-4 py-3">

@@ -52,6 +52,12 @@ export function StudioCanvas() {
     <div
       className="studio-stage-bg relative h-full w-full select-none"
       style={{ cursor: cursorStyle }}
+      onMouseDown={(e) => {
+        if (e.button === 1) {
+          // Suppress browser native autoscroll so middle-mouse-button pans smoothly.
+          e.preventDefault();
+        }
+      }}
     >
       <Canvas
         shadows
@@ -105,16 +111,16 @@ export function StudioCanvas() {
 
         {display.showGrid && (
           <Grid
-            position={[0, activeYM - 0.003, 0]}
-            args={[60, 60]}
-            cellSize={0.1}
-            cellThickness={0.55}
-            cellColor="#E5E1D8"
+            position={[0, activeYM + 0.004, 0]}
+            args={[80, 80]}
+            cellSize={0.25}
+            cellThickness={0.75}
+            cellColor="#CFCAC0"
             sectionSize={1}
-            sectionThickness={1}
-            sectionColor="#CFCAC0"
-            fadeDistance={42}
-            fadeStrength={1.2}
+            sectionThickness={1.35}
+            sectionColor="#A6A096"
+            fadeDistance={55}
+            fadeStrength={1}
             infiniteGrid
           />
         )}

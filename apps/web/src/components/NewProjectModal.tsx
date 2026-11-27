@@ -296,28 +296,51 @@ export function NewProjectModal({ initialTab, onClose, onCreated }: NewProjectMo
             )}
 
             {tab === 'blueprint' && (
-              <label className="flex cursor-pointer flex-col items-center justify-center rounded-xl border-2 border-dashed border-[#D4D0C7] bg-[#F7F6F3]/80 px-6 py-8 text-center transition-colors hover:border-[#2F5FD0] hover:bg-[#FFFFFF]">
-                <FileUp className="mb-2 h-7 w-7 text-[#57534E]" />
-                <div className="text-[13.5px] font-semibold text-[#18181B]">
-                  {blueprintFile ? blueprintFile.name : 'Choose a PNG, JPEG, WebP, or PDF file'}
+              <div className="space-y-3">
+                <label className="flex cursor-pointer flex-col items-center justify-center rounded-xl border-2 border-dashed border-[#D4D0C7] bg-[#F7F6F3]/80 px-6 py-7 text-center transition-colors hover:border-[#2F5FD0] hover:bg-[#FFFFFF]">
+                  <FileUp className="mb-2 h-7 w-7 text-[#57534E]" />
+                  <div className="text-[13.5px] font-semibold text-[#18181B]">
+                    {blueprintFile ? blueprintFile.name : 'Choose a PNG, JPEG, WebP, or PDF file'}
+                  </div>
+                  <p className="mt-1 text-[12px] text-[#57534E]">
+                    PDF page 1 is converted automatically in-browser and opened in Top-Down Plan for 2-point calibration.
+                  </p>
+                  <input
+                    type="file"
+                    accept="image/png,image/jpeg,image/webp,application/pdf,.pdf"
+                    className="hidden"
+                    onChange={(e) => {
+                      const picked = e.target.files?.[0] ?? null;
+                      setBlueprintFile(picked);
+                      if (picked && name === 'Untitled Residence') {
+                        const base = picked.name.replace(/\.[^.]+$/, '');
+                        if (base) setName(base);
+                      }
+                    }}
+                  />
+                </label>
+
+                <div className="flex items-center justify-between rounded-lg border border-[#E5E2DC] bg-[#F7F6F3] px-3.5 py-2">
+                  <span className="text-[12px] text-[#57534E]">
+                    No floor plan handy? Try our scaled architectural sample:
+                  </span>
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      const res = await fetch('/samples/sample-blueprint.png');
+                      const blob = await res.blob();
+                      const sample = new File([blob], 'sample-apartment-blueprint.png', {
+                        type: 'image/png',
+                      });
+                      setBlueprintFile(sample);
+                      setName('Sample Blueprint Plan');
+                    }}
+                    className="shrink-0 rounded-md border border-[#E5E2DC] bg-[#FFFFFF] px-2.5 py-1 text-[12px] font-medium text-[#18181B] hover:border-[#D4D0C7] hover:bg-[#EFECE6]"
+                  >
+                    Use Sample Plan
+                  </button>
                 </div>
-                <p className="mt-1 text-[12px] text-[#57534E]">
-                  PDF page 1 is converted automatically in-browser and opened in Top-Down Plan for 2-point calibration.
-                </p>
-                <input
-                  type="file"
-                  accept="image/png,image/jpeg,image/webp,application/pdf,.pdf"
-                  className="hidden"
-                  onChange={(e) => {
-                    const picked = e.target.files?.[0] ?? null;
-                    setBlueprintFile(picked);
-                    if (picked && name === 'Untitled Residence') {
-                      const base = picked.name.replace(/\.[^.]+$/, '');
-                      if (base) setName(base);
-                    }
-                  }}
-                />
-              </label>
+              </div>
             )}
 
             {tab === 'blank' && (

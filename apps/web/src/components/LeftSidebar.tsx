@@ -277,6 +277,21 @@ export function LeftSidebar() {
               />
             </label>
 
+            <button
+              type="button"
+              onClick={async () => {
+                const res = await fetch('/samples/sample-blueprint.png');
+                const blob = await res.blob();
+                const sampleFile = new File([blob], 'sample-apartment-blueprint.png', {
+                  type: 'image/png',
+                });
+                await uploadBlueprintToActiveFloor(sampleFile);
+              }}
+              className="flex w-full items-center justify-center gap-1.5 rounded-lg border border-[#E5E2DC] bg-[#F7F6F3] px-3 py-1.5 text-[12px] font-medium text-[#57534E] transition-colors hover:border-[#D4D0C7] hover:bg-[#EFECE6] hover:text-[#18181B]"
+            >
+              Load Sample Blueprint (500 cm ref)
+            </button>
+
             {bp ? (
               <div className="space-y-3 rounded-lg border border-[#E5E2DC] bg-[#FFFFFF] p-3">
                 <div className="overflow-hidden rounded-md border border-[#E5E2DC] bg-[#FAF9F6]">
@@ -436,10 +451,32 @@ export function LeftSidebar() {
           onChange={(v) => setDisplayOption('showGrid', v)}
         />
         <ToggleRow
-          label="Grid Snap (5 cm)"
+          label="Grid Snap"
           checked={display.gridSnapEnabled}
           onChange={(v) => setDisplayOption('gridSnapEnabled', v)}
         />
+        {display.gridSnapEnabled && (
+          <div className="mt-1 grid grid-cols-3 gap-1 rounded-md bg-[#EFECE6] p-0.5">
+            {[
+              { mm: 50, label: '5 cm' },
+              { mm: 100, label: '10 cm' },
+              { mm: 250, label: '25 cm' },
+            ].map((step) => (
+              <button
+                key={step.mm}
+                type="button"
+                onClick={() => setDisplayOption('gridStepMm', step.mm)}
+                className={`font-mono-num rounded py-0.5 text-[11px] font-medium transition-colors ${
+                  display.gridStepMm === step.mm
+                    ? 'bg-[#FFFFFF] text-[#18181B] shadow-xs'
+                    : 'text-[#57534E] hover:text-[#18181B]'
+                }`}
+              >
+                {step.label}
+              </button>
+            ))}
+          </div>
+        )}
       </div>
     </aside>
   );

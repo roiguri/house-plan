@@ -129,6 +129,7 @@ export interface EditorState {
 
   wallChainStart: Point2DMm | null;
   typedLengthBuffer: string;
+  isDraggingHandle: boolean;
 
   toasts: ToastItem[];
 
@@ -154,6 +155,7 @@ export interface EditorState {
   toggleLeftSidebar: () => void;
   setLeftTab: (tab: LeftTab) => void;
   setSelection: (selection: Selection) => void;
+  setDraggingHandle: (dragging: boolean) => void;
   setDisplayOption: <K extends keyof DisplaySettings>(key: K, value: DisplaySettings[K]) => void;
   setCommandPaletteOpen: (open: boolean) => void;
   setShortcutsOpen: (open: boolean) => void;
@@ -283,6 +285,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
 
   wallChainStart: null,
   typedLengthBuffer: '',
+  isDraggingHandle: false,
   toasts: [],
 
   async loadProject(id: string) {
@@ -454,6 +457,10 @@ export const useEditorStore = create<EditorState>((set, get) => ({
 
   setSelection(selection) {
     set({ selection });
+  },
+
+  setDraggingHandle(isDraggingHandle) {
+    set({ isDraggingHandle });
   },
 
   setDisplayOption(key, value) {

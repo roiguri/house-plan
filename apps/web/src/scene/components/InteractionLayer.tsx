@@ -46,6 +46,7 @@ export function InteractionLayer({ floor, elevationMm }: InteractionLayerProps) 
   const addSlabCutout = useEditorStore((s) => s.addSlabCutout);
   const moveWallEndpoint = useEditorStore((s) => s.moveWallEndpoint);
   const pushUndoSnapshot = useEditorStore((s) => s.pushUndoSnapshot);
+  const setDraggingHandle = useEditorStore((s) => s.setDraggingHandle);
   const recordCalibrationPixelPoint = useEditorStore((s) => s.recordCalibrationPixelPoint);
 
   const [hoverSnap, setHoverSnap] = useState<{
@@ -77,13 +78,23 @@ export function InteractionLayer({ floor, elevationMm }: InteractionLayerProps) 
     const onKeyUp = (e: KeyboardEvent) => {
       if (e.key === 'Shift') setShiftHeld(false);
     };
+    const onPointerUp = () => {
+      if (dragEndpointRef.current) {
+        dragEndpointRef.current = null;
+        setDraggingHandle(false);
+        setHoverSnap(null);
+      }
+    };
     window.addEventListener('keydown', onKeyDown);
     window.addEventListener('keyup', onKeyUp);
+    window.addEventListener('pointerup', onPointerUp);
     return () => {
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('keyup', onKeyUp);
+      window.removeEventListener('pointerup', onPointerUp);
+      setDraggingHandle(false);
     };
-  }, []);
+  }, [setDraggingHandle]);
 
   // Type-while-drawing Enter key handler for exact numeric wall placement
   useEffect(() => {
@@ -245,6 +256,8 @@ export function InteractionLayer({ floor, elevationMm }: InteractionLayerProps) 
     if (dragEndpointRef.current) {
       e.stopPropagation();
       dragEndpointRef.current = null;
+      setDraggingHandle(false);
+      setHoverSnap(null);
       return;
     }
 
@@ -338,6 +351,16 @@ export function InteractionLayer({ floor, elevationMm }: InteractionLayerProps) 
   }, [activeTool, wallChainStart, hoverSnap]);
 
   useEffect(() => {
+    const snapTag = hoverSnap
+      ? hoverSnap.snappedTo === 'endpoint'
+        ? 'Endpoint'
+        : hoverSnap.snappedTo === 'wall'
+          ? 'Wall'
+          : hoverSnap.snappedTo === 'grid' && gridStep > 0
+            ? `Grid ${gridStep / 10} cm`
+            : ''
+      : '';
+
     if (wallPreview && wallChainStart && wallPreview.lenMm >= 100) {
       publishLiveDrawBadge({
         worldPos: [
@@ -345,7 +368,7 @@ export function InteractionLayer({ floor, elevationMm }: InteractionLayerProps) 
           yM + 0.35,
           ((wallChainStart.z + wallPreview.endPt.z) * 0.5) * MM_TO_M,
         ],
-        text: `${formatLength(wallPreview.lenMm, unitSystem)} · ${wallPreview.angleDeg}°`,
+        text: `${formatLength(wallPreview.lenMm, unitSystem)} · ${wallPreview.angleDeg}°${snapTag ? ` · ${snapTag}` : ''}`,
         accentText: typedLengthBuffer.length > 0 ? `Length: ${typedLengthBuffer} ↵` : undefined,
       });
       return () => publishLiveDrawBadge(null);
@@ -367,9 +390,17 @@ export function InteractionLayer({ floor, elevationMm }: InteractionLayerProps) 
       }
     }
 
+    if (hoverSnap && snapTag && (activeTool === 'wall' || activeTool === 'room' || activeTool === 'stair' || activeTool === 'cutout')) {
+      publishLiveDrawBadge({
+        worldPos: [hoverSnap.point.x * MM_TO_M, yM + 0.28, hoverSnap.point.z * MM_TO_M],
+        text: snapTag,
+      });
+      return () => publishLiveDrawBadge(null);
+    }
+
     publishLiveDrawBadge(null);
     return undefined;
-  }, [wallPreview, wallChainStart, activeTool, roomDragStart, hoverSnap, typedLengthBuffer, unitSystem, yM]);
+  }, [wallPreview, wallChainStart, activeTool, roomDragStart, hoverSnap, gridStep, typedLengthBuffer, unitSystem, yM]);
 
   return (
     <group>
@@ -400,9 +431,16 @@ export function InteractionLayer({ floor, elevationMm }: InteractionLayerProps) 
               <mesh
                 key={endpoint}
                 position={[pt.x * MM_TO_M, yM + selectedWall.heightMm * MM_TO_M + 0.04, pt.z * MM_TO_M]}
+                onPointerOver={() => {
+                  if (!dragEndpointRef.current) setDraggingHandle(true);
+                }}
+                onPointerOut={() => {
+                  if (!dragEndpointRef.current) setDraggingHandle(false);
+                }}
                 onPointerDown={(e) => {
                   if (e.button !== 0 || !project) return;
                   e.stopPropagation();
+                  setDraggingHandle(true);
                   pushUndoSnapshot(project);
                   dragEndpointRef.current = {
                     wallId: selectedWall.id,
@@ -411,7 +449,7 @@ export function InteractionLayer({ floor, elevationMm }: InteractionLayerProps) 
                   };
                 }}
               >
-                <sphereGeometry args={[0.14, 16, 16]} />
+                <sphereGeometry args={[0.16, 16, 16]} />
                 <meshBasicMaterial color="#2F5FD0" />
               </mesh>
             );
@@ -419,23 +457,52 @@ export function InteractionLayer({ floor, elevationMm }: InteractionLayerProps) 
         </group>
       )}
 
-      {/* Snap glyph */}
+      {/* High-visibility CAD snap ring + alignment crosshairs */}
       {hoverSnap && (
-        <mesh
-          position={[hoverSnap.point.x * MM_TO_M, yM + 0.015, hoverSnap.point.z * MM_TO_M]}
-          rotation={[-Math.PI / 2, 0, 0]}
-        >
-          <ringGeometry args={[0.07, 0.13, 24]} />
-          <meshBasicMaterial
-            color={
+        <group position={[hoverSnap.point.x * MM_TO_M, yM + 0.015, hoverSnap.point.z * MM_TO_M]}>
+          {(() => {
+            const snapColor =
               hoverSnap.snappedTo === 'endpoint'
                 ? '#1E7F5C'
                 : hoverSnap.snappedTo === 'wall'
                   ? '#2F5FD0'
-                  : '#57534E'
-            }
-          />
-        </mesh>
+                  : '#57534E';
+            return (
+              <>
+                <Line
+                  points={[
+                    [-1.2, 0, 0],
+                    [1.2, 0, 0],
+                  ]}
+                  color={snapColor}
+                  lineWidth={1.1}
+                  transparent
+                  opacity={0.55}
+                />
+                <Line
+                  points={[
+                    [0, 0, -1.2],
+                    [0, 0, 1.2],
+                  ]}
+                  color={snapColor}
+                  lineWidth={1.1}
+                  transparent
+                  opacity={0.55}
+                />
+                <mesh rotation={[-Math.PI / 2, 0, 0]}>
+                  <ringGeometry args={[0.09, 0.16, 24]} />
+                  <meshBasicMaterial color={snapColor} />
+                </mesh>
+                {hoverSnap.snappedTo === 'endpoint' && (
+                  <mesh rotation={[-Math.PI / 2, 0, 0]}>
+                    <circleGeometry args={[0.05, 16]} />
+                    <meshBasicMaterial color="#1E7F5C" />
+                  </mesh>
+                )}
+              </>
+            );
+          })()}
+        </group>
       )}
 
       {/* Wall chain preview */}

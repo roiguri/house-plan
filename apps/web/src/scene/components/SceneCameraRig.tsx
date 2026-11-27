@@ -59,6 +59,7 @@ export function SceneCameraRig() {
   const activeTool = useEditorStore((s) => s.activeTool);
   const cameraFitTick = useEditorStore((s) => s.cameraFitTick);
   const calibrationActive = useEditorStore((s) => s.calibration.active);
+  const isDraggingHandle = useEditorStore((s) => s.isDraggingHandle);
 
   const controlsRef = useRef<OrbitControlsImpl | null>(null);
   const perspRef = useRef<THREE.PerspectiveCamera | null>(null);
@@ -212,11 +213,14 @@ export function SceneCameraRig() {
       <OrbitControls
         ref={controlsRef}
         makeDefault
+        enabled={!isDraggingHandle}
         enableDamping
         dampingFactor={0.12}
         enableRotate={cameraMode === 'orbit'}
         enableZoom
+        zoomSpeed={0.85}
         enablePan
+        screenSpacePanning
         minPolarAngle={cameraMode === 'top' ? 0 : 0.08}
         maxPolarAngle={cameraMode === 'top' ? 0.02 : Math.PI / 2 - 0.04}
         minZoom={10}
@@ -227,12 +231,12 @@ export function SceneCameraRig() {
           cameraMode === 'top'
             ? {
                 LEFT: isDrawingMode ? undefined : THREE.MOUSE.PAN,
-                MIDDLE: THREE.MOUSE.DOLLY,
+                MIDDLE: THREE.MOUSE.PAN,
                 RIGHT: THREE.MOUSE.PAN,
               }
             : {
                 LEFT: isDrawingMode ? undefined : THREE.MOUSE.ROTATE,
-                MIDDLE: THREE.MOUSE.DOLLY,
+                MIDDLE: THREE.MOUSE.PAN,
                 RIGHT: THREE.MOUSE.PAN,
               }
         }

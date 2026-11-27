@@ -1,0 +1,662 @@
+import { useMemo } from 'react';
+import {
+  AlertTriangle,
+  CheckCircle2,
+  FlipHorizontal,
+  FlipVertical,
+  Lock,
+  RotateCw,
+  Trash2,
+  Unlock,
+  X,
+} from 'lucide-react';
+import {
+  computeStairMetrics,
+  detectRooms,
+  formatArea,
+  formatLength,
+  wallAngleDeg,
+  wallLengthMm,
+  type WallKind,
+} from '@house-plan/shared';
+import { useEditorStore } from '../store/useEditorStore';
+import { LengthInput } from './LengthInput';
+
+export function RightInspector() {
+  const project = useEditorStore((s) => s.project);
+  const selection = useEditorStore((s) => s.selection);
+
+  const setSelection = useEditorStore((s) => s.setSelection);
+  const updateWall = useEditorStore((s) => s.updateWall);
+  const deleteWall = useEditorStore((s) => s.deleteWall);
+  const updateOpening = useEditorStore((s) => s.updateOpening);
+  const deleteOpening = useEditorStore((s) => s.deleteOpening);
+  const updateStair = useEditorStore((s) => s.updateStair);
+  const deleteStair = useEditorStore((s) => s.deleteStair);
+  const updateSlabCutout = useEditorStore((s) => s.updateSlabCutout);
+  const deleteSlabCutout = useEditorStore((s) => s.deleteSlabCutout);
+  const setRoomName = useEditorStore((s) => s.setRoomName);
+
+  const activeFloor =
+    project?.floors.find((f) => f.id === project.activeFloorId) ?? project?.floors[0] ?? null;
+
+  const rooms = useMemo(
+    () => (activeFloor ? detectRooms(activeFloor.walls, activeFloor.roomOverrides) : []),
+    [activeFloor],
+  );
+
+  // CRITICAL UX INVARIANT: Contextual Right Inspector is hidden completely when nothing is selected!
+  if (!project || !activeFloor || !selection) {
+    return null;
+  }
+
+  const unit = project.unitSystem;
+
+  const selectedWall =
+    selection.kind === 'wall'
+      ? activeFloor.walls.find((w) => w.id === selection.id) ?? null
+      : null;
+  const selectedOpening =
+    selection.kind === 'opening'
+      ? activeFloor.openings.find((o) => o.id === selection.id) ?? null
+      : null;
+  const selectedStair =
+    selection.kind === 'stair'
+      ? activeFloor.stairs.find((st) => st.id === selection.id) ?? null
+      : null;
+  const selectedCutout =
+    selection.kind === 'cutout'
+      ? activeFloor.slabCutouts.find((c) => c.id === selection.id) ?? null
+      : null;
+  const selectedRoom =
+    selection.kind === 'room' ? rooms.find((r) => r.id === selection.id) ?? null : null;
+
+  if (!selectedWall && !selectedOpening && !selectedStair && !selectedCutout && !selectedRoom) {
+    return null;
+  }
+
+  const title = selectedWall
+    ? 'Wall Properties'
+    : selectedOpening
+      ? selectedOpening.kind === 'door'
+        ? 'Door Properties'
+        : selectedOpening.kind === 'window'
+          ? 'Window Properties'
+          : 'Archway Properties'
+      : selectedStair
+        ? 'Staircase'
+        : selectedCutout
+          ? 'Slab Cutout'
+          : 'Room Details';
+
+  const lockableItem = selectedWall ?? selectedOpening ?? selectedStair ?? selectedCutout;
+  const isLocked = lockableItem?.locked === true;
+
+  const handleToggleLock = () => {
+    if (selectedWall) updateWall(selectedWall.id, { locked: !isLocked });
+    else if (selectedOpening) updateOpening(selectedOpening.id, { locked: !isLocked });
+    else if (selectedStair) updateStair(selectedStair.id, { locked: !isLocked });
+    else if (selectedCutout) updateSlabCutout(selectedCutout.id, { locked: !isLocked });
+  };
+
+  return (
+    <aside
+      aria-label={title}
+      className="pointer-events-auto absolute top-0 right-0 bottom-0 z-30 flex w-[276px] flex-col border-l border-[#E5E2DC] bg-[#FFFFFF]"
+      style={{ boxShadow: 'var(--shadow-subtle)' }}
+    >
+      {/* Header */}
+      <div className="flex items-center justify-between border-b border-[#E5E2DC] px-4 py-3">
+        <div>
+          <span className="text-[10.5px] font-semibold tracking-[0.06em] text-[#8C877E] uppercase">
+            Inspector
+          </span>
+          <h3 className="text-[14px] font-semibold tracking-[-0.01em] text-[#18181B]">
+            {title}
+          </h3>
+        </div>
+        <div className="flex items-center gap-1">
+          {lockableItem && (
+            <button
+              type="button"
+              onClick={handleToggleLock}
+              title={
+                isLocked
+                  ? 'Unlock item to allow edits and deletion'
+                  : 'Lock item to prevent accidental edits and deletion'
+              }
+              aria-label={isLocked ? 'Unlock item' : 'Lock item'}
+              className={`rounded-md p-1 transition-colors ${
+                isLocked
+                  ? 'bg-[#B45309]/12 text-[#B45309] hover:bg-[#B45309]/20'
+                  : 'text-[#57534E] hover:bg-[#F7F6F3] hover:text-[#18181B]'
+              }`}
+            >
+              {isLocked ? <Lock className="h-4 w-4" /> : <Unlock className="h-4 w-4" />}
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => setSelection(null)}
+            title="Close Inspector (Esc)"
+            aria-label="Close Inspector"
+            className="rounded-md p-1 text-[#57534E] hover:bg-[#F7F6F3] hover:text-[#18181B]"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+      </div>
+
+      {/* Contextual Body */}
+      <div className="flex-1 space-y-4 overflow-y-auto p-4">
+        {isLocked && (
+          <div className="flex items-center justify-between gap-2 rounded-lg border border-[#B45309]/25 bg-[#B45309]/8 px-2.5 py-2 text-[11.5px] text-[#B45309]">
+            <span className="flex items-center gap-1.5 font-medium">
+              <Lock className="h-3.5 w-3.5 shrink-0" />
+              Locked — edits &amp; deletion disabled
+            </span>
+            <button
+              type="button"
+              onClick={handleToggleLock}
+              className="shrink-0 font-semibold underline hover:text-[#92400E]"
+            >
+              Unlock
+            </button>
+          </div>
+        )}
+
+        {selectedWall && (
+          <>
+            <div className="space-y-2.5">
+              <div className="text-[11px] font-semibold tracking-[0.06em] text-[#57534E] uppercase">
+                Geometry
+              </div>
+              <LengthInput
+                label="Length"
+                valueMm={Math.round(wallLengthMm(selectedWall))}
+                unitSystem={unit}
+                minMm={200}
+                maxMm={80_000}
+                stepMm={10}
+                disabled={isLocked}
+                onChangeMm={(mm) => updateWall(selectedWall.id, { lengthMm: mm })}
+              />
+              <LengthInput
+                label="Thickness"
+                valueMm={selectedWall.thicknessMm}
+                unitSystem={unit}
+                minMm={50}
+                maxMm={1000}
+                stepMm={10}
+                disabled={isLocked}
+                onChangeMm={(mm) => updateWall(selectedWall.id, { thicknessMm: mm })}
+              />
+              <LengthInput
+                label="Height"
+                valueMm={selectedWall.heightMm}
+                unitSystem={unit}
+                minMm={500}
+                maxMm={8000}
+                stepMm={50}
+                disabled={isLocked}
+                onChangeMm={(mm) => updateWall(selectedWall.id, { heightMm: mm })}
+              />
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[12px] font-medium text-[#57534E]">Angle (°)</span>
+                <input
+                  type="number"
+                  step="1"
+                  disabled={isLocked}
+                  value={Math.round(wallAngleDeg(selectedWall))}
+                  onChange={(e) =>
+                    updateWall(selectedWall.id, { angleDeg: Number(e.target.value) || 0 })
+                  }
+                  className="font-mono-num w-[112px] rounded-md border border-[#E5E2DC] bg-[#F7F6F3] px-2.5 py-1 text-right text-[12.5px] font-medium text-[#18181B] disabled:cursor-not-allowed disabled:opacity-55"
+                />
+              </div>
+            </div>
+
+            <div className="space-y-2 border-t border-[#E5E2DC] pt-3.5">
+              <div className="text-[11px] font-semibold tracking-[0.06em] text-[#57534E] uppercase">
+                Wall Type
+              </div>
+              <div className="grid grid-cols-3 gap-1 rounded-lg bg-[#EFECE6] p-0.5">
+                {(['exterior', 'interior', 'partition'] as WallKind[]).map((kind) => (
+                  <button
+                    key={kind}
+                    type="button"
+                    disabled={isLocked}
+                    onClick={() =>
+                      updateWall(selectedWall.id, {
+                        kind,
+                        thicknessMm:
+                          kind === 'exterior' ? 200 : kind === 'interior' ? 120 : 100,
+                      })
+                    }
+                    className={`rounded-md py-1 text-[11.5px] font-medium capitalize transition-all disabled:cursor-not-allowed disabled:opacity-55 ${
+                      selectedWall.kind === kind
+                        ? 'bg-[#FFFFFF] text-[#18181B] shadow-xs'
+                        : 'text-[#57534E]'
+                    }`}
+                  >
+                    {kind}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {activeFloor.openings.some((o) => o.wallId === selectedWall.id) && (
+              <div className="space-y-2 border-t border-[#E5E2DC] pt-3.5">
+                <div className="text-[11px] font-semibold tracking-[0.06em] text-[#57534E] uppercase">
+                  Openings On Wall
+                </div>
+                <div className="space-y-1">
+                  {activeFloor.openings
+                    .filter((o) => o.wallId === selectedWall.id)
+                    .map((op) => (
+                      <button
+                        key={op.id}
+                        type="button"
+                        onClick={() => setSelection({ kind: 'opening', id: op.id })}
+                        className="flex w-full items-center justify-between rounded-md border border-[#E5E2DC] bg-[#F7F6F3] px-2.5 py-1.5 text-[12px] hover:border-[#2F5FD0]"
+                      >
+                        <span className="font-medium capitalize text-[#18181B]">{op.kind}</span>
+                        <span className="font-mono-num text-[11px] text-[#57534E]">
+                          {formatLength(op.widthMm, unit)}
+                        </span>
+                      </button>
+                    ))}
+                </div>
+              </div>
+            )}
+
+            <div className="border-t border-[#E5E2DC] pt-3.5">
+              <button
+                type="button"
+                disabled={isLocked}
+                onClick={() => deleteWall(selectedWall.id)}
+                className="flex w-full items-center justify-center gap-1.5 rounded-lg border border-[#C83232]/25 bg-[#C83232]/8 py-2 text-[12.5px] font-medium text-[#C83232] hover:bg-[#C83232]/15 disabled:cursor-not-allowed disabled:opacity-45"
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+                Delete Wall
+              </button>
+            </div>
+          </>
+        )}
+
+        {selectedOpening && (
+          <>
+            <div className="space-y-2">
+              <div className="text-[11px] font-semibold tracking-[0.06em] text-[#57534E] uppercase">
+                Opening Type
+              </div>
+              <div className="grid grid-cols-3 gap-1 rounded-lg bg-[#EFECE6] p-0.5">
+                {(['door', 'window', 'archway'] as const).map((kind) => (
+                  <button
+                    key={kind}
+                    type="button"
+                    disabled={isLocked}
+                    onClick={() =>
+                      updateOpening(selectedOpening.id, {
+                        kind,
+                        sillHeightMm: kind === 'window' ? Math.max(400, selectedOpening.sillHeightMm || 900) : 0,
+                        swingAngleDeg: kind === 'door' ? selectedOpening.swingAngleDeg || 90 : 0,
+                      })
+                    }
+                    className={`rounded-md py-1 text-[11.5px] font-medium capitalize disabled:cursor-not-allowed disabled:opacity-55 ${
+                      selectedOpening.kind === kind
+                        ? 'bg-[#FFFFFF] text-[#18181B] shadow-xs'
+                        : 'text-[#57534E]'
+                    }`}
+                  >
+                    {kind}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="space-y-2.5 border-t border-[#E5E2DC] pt-3.5">
+              <div className="text-[11px] font-semibold tracking-[0.06em] text-[#57534E] uppercase">
+                Dimensions & Position
+              </div>
+              <LengthInput
+                label="Width"
+                valueMm={selectedOpening.widthMm}
+                unitSystem={unit}
+                minMm={400}
+                maxMm={6000}
+                stepMm={50}
+                disabled={isLocked}
+                onChangeMm={(mm) => updateOpening(selectedOpening.id, { widthMm: mm })}
+              />
+              <LengthInput
+                label="Height"
+                valueMm={selectedOpening.heightMm}
+                unitSystem={unit}
+                minMm={400}
+                maxMm={3500}
+                stepMm={50}
+                disabled={isLocked}
+                onChangeMm={(mm) => updateOpening(selectedOpening.id, { heightMm: mm })}
+              />
+              {selectedOpening.kind === 'window' && (
+                <LengthInput
+                  label="Sill Height"
+                  valueMm={selectedOpening.sillHeightMm}
+                  unitSystem={unit}
+                  minMm={0}
+                  maxMm={2400}
+                  stepMm={50}
+                  disabled={isLocked}
+                  onChangeMm={(mm) => updateOpening(selectedOpening.id, { sillHeightMm: mm })}
+                />
+              )}
+              <LengthInput
+                label="Wall Offset"
+                valueMm={selectedOpening.offsetAlongWallMm}
+                unitSystem={unit}
+                minMm={0}
+                maxMm={80_000}
+                stepMm={50}
+                disabled={isLocked}
+                onChangeMm={(mm) => updateOpening(selectedOpening.id, { offsetAlongWallMm: mm })}
+              />
+            </div>
+
+            {selectedOpening.kind === 'door' && (
+              <div className="space-y-2.5 border-t border-[#E5E2DC] pt-3.5">
+                <div className="text-[11px] font-semibold tracking-[0.06em] text-[#57534E] uppercase">
+                  Door Leaf & Swing
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    disabled={isLocked}
+                    onClick={() =>
+                      updateOpening(selectedOpening.id, {
+                        hingeSide: selectedOpening.hingeSide === 'left' ? 'right' : 'left',
+                      })
+                    }
+                    className="flex items-center justify-center gap-1.5 rounded-lg border border-[#E5E2DC] bg-[#F7F6F3] px-2.5 py-1.5 text-[12px] font-medium text-[#18181B] hover:border-[#D4D0C7] hover:bg-[#EFECE6] disabled:cursor-not-allowed disabled:opacity-55"
+                  >
+                    <FlipHorizontal className="h-3.5 w-3.5" />
+                    Flip Hinge
+                  </button>
+                  <button
+                    type="button"
+                    disabled={isLocked}
+                    onClick={() =>
+                      updateOpening(selectedOpening.id, {
+                        swingDirection:
+                          selectedOpening.swingDirection === 'inward' ? 'outward' : 'inward',
+                      })
+                    }
+                    className="flex items-center justify-center gap-1.5 rounded-lg border border-[#E5E2DC] bg-[#F7F6F3] px-2.5 py-1.5 text-[12px] font-medium text-[#18181B] hover:border-[#D4D0C7] hover:bg-[#EFECE6] disabled:cursor-not-allowed disabled:opacity-55"
+                  >
+                    <FlipVertical className="h-3.5 w-3.5" />
+                    Flip Swing
+                  </button>
+                </div>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[12px] font-medium text-[#57534E]">Swing Angle</span>
+                  <div className="flex rounded-md bg-[#EFECE6] p-0.5">
+                    {[45, 90, 135].map((deg) => (
+                      <button
+                        key={deg}
+                        type="button"
+                        disabled={isLocked}
+                        onClick={() => updateOpening(selectedOpening.id, { swingAngleDeg: deg })}
+                        className={`font-mono-num rounded px-2 py-0.5 text-[11px] font-medium disabled:cursor-not-allowed disabled:opacity-55 ${
+                          Math.round(selectedOpening.swingAngleDeg) === deg
+                            ? 'bg-[#FFFFFF] text-[#18181B] shadow-xs'
+                            : 'text-[#57534E]'
+                        }`}
+                      >
+                        {deg}°
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            )}
+
+            <div className="border-t border-[#E5E2DC] pt-3.5">
+              <button
+                type="button"
+                disabled={isLocked}
+                onClick={() => deleteOpening(selectedOpening.id)}
+                className="flex w-full items-center justify-center gap-1.5 rounded-lg border border-[#C83232]/25 bg-[#C83232]/8 py-2 text-[12.5px] font-medium text-[#C83232] hover:bg-[#C83232]/15 disabled:cursor-not-allowed disabled:opacity-45"
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+                Delete {selectedOpening.kind}
+              </button>
+            </div>
+          </>
+        )}
+
+        {selectedStair && (() => {
+          const metrics = computeStairMetrics(selectedStair);
+          const toneClass =
+            metrics.ergonomics === 'comfortable'
+              ? 'bg-[#1E7F5C]/10 text-[#1E7F5C] border-[#1E7F5C]/25'
+              : metrics.ergonomics === 'steep'
+                ? 'bg-[#B45309]/10 text-[#B45309] border-[#B45309]/25'
+                : 'bg-[#2F5FD0]/10 text-[#2F5FD0] border-[#2F5FD0]/25';
+
+          return (
+            <>
+              <div className="space-y-2.5">
+                <LengthInput
+                  label="Width"
+                  valueMm={selectedStair.widthMm}
+                  unitSystem={unit}
+                  minMm={600}
+                  maxMm={3000}
+                  stepMm={50}
+                  disabled={isLocked}
+                  onChangeMm={(mm) => updateStair(selectedStair.id, { widthMm: mm })}
+                />
+                <LengthInput
+                  label="Total Run"
+                  valueMm={selectedStair.runMm}
+                  unitSystem={unit}
+                  minMm={1200}
+                  maxMm={12_000}
+                  stepMm={100}
+                  disabled={isLocked}
+                  onChangeMm={(mm) => updateStair(selectedStair.id, { runMm: mm })}
+                />
+                <LengthInput
+                  label="Total Rise"
+                  valueMm={selectedStair.riseMm}
+                  unitSystem={unit}
+                  minMm={1000}
+                  maxMm={6000}
+                  stepMm={50}
+                  disabled={isLocked}
+                  onChangeMm={(mm) => updateStair(selectedStair.id, { riseMm: mm })}
+                />
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[12px] font-medium text-[#57534E]">Risers</span>
+                  <input
+                    type="number"
+                    min={2}
+                    max={40}
+                    disabled={isLocked}
+                    value={selectedStair.riserCount}
+                    onChange={(e) =>
+                      updateStair(selectedStair.id, {
+                        riserCount: Math.max(2, Number(e.target.value) || 14),
+                      })
+                    }
+                    className="font-mono-num w-[112px] rounded-md border border-[#E5E2DC] bg-[#F7F6F3] px-2.5 py-1 text-right text-[12.5px] font-medium text-[#18181B] disabled:cursor-not-allowed disabled:opacity-55"
+                  />
+                </div>
+                <button
+                  type="button"
+                  disabled={isLocked}
+                  onClick={() =>
+                    updateStair(selectedStair.id, {
+                      rotationDeg: (selectedStair.rotationDeg + 90) % 360,
+                    })
+                  }
+                  className="flex w-full items-center justify-center gap-1.5 rounded-lg border border-[#E5E2DC] bg-[#F7F6F3] py-1.5 text-[12px] font-medium text-[#18181B] hover:bg-[#EFECE6] disabled:cursor-not-allowed disabled:opacity-55"
+                >
+                  <RotateCw className="h-3.5 w-3.5" />
+                  Rotate 90° ({Math.round(selectedStair.rotationDeg)}°)
+                </button>
+              </div>
+
+              <label
+                className={`flex items-center justify-between border-t border-[#E5E2DC] pt-3 text-[12px] text-[#18181B] ${
+                  isLocked ? 'cursor-not-allowed opacity-55' : 'cursor-pointer'
+                }`}
+              >
+                <span>Auto-Cut Slab Above</span>
+                <input
+                  type="checkbox"
+                  disabled={isLocked}
+                  checked={selectedStair.autoCutSlabAbove}
+                  onChange={(e) =>
+                    updateStair(selectedStair.id, { autoCutSlabAbove: e.target.checked })
+                  }
+                  className="h-4 w-4 accent-[#1C1917]"
+                />
+              </label>
+
+              {/* Blondel Ergonomics Live Card */}
+              <div className={`space-y-1.5 rounded-lg border p-3 ${toneClass}`}>
+                <div className="flex items-center justify-between">
+                  <span className="text-[11px] font-semibold uppercase tracking-[0.05em]">
+                    Blondel Ergonomics
+                  </span>
+                  <span className="inline-flex items-center gap-1 text-[11px] font-semibold capitalize">
+                    {metrics.ergonomics === 'comfortable' ? (
+                      <CheckCircle2 className="h-3.5 w-3.5" />
+                    ) : (
+                      <AlertTriangle className="h-3.5 w-3.5" />
+                    )}
+                    {metrics.ergonomics}
+                  </span>
+                </div>
+                <div className="font-mono-num grid grid-cols-2 gap-1 text-[11px]">
+                  <span>Riser: {formatLength(Math.round(metrics.riserHeightMm), unit)}</span>
+                  <span>Tread: {formatLength(Math.round(metrics.treadDepthMm), unit)}</span>
+                  <span>Slope: {metrics.slopeAngleDeg}°</span>
+                  <span>2R+T: {Math.round(metrics.blondelValueMm)} mm</span>
+                </div>
+              </div>
+
+              <div className="border-t border-[#E5E2DC] pt-3.5">
+                <button
+                  type="button"
+                  disabled={isLocked}
+                  onClick={() => deleteStair(selectedStair.id)}
+                  className="flex w-full items-center justify-center gap-1.5 rounded-lg border border-[#C83232]/25 bg-[#C83232]/8 py-2 text-[12.5px] font-medium text-[#C83232] hover:bg-[#C83232]/15 disabled:cursor-not-allowed disabled:opacity-45"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                  Delete Stair
+                </button>
+              </div>
+            </>
+          );
+        })()}
+
+        {selectedCutout && (
+          <>
+            <div className="space-y-2.5">
+              <div>
+                <label className="mb-1 block text-[12px] font-medium text-[#57534E]">Label</label>
+                <input
+                  type="text"
+                  disabled={isLocked}
+                  value={selectedCutout.label ?? 'Slab Opening'}
+                  onChange={(e) => updateSlabCutout(selectedCutout.id, { label: e.target.value })}
+                  className="w-full rounded-md border border-[#E5E2DC] bg-[#F7F6F3] px-2.5 py-1 text-[12.5px] font-medium text-[#18181B] disabled:cursor-not-allowed disabled:opacity-55"
+                />
+              </div>
+              <LengthInput
+                label="Width"
+                valueMm={selectedCutout.widthMm}
+                unitSystem={unit}
+                minMm={300}
+                maxMm={15_000}
+                stepMm={50}
+                disabled={isLocked}
+                onChangeMm={(mm) => updateSlabCutout(selectedCutout.id, { widthMm: mm })}
+              />
+              <LengthInput
+                label="Depth"
+                valueMm={selectedCutout.depthMm}
+                unitSystem={unit}
+                minMm={300}
+                maxMm={15_000}
+                stepMm={50}
+                disabled={isLocked}
+                onChangeMm={(mm) => updateSlabCutout(selectedCutout.id, { depthMm: mm })}
+              />
+              <button
+                type="button"
+                disabled={isLocked}
+                onClick={() =>
+                  updateSlabCutout(selectedCutout.id, {
+                    rotationDeg: (selectedCutout.rotationDeg + 90) % 360,
+                  })
+                }
+                className="flex w-full items-center justify-center gap-1.5 rounded-lg border border-[#E5E2DC] bg-[#F7F6F3] py-1.5 text-[12px] font-medium text-[#18181B] hover:bg-[#EFECE6] disabled:cursor-not-allowed disabled:opacity-55"
+              >
+                <RotateCw className="h-3.5 w-3.5" />
+                Rotate 90° ({Math.round(selectedCutout.rotationDeg)}°)
+              </button>
+            </div>
+
+            <div className="border-t border-[#E5E2DC] pt-3.5">
+              <button
+                type="button"
+                disabled={isLocked}
+                onClick={() => deleteSlabCutout(selectedCutout.id)}
+                className="flex w-full items-center justify-center gap-1.5 rounded-lg border border-[#C83232]/25 bg-[#C83232]/8 py-2 text-[12.5px] font-medium text-[#C83232] hover:bg-[#C83232]/15 disabled:cursor-not-allowed disabled:opacity-45"
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+                Delete Cutout
+              </button>
+            </div>
+          </>
+        )}
+
+        {selectedRoom && (
+          <div className="space-y-3">
+            <div>
+              <label className="mb-1 block text-[12px] font-medium text-[#57534E]">
+                Room Name
+              </label>
+              <input
+                type="text"
+                value={selectedRoom.name}
+                onChange={(e) =>
+                  setRoomName(selectedRoom.id, e.target.value, selectedRoom.centroid)
+                }
+                className="w-full rounded-md border border-[#E5E2DC] bg-[#F7F6F3] px-2.5 py-1.5 text-[13px] font-medium text-[#18181B] focus:border-[#2F5FD0] focus:bg-[#FFFFFF]"
+              />
+            </div>
+
+            <div className="space-y-2 rounded-lg border border-[#E5E2DC] bg-[#F7F6F3]/80 p-3">
+              <div className="flex items-center justify-between text-[12px]">
+                <span className="text-[#57534E]">Floor Area</span>
+                <span className="font-mono-num font-semibold text-[#18181B]">
+                  {formatArea(selectedRoom.areaMm2, unit)}
+                </span>
+              </div>
+              <div className="flex items-center justify-between text-[12px]">
+                <span className="text-[#57534E]">Perimeter</span>
+                <span className="font-mono-num font-semibold text-[#18181B]">
+                  {formatLength(Math.round(selectedRoom.perimeterMm), unit)}
+                </span>
+              </div>
+            </div>
+          </div>
+        )}
+      </div>
+    </aside>
+  );
+}

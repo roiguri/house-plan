@@ -1,0 +1,90 @@
+import { describe, expect, it } from 'vitest';
+import { createDefaultFloor, type Wall } from '../schemas.js';
+import { detectRooms, getEffectiveSlabCutouts } from '../geometry/roomSolver.js';
+
+function makeWall(id: string, x1: number, z1: number, x2: number, z2: number): Wall {
+  return {
+    id,
+    start: { x: x1, z: z1 },
+    end: { x: x2, z: z2 },
+    thicknessMm: 200,
+    heightMm: 2700,
+    kind: 'exterior',
+  };
+}
+
+describe('roomSolver', () => {
+  it('detects a single rectangular room with exact area & perimeter', () => {
+    const walls = [
+      makeWall('w1', 0, 0, 4000, 0),
+      makeWall('w2', 4000, 0, 4000, 5000),
+      makeWall('w3', 4000, 5000, 0, 5000),
+      makeWall('w4', 0, 5000, 0, 0),
+    ];
+    const rooms = detectRooms(walls);
+    expect(rooms).toHaveLength(1);
+    expect(rooms[0]!.areaMm2).toBe(20_000_000); // 20.0 m²
+    expect(rooms[0]!.perimeterMm).toBe(18_000);
+    expect(rooms[0]!.centroid).toEqual({ x: 2000, z: 2500 });
+  });
+
+  it('splits a rectangle with an interior partition T-junction into 2 distinct rooms', () => {
+    const walls = [
+      makeWall('n', 0, 0, 8000, 0),
+      makeWall('e', 8000, 0, 8000, 5000),
+      makeWall('s', 8000, 5000, 0, 5000),
+      makeWall('w', 0, 5000, 0, 0),
+      makeWall('mid', 5000, 0, 5000, 5000),
+    ];
+    const rooms = detectRooms(walls, [
+      { id: 'r-living', name: 'Living Room', anchor: { x: 2500, z: 2500 } },
+      { id: 'r-kitchen', name: 'Kitchen', anchor: { x: 6500, z: 2500 } },
+    ]);
+    expect(rooms).toHaveLength(2);
+    const living = rooms.find((r) => r.name === 'Living Room');
+    const kitchen = rooms.find((r) => r.name === 'Kitchen');
+    expect(living?.areaMm2).toBe(25_000_000); // 5m x 5m = 25 m²
+    expect(kitchen?.areaMm2).toBe(15_000_000); // 3m x 5m = 15 m²
+  });
+
+  it('computes an L-shaped room polygon accurately', () => {
+    const walls = [
+      makeWall('1', 0, 0, 6000, 0),
+      makeWall('2', 6000, 0, 6000, 2000),
+      makeWall('3', 6000, 2000, 3000, 2000),
+      makeWall('4', 3000, 2000, 3000, 5000),
+      makeWall('5', 3000, 5000, 0, 5000),
+      makeWall('6', 0, 5000, 0, 0),
+    ];
+    const rooms = detectRooms(walls);
+    expect(rooms).toHaveLength(1);
+    // 6x2 + 3x3 = 12 + 9 = 21 m²
+    expect(rooms[0]!.areaMm2).toBe(21_000_000);
+  });
+
+  it('ignores unclosed dead-end walls and returns 0 rooms', () => {
+    const walls = [makeWall('1', 0, 0, 4000, 0), makeWall('2', 4000, 0, 4000, 3000)];
+    expect(detectRooms(walls)).toHaveLength(0);
+  });
+
+  it('projects auto stairwell slab cutouts onto the floor above', () => {
+    const ground = createDefaultFloor('f0', 0, 'Ground Floor');
+    ground.stairs.push({
+      id: 'st1',
+      type: 'straight',
+      position: { x: 1000, z: 1000 },
+      rotationDeg: 90,
+      widthMm: 1000,
+      runMm: 3800,
+      riseMm: 2900,
+      riserCount: 16,
+      autoCutSlabAbove: true,
+    });
+    const second = createDefaultFloor('f1', 1, '2nd Floor');
+    const cutouts = getEffectiveSlabCutouts(second, ground);
+    expect(cutouts).toHaveLength(1);
+    expect(cutouts[0]!.widthMm).toBe(1000);
+    expect(cutouts[0]!.depthMm).toBe(3800);
+    expect(cutouts[0]!.label).toBe('Stairwell');
+  });
+});

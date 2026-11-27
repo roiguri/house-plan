@@ -1,0 +1,483 @@
+import { useMemo } from 'react';
+import {
+  CheckCircle2,
+  Crosshair,
+  Eye,
+  EyeOff,
+  FileUp,
+  Layers,
+  Lock,
+  PanelLeftClose,
+  PanelLeftOpen,
+  Plus,
+  Trash2,
+  Unlock,
+} from 'lucide-react';
+import {
+  computeFloorElevationsMm,
+  detectRooms,
+  formatLength,
+} from '@house-plan/shared';
+import { useEditorStore } from '../store/useEditorStore';
+import { LengthInput } from './LengthInput';
+
+function ToggleRow({
+  label,
+  checked,
+  onChange,
+}: {
+  label: string;
+  checked: boolean;
+  onChange: (next: boolean) => void;
+}) {
+  return (
+    <label className="flex cursor-pointer items-center justify-between py-1 text-[12px] text-[#57534E] hover:text-[#18181B]">
+      <span>{label}</span>
+      <button
+        type="button"
+        role="switch"
+        aria-checked={checked}
+        onClick={() => onChange(!checked)}
+        className={`relative inline-flex h-4 w-7 shrink-0 items-center rounded-full transition-colors ${
+          checked ? 'bg-[#1C1917]' : 'bg-[#D4D0C7]'
+        }`}
+      >
+        <span
+          className={`inline-block h-3 w-3 rounded-full bg-white transition-transform ${
+            checked ? 'translate-x-3.5' : 'translate-x-0.5'
+          }`}
+        />
+      </button>
+    </label>
+  );
+}
+
+export function LeftSidebar() {
+  const project = useEditorStore((s) => s.project);
+  const leftSidebarOpen = useEditorStore((s) => s.leftSidebarOpen);
+  const leftTab = useEditorStore((s) => s.leftTab);
+  const display = useEditorStore((s) => s.display);
+  const calibration = useEditorStore((s) => s.calibration);
+
+  const toggleLeftSidebar = useEditorStore((s) => s.toggleLeftSidebar);
+  const setLeftTab = useEditorStore((s) => s.setLeftTab);
+  const setActiveFloor = useEditorStore((s) => s.setActiveFloor);
+  const addFloor = useEditorStore((s) => s.addFloor);
+  const deleteFloor = useEditorStore((s) => s.deleteFloor);
+  const updateActiveFloorMeta = useEditorStore((s) => s.updateActiveFloorMeta);
+  const setDisplayOption = useEditorStore((s) => s.setDisplayOption);
+  const uploadBlueprintToActiveFloor = useEditorStore((s) => s.uploadBlueprintToActiveFloor);
+  const updateBlueprint = useEditorStore((s) => s.updateBlueprint);
+  const removeBlueprint = useEditorStore((s) => s.removeBlueprint);
+  const startCalibration = useEditorStore((s) => s.startCalibration);
+  const cancelCalibration = useEditorStore((s) => s.cancelCalibration);
+
+  const sortedFloors = useMemo(() => {
+    if (!project) return [];
+    return [...project.floors].sort((a, b) => b.levelIndex - a.levelIndex);
+  }, [project]);
+
+  const elevations = useMemo(
+    () => (project ? computeFloorElevationsMm(project.floors) : new Map<string, number>()),
+    [project],
+  );
+
+  if (!project) return null;
+
+  if (!leftSidebarOpen) {
+    return (
+      <div className="absolute top-3 left-3 z-20">
+        <button
+          type="button"
+          onClick={toggleLeftSidebar}
+          title="Open Sidebar"
+          aria-label="Open Left Sidebar"
+          className="flex h-8 w-8 items-center justify-center rounded-lg border border-[#E5E2DC] bg-[#FFFFFF]/95 text-[#57534E] shadow-xs hover:text-[#18181B]"
+        >
+          <PanelLeftOpen className="h-4 w-4" />
+        </button>
+      </div>
+    );
+  }
+
+  const activeFloor =
+    project.floors.find((f) => f.id === project.activeFloorId) ?? project.floors[0]!;
+  const bp = activeFloor.blueprint;
+
+  return (
+    <aside className="z-20 flex h-full w-[260px] shrink-0 flex-col border-r border-[#E5E2DC] bg-[#F7F6F3]">
+      {/* Segmented Workspace Tabs + Collapse button */}
+      <div className="flex items-center gap-1.5 border-b border-[#E5E2DC] px-3 py-2.5">
+        <div className="grid flex-1 grid-cols-2 gap-0.5 rounded-lg bg-[#EFECE6] p-0.5">
+          <button
+            type="button"
+            onClick={() => setLeftTab('floors')}
+            className={`rounded-md py-1 text-[12px] font-medium transition-all ${
+              leftTab === 'floors'
+                ? 'bg-[#FFFFFF] text-[#18181B] shadow-xs'
+                : 'text-[#57534E] hover:text-[#18181B]'
+            }`}
+          >
+            Floors
+          </button>
+          <button
+            type="button"
+            onClick={() => setLeftTab('blueprint')}
+            className={`rounded-md py-1 text-[12px] font-medium transition-all ${
+              leftTab === 'blueprint'
+                ? 'bg-[#FFFFFF] text-[#18181B] shadow-xs'
+                : 'text-[#57534E] hover:text-[#18181B]'
+            }`}
+          >
+            Blueprint
+          </button>
+        </div>
+        <button
+          type="button"
+          onClick={toggleLeftSidebar}
+          title="Collapse Sidebar"
+          aria-label="Collapse Left Sidebar"
+          className="rounded-md p-1.5 text-[#57534E] hover:bg-[#EFECE6] hover:text-[#18181B]"
+        >
+          <PanelLeftClose className="h-4 w-4" />
+        </button>
+      </div>
+
+      {/* Scrollable Active Tab Content */}
+      <div className="flex-1 overflow-y-auto px-3 py-3">
+        {leftTab === 'floors' ? (
+          <div className="space-y-4">
+            <div className="flex items-center justify-between">
+              <span className="text-[11px] font-semibold tracking-[0.06em] text-[#57534E] uppercase">
+                Floors
+              </span>
+              <button
+                type="button"
+                onClick={addFloor}
+                className="inline-flex items-center gap-1 rounded-md border border-[#E5E2DC] bg-[#FFFFFF] px-2 py-0.5 text-[11.5px] font-medium text-[#18181B] hover:border-[#D4D0C7] hover:bg-[#EFECE6]"
+              >
+                <Plus className="h-3 w-3" />
+                Add Floor
+              </button>
+            </div>
+
+            <div className="space-y-1.5">
+              {sortedFloors.map((floor) => {
+                const isActive = floor.id === activeFloor.id;
+                const elevMm = elevations.get(floor.id) ?? 0;
+                const roomCount = detectRooms(floor.walls, floor.roomOverrides).length;
+                return (
+                  <div
+                    key={floor.id}
+                    className={`rounded-lg border transition-all ${
+                      isActive
+                        ? 'border-[#1C1917] bg-[#FFFFFF] shadow-xs'
+                        : 'border-[#E5E2DC] bg-[#FFFFFF]/65 hover:border-[#D4D0C7] hover:bg-[#FFFFFF]'
+                    }`}
+                  >
+                    <button
+                      type="button"
+                      onClick={() => setActiveFloor(floor.id)}
+                      className="flex w-full items-center justify-between px-3 py-2 text-left"
+                    >
+                      <div className="flex items-center gap-2">
+                        <span
+                          className={`font-mono-num rounded px-1.5 py-0.5 text-[10.5px] font-semibold ${
+                            isActive
+                              ? 'bg-[#1C1917] text-white'
+                              : 'bg-[#EFECE6] text-[#57534E]'
+                          }`}
+                        >
+                          L{floor.levelIndex}
+                        </span>
+                        <div>
+                          <div className="text-[12.5px] font-semibold text-[#18181B]">
+                            {floor.name}
+                          </div>
+                          <div className="font-mono-num text-[11px] text-[#57534E]">
+                            {elevMm === 0 ? '0 cm' : `+${formatLength(elevMm, project.unitSystem)}`} ·{' '}
+                            {roomCount} {roomCount === 1 ? 'room' : 'rooms'}
+                          </div>
+                        </div>
+                      </div>
+                      {isActive && <Layers className="h-3.5 w-3.5 text-[#1C1917]" />}
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+
+            {/* Active Floor Story Settings */}
+            <div className="space-y-2.5 rounded-lg border border-[#E5E2DC] bg-[#FFFFFF] p-3">
+              <div className="flex items-center justify-between">
+                <span className="text-[11px] font-semibold tracking-[0.06em] text-[#57534E] uppercase">
+                  Active Story
+                </span>
+                {project.floors.length > 1 && (
+                  <button
+                    type="button"
+                    onClick={() => deleteFloor(activeFloor.id)}
+                    title="Delete Floor"
+                    aria-label="Delete Active Floor"
+                    className="rounded p-1 text-[#8C877E] hover:bg-[#EFECE6] hover:text-[#C83232]"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </button>
+                )}
+              </div>
+
+              <input
+                type="text"
+                aria-label="Floor Name"
+                value={activeFloor.name}
+                onChange={(e) => updateActiveFloorMeta({ name: e.target.value })}
+                className="w-full rounded-md border border-[#E5E2DC] bg-[#F7F6F3] px-2.5 py-1 text-[12.5px] font-medium text-[#18181B] focus:border-[#2F5FD0] focus:bg-[#FFFFFF]"
+              />
+
+              <LengthInput
+                label="Ceiling"
+                valueMm={activeFloor.ceilingHeightMm}
+                unitSystem={project.unitSystem}
+                minMm={1800}
+                maxMm={6000}
+                stepMm={50}
+                onChangeMm={(mm) => updateActiveFloorMeta({ ceilingHeightMm: mm })}
+              />
+
+              <LengthInput
+                label="Slab"
+                valueMm={activeFloor.slabThicknessMm}
+                unitSystem={project.unitSystem}
+                minMm={50}
+                maxMm={600}
+                stepMm={10}
+                onChangeMm={(mm) => updateActiveFloorMeta({ slabThicknessMm: mm })}
+              />
+            </div>
+          </div>
+        ) : (
+          /* Blueprint Underlay Tab */
+          <div className="space-y-3.5">
+            <div className="text-[11px] font-semibold tracking-[0.06em] text-[#57534E] uppercase">
+              Underlay ({activeFloor.name})
+            </div>
+
+            <label className="flex cursor-pointer items-center justify-center gap-2 rounded-lg border border-[#E5E2DC] bg-[#FFFFFF] px-3 py-2 text-[12.5px] font-medium text-[#18181B] transition-colors hover:border-[#D4D0C7] hover:bg-[#EFECE6]">
+              <FileUp className="h-3.5 w-3.5" />
+              <span>{bp ? 'Replace Blueprint' : 'Upload PNG / JPG / PDF'}</span>
+              <input
+                type="file"
+                accept="image/png,image/jpeg,image/webp,application/pdf,.pdf"
+                className="hidden"
+                onChange={(e) => {
+                  const file = e.target.files?.[0];
+                  if (file) void uploadBlueprintToActiveFloor(file);
+                  e.target.value = '';
+                }}
+              />
+            </label>
+
+            <button
+              type="button"
+              onClick={async () => {
+                const res = await fetch('/samples/sample-blueprint.png');
+                const blob = await res.blob();
+                const sampleFile = new File([blob], 'sample-apartment-blueprint.png', {
+                  type: 'image/png',
+                });
+                await uploadBlueprintToActiveFloor(sampleFile);
+              }}
+              className="flex w-full items-center justify-center gap-1.5 rounded-lg border border-[#E5E2DC] bg-[#F7F6F3] px-3 py-1.5 text-[12px] font-medium text-[#57534E] transition-colors hover:border-[#D4D0C7] hover:bg-[#EFECE6] hover:text-[#18181B]"
+            >
+              Load Sample Blueprint (500 cm ref)
+            </button>
+
+            {bp ? (
+              <div className="space-y-3 rounded-lg border border-[#E5E2DC] bg-[#FFFFFF] p-3">
+                <div className="overflow-hidden rounded-md border border-[#E5E2DC] bg-[#FAF9F6]">
+                  <img
+                    src={bp.url}
+                    alt={bp.originalFileName}
+                    className="h-24 w-full object-contain"
+                  />
+                </div>
+
+                <div className="flex items-center justify-between gap-2">
+                  <span className="truncate text-[12px] font-medium text-[#18181B]">
+                    {bp.originalFileName}
+                  </span>
+                  <span className="font-mono-num shrink-0 text-[10.5px] text-[#8C877E]">
+                    {bp.imageWidthPx}×{bp.imageHeightPx}
+                  </span>
+                </div>
+
+                <div className="flex items-center gap-1.5 rounded-md bg-[#1E7F5C]/10 px-2 py-1 text-[11px] font-medium text-[#1E7F5C]">
+                  <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
+                  <span className="font-mono-num">Scale: {bp.mmPerPixel.toFixed(2)} mm/px</span>
+                </div>
+
+                {calibration.active ? (
+                  <button
+                    type="button"
+                    onClick={cancelCalibration}
+                    className="flex w-full items-center justify-center gap-1.5 rounded-lg border border-[#C83232]/40 bg-[#C83232]/10 py-1.5 text-[12px] font-semibold text-[#C83232]"
+                  >
+                    Cancel Calibration
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={startCalibration}
+                    className="flex w-full items-center justify-center gap-1.5 rounded-lg bg-[#1E7F5C] py-1.5 text-[12.5px] font-medium text-white transition-colors hover:opacity-90"
+                  >
+                    <Crosshair className="h-3.5 w-3.5" />
+                    Calibrate Scale (2-Pt)
+                  </button>
+                )}
+
+                <div className="space-y-2 border-t border-[#E5E2DC] pt-2.5">
+                  <div className="flex items-center justify-between text-[12px] text-[#57534E]">
+                    <span>Opacity</span>
+                    <span className="font-mono-num text-[11.5px] text-[#18181B]">
+                      {Math.round(bp.opacity * 100)}%
+                    </span>
+                  </div>
+                  <input
+                    type="range"
+                    min={0.1}
+                    max={1}
+                    step={0.05}
+                    value={bp.opacity}
+                    onChange={(e) => updateBlueprint({ opacity: Number(e.target.value) })}
+                    className="w-full accent-[#1C1917]"
+                  />
+
+                  <LengthInput
+                    label="Offset X"
+                    valueMm={bp.offsetXMm}
+                    unitSystem={project.unitSystem}
+                    minMm={-50_000}
+                    maxMm={50_000}
+                    stepMm={50}
+                    disabled={bp.locked}
+                    onChangeMm={(mm) => updateBlueprint({ offsetXMm: mm })}
+                  />
+
+                  <LengthInput
+                    label="Offset Z"
+                    valueMm={bp.offsetZMm}
+                    unitSystem={project.unitSystem}
+                    minMm={-50_000}
+                    maxMm={50_000}
+                    stepMm={50}
+                    disabled={bp.locked}
+                    onChangeMm={(mm) => updateBlueprint({ offsetZMm: mm })}
+                  />
+
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[12px] font-medium text-[#57534E]">Rotation (°)</span>
+                    <input
+                      type="number"
+                      step="0.5"
+                      disabled={bp.locked}
+                      value={Number(bp.rotationDeg.toFixed(1))}
+                      onChange={(e) => updateBlueprint({ rotationDeg: Number(e.target.value) || 0 })}
+                      className="font-mono-num w-[112px] rounded-md border border-[#E5E2DC] bg-[#F7F6F3] px-2.5 py-1 text-right text-[12.5px] font-medium text-[#18181B]"
+                    />
+                  </div>
+                </div>
+
+                <div className="flex items-center justify-between border-t border-[#E5E2DC] pt-2">
+                  <div className="flex items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={() => updateBlueprint({ visible: !bp.visible })}
+                      className="inline-flex items-center gap-1 rounded px-2 py-1 text-[11.5px] font-medium text-[#57534E] hover:bg-[#F7F6F3]"
+                    >
+                      {bp.visible ? <Eye className="h-3.5 w-3.5" /> : <EyeOff className="h-3.5 w-3.5" />}
+                      {bp.visible ? 'Visible' : 'Hidden'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => updateBlueprint({ locked: !bp.locked })}
+                      className="inline-flex items-center gap-1 rounded px-2 py-1 text-[11.5px] font-medium text-[#57534E] hover:bg-[#F7F6F3]"
+                    >
+                      {bp.locked ? <Lock className="h-3.5 w-3.5" /> : <Unlock className="h-3.5 w-3.5" />}
+                      {bp.locked ? 'Locked' : 'Lock'}
+                    </button>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={removeBlueprint}
+                    title="Remove Blueprint"
+                    className="rounded p-1 text-[#8C877E] hover:bg-[#EFECE6] hover:text-[#C83232]"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <p className="rounded-lg border border-dashed border-[#D4D0C7] bg-[#FFFFFF]/50 p-3 text-[12px] leading-relaxed text-[#57534E]">
+                Upload a scanned floor plan image or PDF to calibrate to real-world dimensions and trace walls in 2D Plan view.
+              </p>
+            )}
+          </div>
+        )}
+      </div>
+
+      {/* Anchored Display Settings Footer */}
+      <div className="border-t border-[#E5E2DC] bg-[#F7F6F3] px-3 py-2.5">
+        <div className="mb-1.5 text-[10.5px] font-semibold tracking-[0.06em] text-[#57534E] uppercase">
+          Display
+        </div>
+        <ToggleRow
+          label="Ghost Floor Below"
+          checked={display.ghostFloorBelow}
+          onChange={(v) => setDisplayOption('ghostFloorBelow', v)}
+        />
+        <ToggleRow
+          label="Door Swings"
+          checked={display.showDoorSwings}
+          onChange={(v) => setDisplayOption('showDoorSwings', v)}
+        />
+        <ToggleRow
+          label="Room Areas"
+          checked={display.showRoomAreas}
+          onChange={(v) => setDisplayOption('showRoomAreas', v)}
+        />
+        <ToggleRow
+          label="Grid"
+          checked={display.showGrid}
+          onChange={(v) => setDisplayOption('showGrid', v)}
+        />
+        <ToggleRow
+          label="Grid Snap"
+          checked={display.gridSnapEnabled}
+          onChange={(v) => setDisplayOption('gridSnapEnabled', v)}
+        />
+        {display.gridSnapEnabled && (
+          <div className="mt-1 grid grid-cols-3 gap-1 rounded-md bg-[#EFECE6] p-0.5">
+            {[
+              { mm: 50, label: '5 cm' },
+              { mm: 100, label: '10 cm' },
+              { mm: 250, label: '25 cm' },
+            ].map((step) => (
+              <button
+                key={step.mm}
+                type="button"
+                onClick={() => setDisplayOption('gridStepMm', step.mm)}
+                className={`font-mono-num rounded py-0.5 text-[11px] font-medium transition-colors ${
+                  display.gridStepMm === step.mm
+                    ? 'bg-[#FFFFFF] text-[#18181B] shadow-xs'
+                    : 'text-[#57534E] hover:text-[#18181B]'
+                }`}
+              >
+                {step.label}
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
+    </aside>
+  );
+}

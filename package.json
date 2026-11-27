@@ -1,0 +1,30 @@
+{
+  "name": "house-plan",
+  "private": true,
+  "type": "module",
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "dev": "npm run build -w @house-plan/shared && concurrently -n shared,server,web -c yellow,cyan,magenta \"npm run dev -w @house-plan/shared\" \"npm run dev -w @house-plan/server\" \"npm run dev -w @house-plan/web\"",
+    "build": "npm run build -w @house-plan/shared && npm run build -w @house-plan/server && npm run build -w @house-plan/web",
+    "typecheck": "npm run typecheck -w @house-plan/shared && npm run typecheck -w @house-plan/server && npm run typecheck -w @house-plan/web",
+    "lint": "eslint .",
+    "test": "vitest run",
+    "check": "npm run typecheck && npm run lint && npm run test",
+    "seed:demo": "npm run build -w @house-plan/shared && npm run seed:demo -w @house-plan/server",
+    "audit:browser": "node scripts/browser-audit.mjs"
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.21.0",
+    "concurrently": "^9.1.2",
+    "eslint": "^9.21.0",
+    "eslint-plugin-react-hooks": "^5.1.0",
+    "globals": "^15.15.0",
+    "playwright-core": "^1.65.1",
+    "typescript": "^5.7.3",
+    "typescript-eslint": "^8.25.0",
+    "vitest": "^3.0.7"
+  }
+}

@@ -1,0 +1,335 @@
+import { pathToFileURL } from 'node:url';
+import type Database from 'better-sqlite3';
+import {
+  detectRooms,
+  type Floor,
+  type Project,
+  type ProjectSummary,
+} from '@house-plan/shared';
+import { loadConfig } from '../config.js';
+import { openDatabase } from '../db/database.js';
+
+export const DEMO_PROJECT_ID = 'demo-two-story-residence';
+
+export function buildDemoProject(nowIso: string = new Date().toISOString()): Project {
+  const groundFloor: Floor = {
+    id: 'demo-floor-0',
+    name: 'Ground Floor',
+    levelIndex: 0,
+    ceilingHeightMm: 2700,
+    slabThicknessMm: 200,
+    blueprint: null,
+    walls: [
+      { id: 'gf-n', start: { x: -5000, z: -4000 }, end: { x: 5000, z: -4000 }, thicknessMm: 200, heightMm: 2700, kind: 'exterior' },
+      { id: 'gf-e', start: { x: 5000, z: -4000 }, end: { x: 5000, z: 4000 }, thicknessMm: 200, heightMm: 2700, kind: 'exterior' },
+      { id: 'gf-s', start: { x: 5000, z: 4000 }, end: { x: -5000, z: 4000 }, thicknessMm: 200, heightMm: 2700, kind: 'exterior' },
+      { id: 'gf-w', start: { x: -5000, z: 4000 }, end: { x: -5000, z: -4000 }, thicknessMm: 200, heightMm: 2700, kind: 'exterior' },
+      { id: 'gf-split-x', start: { x: 800, z: -4000 }, end: { x: 800, z: 4000 }, thicknessMm: 100, heightMm: 2700, kind: 'interior' },
+      { id: 'gf-split-e1', start: { x: 800, z: 200 }, end: { x: 5000, z: 200 }, thicknessMm: 100, heightMm: 2700, kind: 'interior' },
+      { id: 'gf-split-e2', start: { x: 2800, z: 200 }, end: { x: 2800, z: 4000 }, thicknessMm: 100, heightMm: 2700, kind: 'interior' },
+    ],
+    openings: [
+      {
+        id: 'gf-main-door',
+        wallId: 'gf-s',
+        kind: 'door',
+        offsetAlongWallMm: 2750,
+        widthMm: 900,
+        heightMm: 2100,
+        sillHeightMm: 0,
+        hingeSide: 'left',
+        swingDirection: 'inward',
+        swingAngleDeg: 90,
+      },
+      {
+        id: 'gf-kitchen-arch',
+        wallId: 'gf-split-x',
+        kind: 'archway',
+        offsetAlongWallMm: 1400,
+        widthMm: 1400,
+        heightMm: 2200,
+        sillHeightMm: 0,
+        hingeSide: 'left',
+        swingDirection: 'inward',
+        swingAngleDeg: 0,
+      },
+      {
+        id: 'gf-hall-door',
+        wallId: 'gf-split-x',
+        kind: 'door',
+        offsetAlongWallMm: 5400,
+        widthMm: 900,
+        heightMm: 2100,
+        sillHeightMm: 0,
+        hingeSide: 'right',
+        swingDirection: 'inward',
+        swingAngleDeg: 90,
+      },
+      {
+        id: 'gf-bath-door',
+        wallId: 'gf-split-e2',
+        kind: 'door',
+        offsetAlongWallMm: 700,
+        widthMm: 750,
+        heightMm: 2100,
+        sillHeightMm: 0,
+        hingeSide: 'left',
+        swingDirection: 'inward',
+        swingAngleDeg: 90,
+      },
+      {
+        id: 'gf-living-win-w',
+        wallId: 'gf-w',
+        kind: 'window',
+        offsetAlongWallMm: 2600,
+        widthMm: 2400,
+        heightMm: 1500,
+        sillHeightMm: 850,
+        hingeSide: 'left',
+        swingDirection: 'inward',
+        swingAngleDeg: 0,
+      },
+      {
+        id: 'gf-living-win-s',
+        wallId: 'gf-s',
+        kind: 'window',
+        offsetAlongWallMm: 6500,
+        widthMm: 1800,
+        heightMm: 1500,
+        sillHeightMm: 850,
+        hingeSide: 'left',
+        swingDirection: 'inward',
+        swingAngleDeg: 0,
+      },
+      {
+        id: 'gf-kitchen-win-n',
+        wallId: 'gf-n',
+        kind: 'window',
+        offsetAlongWallMm: 6800,
+        widthMm: 1600,
+        heightMm: 1200,
+        sillHeightMm: 1050,
+        hingeSide: 'left',
+        swingDirection: 'inward',
+        swingAngleDeg: 0,
+      },
+    ],
+    stairs: [
+      {
+        id: 'gf-stair-1',
+        type: 'straight',
+        position: { x: -100, z: -1800 },
+        rotationDeg: 0,
+        widthMm: 1000,
+        runMm: 3800,
+        riseMm: 2900,
+        riserCount: 16,
+        autoCutSlabAbove: true,
+      },
+    ],
+    slabCutouts: [],
+    roomOverrides: [
+      { id: 'gf-room-living', name: 'Living & Dining', anchor: { x: -2400, z: 0 } },
+      { id: 'gf-room-kitchen', name: 'Kitchen', anchor: { x: 2900, z: -1900 } },
+      { id: 'gf-room-hall', name: 'Entry Hallway', anchor: { x: 1800, z: 2100 } },
+      { id: 'gf-room-bath', name: 'Guest Bath', anchor: { x: 3900, z: 2100 } },
+    ],
+  };
+
+  const secondFloor: Floor = {
+    id: 'demo-floor-1',
+    name: '2nd Floor',
+    levelIndex: 1,
+    ceilingHeightMm: 2700,
+    slabThicknessMm: 200,
+    blueprint: null,
+    walls: [
+      { id: 'sf-n', start: { x: -5000, z: -4000 }, end: { x: 5000, z: -4000 }, thicknessMm: 200, heightMm: 2700, kind: 'exterior' },
+      { id: 'sf-e', start: { x: 5000, z: -4000 }, end: { x: 5000, z: 4000 }, thicknessMm: 200, heightMm: 2700, kind: 'exterior' },
+      { id: 'sf-s', start: { x: 5000, z: 4000 }, end: { x: -5000, z: 4000 }, thicknessMm: 200, heightMm: 2700, kind: 'exterior' },
+      { id: 'sf-w', start: { x: -5000, z: 4000 }, end: { x: -5000, z: -4000 }, thicknessMm: 200, heightMm: 2700, kind: 'exterior' },
+      { id: 'sf-hall-w', start: { x: -1000, z: -4000 }, end: { x: -1000, z: 4000 }, thicknessMm: 100, heightMm: 2700, kind: 'interior' },
+      { id: 'sf-hall-e', start: { x: 800, z: -4000 }, end: { x: 800, z: 4000 }, thicknessMm: 100, heightMm: 2700, kind: 'interior' },
+      { id: 'sf-w-split', start: { x: -5000, z: 200 }, end: { x: -1000, z: 200 }, thicknessMm: 100, heightMm: 2700, kind: 'interior' },
+      { id: 'sf-e-split', start: { x: 800, z: 0 }, end: { x: 5000, z: 0 }, thicknessMm: 100, heightMm: 2700, kind: 'interior' },
+    ],
+    openings: [
+      {
+        id: 'sf-master-door',
+        wallId: 'sf-hall-w',
+        kind: 'door',
+        offsetAlongWallMm: 2600,
+        widthMm: 800,
+        heightMm: 2100,
+        sillHeightMm: 0,
+        hingeSide: 'left',
+        swingDirection: 'inward',
+        swingAngleDeg: 90,
+      },
+      {
+        id: 'sf-bed2-door',
+        wallId: 'sf-hall-w',
+        kind: 'door',
+        offsetAlongWallMm: 4700,
+        widthMm: 800,
+        heightMm: 2100,
+        sillHeightMm: 0,
+        hingeSide: 'right',
+        swingDirection: 'inward',
+        swingAngleDeg: 90,
+      },
+      {
+        id: 'sf-study-door',
+        wallId: 'sf-hall-e',
+        kind: 'door',
+        offsetAlongWallMm: 2400,
+        widthMm: 800,
+        heightMm: 2100,
+        sillHeightMm: 0,
+        hingeSide: 'left',
+        swingDirection: 'inward',
+        swingAngleDeg: 90,
+      },
+      {
+        id: 'sf-bath-door',
+        wallId: 'sf-hall-e',
+        kind: 'door',
+        offsetAlongWallMm: 4600,
+        widthMm: 750,
+        heightMm: 2100,
+        sillHeightMm: 0,
+        hingeSide: 'right',
+        swingDirection: 'inward',
+        swingAngleDeg: 90,
+      },
+      {
+        id: 'sf-master-win',
+        wallId: 'sf-w',
+        kind: 'window',
+        offsetAlongWallMm: 5200,
+        widthMm: 1800,
+        heightMm: 1400,
+        sillHeightMm: 900,
+        hingeSide: 'left',
+        swingDirection: 'inward',
+        swingAngleDeg: 0,
+      },
+      {
+        id: 'sf-bed2-win',
+        wallId: 'sf-s',
+        kind: 'window',
+        offsetAlongWallMm: 7100,
+        widthMm: 1500,
+        heightMm: 1400,
+        sillHeightMm: 900,
+        hingeSide: 'left',
+        swingDirection: 'inward',
+        swingAngleDeg: 0,
+      },
+      {
+        id: 'sf-study-win',
+        wallId: 'sf-e',
+        kind: 'window',
+        offsetAlongWallMm: 1200,
+        widthMm: 1500,
+        heightMm: 1400,
+        sillHeightMm: 900,
+        hingeSide: 'left',
+        swingDirection: 'inward',
+        swingAngleDeg: 0,
+      },
+    ],
+    stairs: [],
+    slabCutouts: [],
+    roomOverrides: [
+      { id: 'sf-room-master', name: 'Master Bedroom', anchor: { x: -3000, z: -1900 } },
+      { id: 'sf-room-bed2', name: 'Bedroom 2', anchor: { x: -3000, z: 2100 } },
+      { id: 'sf-room-hall', name: 'Upper Hallway', anchor: { x: -100, z: 2200 } },
+      { id: 'sf-room-study', name: 'Study', anchor: { x: 2900, z: -2000 } },
+      { id: 'sf-room-bath', name: 'Main Bath', anchor: { x: 2900, z: 2000 } },
+    ],
+  };
+
+  return {
+    id: DEMO_PROJECT_ID,
+    name: 'Demo — Two-Story Residence',
+    description: 'Two-story aligned residential shell with open living/dining, kitchen, stairwell cutout, and upper bedrooms.',
+    unitSystem: 'cm',
+    defaultWallHeightMm: 2700,
+    defaultInteriorWallThicknessMm: 100,
+    defaultExteriorWallThicknessMm: 200,
+    slabThicknessMm: 200,
+    northAngleDeg: 0,
+    activeFloorId: groundFloor.id,
+    floors: [groundFloor, secondFloor],
+    createdAt: nowIso,
+    updatedAt: nowIso,
+  };
+}
+
+export function computeProjectAreaMm2(project: Project): number {
+  let total = 0;
+  for (const floor of project.floors) {
+    for (const room of detectRooms(floor.walls, floor.roomOverrides)) {
+      total += room.areaMm2;
+    }
+  }
+  return total;
+}
+
+export function upsertProjectRow(db: Database.Database, project: Project): ProjectSummary {
+  const totalAreaMm2 = computeProjectAreaMm2(project);
+  const floorCount = project.floors.length;
+
+  db.prepare(`
+    INSERT INTO projects (id, name, description, unit_system, floor_count, total_area_mm2, data_json, created_at, updated_at)
+    VALUES (@id, @name, @description, @unitSystem, @floorCount, @totalAreaMm2, @dataJson, @createdAt, @updatedAt)
+    ON CONFLICT(id) DO UPDATE SET
+      name = excluded.name,
+      description = excluded.description,
+      unit_system = excluded.unit_system,
+      floor_count = excluded.floor_count,
+      total_area_mm2 = excluded.total_area_mm2,
+      data_json = excluded.data_json,
+      updated_at = excluded.updated_at
+  `).run({
+    id: project.id,
+    name: project.name,
+    description: project.description,
+    unitSystem: project.unitSystem,
+    floorCount,
+    totalAreaMm2,
+    dataJson: JSON.stringify(project),
+    createdAt: project.createdAt,
+    updatedAt: project.updatedAt,
+  });
+
+  return {
+    id: project.id,
+    name: project.name,
+    description: project.description,
+    unitSystem: project.unitSystem,
+    floorCount,
+    totalAreaMm2,
+    createdAt: project.createdAt,
+    updatedAt: project.updatedAt,
+  };
+}
+
+export function seedDemoProject(db: Database.Database): ProjectSummary {
+  const demo = buildDemoProject();
+  return upsertProjectRow(db, demo);
+}
+
+const isCliEntry =
+  process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.argv[1]).href;
+
+if (isCliEntry) {
+  const config = loadConfig();
+  const db = openDatabase(config.dbPath);
+  const summary = seedDemoProject(db);
+  db.close();
+  console.log(
+    `Seeded "${summary.name}" (${summary.floorCount} floors, ${(summary.totalAreaMm2 / 1_000_000).toFixed(1)} m²) into ${config.dbPath}`,
+  );
+}

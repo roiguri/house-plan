@@ -23,38 +23,38 @@
 ## Vertical Slice Checklist
 
 ### Slice 1 — Monorepo Scaffold, Tooling & Compatibility Spike
-- [ ] Root `package.json`, `tsconfig.base.json`, `eslint.config.js` (with `packages/shared` import guard), `vitest.config.ts`, `.env.example`
-- [ ] Scoped `packages/shared/AGENTS.md`, `apps/server/AGENTS.md`, `apps/web/AGENTS.md`
-- [ ] Package manifests & `tsconfig.json` for `@house-plan/shared`, `@house-plan/server`, `@house-plan/web`
-- [ ] `npm install` + Node 22 `better-sqlite3` & `three`/`three-mesh-bvh`/`three-gpu-pathtracer` compatibility verification
+- [x] Root `package.json`, `tsconfig.base.json`, `eslint.config.js` (with `packages/shared` import guard), `vitest.config.ts`, `.env.example`
+- [x] Scoped `packages/shared/AGENTS.md`, `apps/server/AGENTS.md`, `apps/web/AGENTS.md`
+- [x] Package manifests & `tsconfig.json` for `@house-plan/shared`, `@house-plan/server`, `@house-plan/web`
+- [x] `npm install` + Node 22 `better-sqlite3` & `three`/`three-mesh-bvh`/`three-gpu-pathtracer` compatibility verification
 
 ### Slice 2 — `packages/shared` CAD Math & Schemas
-- [ ] `units.ts` (`mmToMeters`, `metersToMm`, `formatLength`, `formatArea`, `parseLength`)
-- [ ] `schemas.ts` (Zod schemas for `Project`, `Floor`, `Wall`, `Opening`, `Stair`, `SlabCutout`, `RoomOverride`, `BlueprintUnderlay`, helpers)
-- [ ] `geometry/wallMath.ts` (mitered corner quads, T/X-junctions, acute clamp, opening validation, snapping, `computeBlueprintCalibration` with `autoDeskew`)
-- [ ] `geometry/roomSolver.ts` (planar graph splitting, half-edge minimal cycles, area/perimeter, `roomOverrides`, `getEffectiveSlabCutouts`)
-- [ ] `geometry/stairMath.ts` (riser/tread/slope/Blondel ergonomics)
-- [ ] Deterministic Vitest suite (`units.test.ts`, `wallMath.test.ts`, `roomSolver.test.ts`, `stairMath.test.ts`)
+- [x] `units.ts` (`mmToMeters`, `metersToMm`, `formatLength`, `formatArea`, `parseLength`)
+- [x] `schemas.ts` (Zod schemas for `Project`, `Floor`, `Wall`, `Opening`, `Stair`, `SlabCutout`, `RoomOverride`, `BlueprintUnderlay`, helpers)
+- [x] `geometry/wallMath.ts` (mitered corner quads, T/X-junctions, acute clamp, opening validation, snapping, `computeBlueprintCalibration` with `autoDeskew`)
+- [x] `geometry/roomSolver.ts` (planar graph splitting, half-edge minimal cycles, area/perimeter, `roomOverrides`, `getEffectiveSlabCutouts`)
+- [x] `geometry/stairMath.ts` (riser/tread/slope/Blondel ergonomics)
+- [x] Deterministic Vitest suite (`units.test.ts`, `wallMath.test.ts`, `roomSolver.test.ts`, `stairMath.test.ts`)
 
 ### Slice 3 — `apps/server` Persistence, Assets & Demo Seed
-- [ ] `config.ts`, `db/database.ts` (WAL + FK), `db/migrations.ts` (v1 `schema_migrations`, `projects`, `assets`)
-- [ ] `routes/projects.ts` (`/api/health`, CRUD `/api/projects`, `POST /api/projects/demo`, multipart `/api/projects/:id/blueprints`, static `/assets/`)
-- [ ] `seed/demo.ts` (`Demo — Two-Story Residence`, 2 aligned floors, rooms, windows, doors, stairwell auto-cutout)
-- [ ] Fastify `inject()` + temp SQLite integration tests (`api.test.ts`)
+- [x] `config.ts`, `db/database.ts` (WAL + FK), `db/migrations.ts` (v1 `schema_migrations`, `projects`, `assets`)
+- [x] `routes/projects.ts` (`/api/health`, CRUD `/api/projects`, `POST /api/projects/demo`, multipart `/api/projects/:id/blueprints`, static `/assets/`)
+- [x] `seed/demo.ts` (`Demo — Two-Story Residence`, 2 aligned floors, rooms, windows, doors, stairwell auto-cutout)
+- [x] Fastify `inject()` + temp SQLite integration tests (`api.test.ts`)
 
 ### Slice 4 — `apps/web` Warm Light Architectural Studio
-- [ ] `styles/tokens.css` & Tailwind setup matching `docs/DESIGN.md`
-- [ ] `ProjectsDashboard.tsx` & `NewProjectModal.tsx` (`From Dimensions`, `Import Blueprint`, `Blank Grid`, `Load Demo`)
-- [ ] `useEditorStore.ts` (100-step command undo/redo, debounced auto-save, contextual selection, tools, camera modes)
-- [ ] `buildWallGeometry.ts` & `buildSlabGeometry.ts` + Vitest BVH/normal/UV contract test
-- [ ] `StudioCanvas.tsx`, `SceneCameraRig.tsx` (`3D Orbit` ↔ `Top-Down Plan`), `BlueprintPlane.tsx`, `WallsMesh.tsx` (with ghost floor below), `OpeningsMesh.tsx`, `StairsMesh.tsx`, `RoomLabels.tsx`, `InteractionLayer.tsx` (type-while-drawing wall length, room drag, door/window snap, 2-point calibration)
-- [ ] `TopToolbar.tsx`, `LeftSidebar.tsx` (`Floors | Blueprint` + `DISPLAY`), `RightInspector.tsx` (contextual slide-in + smart scrubbable `LengthInput`), `CalibrationModal.tsx`, `BottomHintBar.tsx`, `EmptyCanvasOverlay.tsx`, `CommandPalette.tsx` (`⌘K`), `ShortcutsModal.tsx` (`?`), `ToastStack.tsx`
+- [x] `styles/tokens.css` & Tailwind setup matching `docs/DESIGN.md`
+- [x] `ProjectsDashboard.tsx` & `NewProjectModal.tsx` (`From Dimensions`, `Import Blueprint`, `Blank Grid`, `Load Demo`)
+- [x] `useEditorStore.ts` (100-step command undo/redo, debounced auto-save, contextual selection, tools, camera modes)
+- [x] `buildWallGeometry.ts` & `buildSlabGeometry.ts` + Vitest BVH/normal/UV contract test
+- [x] `StudioCanvas.tsx`, `SceneCameraRig.tsx` (`3D Orbit` ↔ `Top-Down Plan`), `BlueprintPlane.tsx`, `WallsMesh.tsx` (with ghost floor below), `OpeningsMesh.tsx`, `StairsMesh.tsx`, `SceneHtmlOverlay.tsx`, `InteractionLayer.tsx` (type-while-drawing wall length, room drag, door/window snap, 2-point calibration)
+- [x] `TopToolbar.tsx`, `LeftSidebar.tsx` (`Floors | Blueprint` + `DISPLAY`), `RightInspector.tsx` (contextual slide-in + smart scrubbable `LengthInput`), `CalibrationModal.tsx`, `BottomHintBar.tsx`, `EmptyCanvasOverlay.tsx`, `CommandPalette.tsx` (`⌘K`), `ShortcutsModal.tsx` (`?`), `ToastStack.tsx`
 
 ---
 
 ## Phase 1 Verification Gate (Definition of Done)
-- [ ] `npm run check` passes (`0` TS errors, `0` lint errors, all Vitest suites passing)
-- [ ] `npm run build` succeeds across all 3 workspaces
-- [ ] `npm run seed:demo` populates SQLite cleanly & idempotently
-- [ ] Chrome Browser & Visual UX Audit at `1440×900` & `1280×800`: `0` console/WebGL errors, verified Dashboard, New Project modal, 3D Orbit, Top-Down Plan, 2nd Floor Ghost + Stair Cutout, Wall/Door/Stair editing, Undo/Redo, and reload persistence
-- [ ] `phase_1_review.md` published & stopped on `phase-1-shell` for human sign-off
+- [x] `npm run check` passes (`0` TS errors, `0` lint errors, all Vitest suites passing)
+- [x] `npm run build` succeeds across all 3 workspaces
+- [x] `npm run seed:demo` populates SQLite cleanly & idempotently
+- [x] Chrome Browser & Visual UX Audit at `1440×900` & `1280×800`: `0` console/WebGL errors, verified Dashboard, New Project modal, 3D Orbit, Top-Down Plan, 2nd Floor Ghost + Stair Cutout, Wall/Door/Stair editing, Undo/Redo, and reload persistence *(verified via `npm run audit:browser -- --headless`, `8/8` flows passing)*
+- [x] `phase_1_review.md` published & stopped on `phase-1-shell` for human sign-off

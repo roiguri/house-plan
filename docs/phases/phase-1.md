@@ -23,10 +23,10 @@
 ## Vertical Slice Checklist
 
 ### Slice 1 — Monorepo Scaffold, Tooling & Compatibility Spike
-- [ ] Root `package.json`, `tsconfig.base.json`, `eslint.config.js` (with `packages/shared` import guard), `vitest.config.ts`, `.env.example`
-- [ ] Scoped `packages/shared/AGENTS.md`, `apps/server/AGENTS.md`, `apps/web/AGENTS.md`
-- [ ] Package manifests & `tsconfig.json` for `@house-plan/shared`, `@house-plan/server`, `@house-plan/web`
-- [ ] `npm install` + Node 22 `better-sqlite3` & `three`/`three-mesh-bvh`/`three-gpu-pathtracer` compatibility verification
+- [x] Root `package.json`, `tsconfig.base.json`, `eslint.config.js` (with `packages/shared` import guard), `vitest.config.ts`, `.env.example`
+- [x] Scoped `packages/shared/AGENTS.md`, `apps/server/AGENTS.md`, `apps/web/AGENTS.md`
+- [x] Package manifests & `tsconfig.json` for `@house-plan/shared`, `@house-plan/server`, `@house-plan/web`
+- [x] `npm install` + Node 22 `better-sqlite3` & `three`/`three-mesh-bvh`/`three-gpu-pathtracer` compatibility verification
 
 ### Slice 2 — `packages/shared` CAD Math & Schemas
 - [ ] `units.ts` (`mmToMeters`, `metersToMm`, `formatLength`, `formatArea`, `parseLength`)

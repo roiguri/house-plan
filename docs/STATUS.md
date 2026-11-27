@@ -1,7 +1,7 @@
 # House Plan — Software Factory Status Board
 
 - **Current Phase:** Phase 1 — Foundation, Storage & Accurate Multi-Floor 3D Shell
-- **Active Branch:** `phase-1-shell` *(cutting after factory bootstrap on `main`)*
+- **Active Branch:** `phase-1-shell`
 - **Last Verified Gate:** Phase 0 Design & Mockup Gate (`17/17` Warm Light Studio mockups approved & committed on `main`)
 - **External API Keys Required Now:** None (Phases 1–2 run 100% offline; Phase 3 prompts for `GEMINI_API_KEY` + Image-to-3D key)
 
@@ -19,7 +19,7 @@
 
 ## Phase 1 Slice Progress
 
-- [ ] **Slice 1:** Monorepo scaffold, ESLint architecture rules, scoped `AGENTS.md`, `npm install`, compatibility spike
+- [x] **Slice 1:** Monorepo scaffold, ESLint architecture rules, scoped `AGENTS.md`, `npm install`, compatibility spike
 - [ ] **Slice 2:** `packages/shared` integer-`mm` units, Zod schemas, wall miter/opening/blueprint/stair/room solvers + unit tests
 - [ ] **Slice 3:** `apps/server` Fastify + SQLite WAL + migrations + asset store + `seed:demo` + integration tests
 - [ ] **Slice 4:** `apps/web` Warm Light Studio UI (`01..07.png`) + watertight BVH 3D shell + browser smoke tests

@@ -7,6 +7,7 @@ import {
   CreateProjectInputSchema,
   ProjectSchema,
   createDefaultProject,
+  ensureProjectVariants,
   type Project,
   type ProjectSummary,
 } from '@house-plan/shared';
@@ -94,7 +95,7 @@ export function registerProjectRoutes(
     if (!row) {
       return reply.code(404).send({ error: 'Project not found' });
     }
-    return JSON.parse(row.data_json) as Project;
+    return ensureProjectVariants(JSON.parse(row.data_json) as Project);
   });
 
   app.put<{ Params: { id: string } }>('/api/projects/:id', async (req, reply) => {

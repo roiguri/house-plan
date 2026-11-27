@@ -1,5 +1,5 @@
 import type { Floor, Opening, PlacedItem, Point2DMm, Wall } from '../schemas.js';
-import { getItemFootprint2D } from './placementMath.js';
+import { getItemFootprint2D, type ItemFootprint2D } from './placementMath.js';
 import {
   computeWallFootprints,
   wallDirection,
@@ -271,11 +271,33 @@ function buildSideZonePolygon(
   }
 }
 
-function isErgonomicAdjacentPair(a: PlacedItem, b: PlacedItem, distMm: number): boolean {
+function isPointInsideItemFootprint2D(pt: Point2DFloat, fp: ItemFootprint2D): boolean {
+  const dx = pt.x - fp.center.x;
+  const dz = pt.z - fp.center.z;
+  const lx = dx * fp.axisX.x + dz * fp.axisX.z;
+  const lz = dx * fp.axisZ.x + dz * fp.axisZ.z;
+  return Math.abs(lx) <= fp.halfW + 5 && Math.abs(lz) <= fp.halfD + 5;
+}
+
+function isErgonomicAdjacentPair(
+  a: PlacedItem,
+  b: PlacedItem,
+  distMm: number,
+  fpA: ItemFootprint2D,
+  fpB: ItemFootprint2D,
+): boolean {
   const recipes = new Set([a.recipe, b.recipe]);
   if (
     recipes.has('chair') &&
     (recipes.has('dining_table') || recipes.has('desk') || recipes.has('kitchen_island'))
+  ) {
+    return true;
+  }
+  if (
+    a.recipe === 'chair' &&
+    b.recipe === 'chair' &&
+    fpA.axisZ.x * fpB.axisZ.x + fpA.axisZ.z * fpB.axisZ.z > 0.9 &&
+    distMm <= 700
   ) {
     return true;
   }
@@ -287,12 +309,19 @@ function isErgonomicAdjacentPair(a: PlacedItem, b: PlacedItem, distMm: number): 
   }
   if (a.recipe === 'bed' && b.category === 'bedroom') return true;
   if (b.recipe === 'bed' && a.category === 'bedroom') return true;
-  if (
-    (a.category === 'kitchen' || a.category === 'appliances') &&
-    (b.category === 'kitchen' || b.category === 'appliances') &&
-    distMm < 250
-  ) {
-    return true;
+  const kitchenOrAppliance = (cat: string) => cat === 'kitchen' || cat === 'appliances';
+  if (kitchenOrAppliance(a.category) && kitchenOrAppliance(b.category)) {
+    const sameFacing = fpA.axisZ.x * fpB.axisZ.x + fpA.axisZ.z * fpB.axisZ.z > 0.9;
+    const perpOffset = Math.abs(
+      (b.position.x - a.position.x) * fpA.axisZ.x +
+        (b.position.z - a.position.z) * fpA.axisZ.z,
+    );
+    if (sameFacing && perpOffset < 200) {
+      return true;
+    }
+    if (distMm < 250) {
+      return true;
+    }
   }
   if (a.category === 'seating' && b.category === 'seating' && distMm < 300) {
     return true;
@@ -460,6 +489,9 @@ export function evaluateFloorClearances(
 
       for (const other of items) {
         if (other.id === item.id) continue;
+        if (item.recipe === 'desk' && side === 'front' && other.recipe === 'chair') continue;
+        if (item.recipe === 'bed' && (side === 'left' || side === 'right') && other.category === 'bedroom') continue;
+        if ((item.recipe === 'sofa' || item.recipe === 'armchair') && side === 'front' && other.recipe === 'coffee_table') continue;
         if (
           !verticalIntervalsOverlap(item.elevationMm, item.heightMm, other.elevationMm, other.heightMm)
         ) {
@@ -507,18 +539,27 @@ export function evaluateFloorClearances(
 
   for (let i = 0; i < walkwayObstructors.length; i++) {
     const a = walkwayObstructors[i]!;
-    const polyA = footprints.get(a.id)!.corners;
+    const fpA = footprints.get(a.id)!;
+    const polyA = fpA.corners;
 
     for (let j = i + 1; j < walkwayObstructors.length; j++) {
       const b = walkwayObstructors[j]!;
       if (overlappingPairs.has(makePairKey(a.id, b.id))) continue;
 
-      const distRes = polygonMinDistanceMm(polyA, footprints.get(b.id)!.corners);
+      const fpB = footprints.get(b.id)!;
+      const distRes = polygonMinDistanceMm(polyA, fpB.corners);
       if (
         distRes.distanceMm > 35 &&
         distRes.distanceMm < minWalkwayMm &&
-        !isErgonomicAdjacentPair(a, b, distRes.distanceMm)
+        !isErgonomicAdjacentPair(a, b, distRes.distanceMm, fpA, fpB)
       ) {
+        const occludedByThird = walkwayObstructors.some(
+          (c) =>
+            c.id !== a.id &&
+            c.id !== b.id &&
+            isPointInsideItemFootprint2D(distRes.midpoint, footprints.get(c.id)!),
+        );
+        if (occludedByThird) continue;
         issues.push({
           id: `walkway-items:${a.id}:${b.id}`,
           kind: 'narrow_walkway',

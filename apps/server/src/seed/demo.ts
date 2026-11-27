@@ -1,13 +1,27 @@
 import { pathToFileURL } from 'node:url';
 import type Database from 'better-sqlite3';
 import {
+  createPlacedItemFromCatalog,
   detectRooms,
+  STARTER_CATALOG_ITEMS,
+  type CatalogItem,
   type Floor,
+  type LayoutVariant,
+  type PlacedItem,
   type Project,
   type ProjectSummary,
 } from '@house-plan/shared';
 import { loadConfig } from '../config.js';
 import { openDatabase } from '../db/database.js';
+import { seedStarterCatalog } from '../routes/catalog.js';
+
+function getStarterCatalogItem(id: string): CatalogItem {
+  const found = STARTER_CATALOG_ITEMS.find((item) => item.id === id);
+  if (!found) {
+    throw new Error(`Starter catalog item not found: ${id}`);
+  }
+  return found;
+}
 
 export const DEMO_PROJECT_ID = 'demo-two-story-residence';
 
@@ -250,6 +264,56 @@ export function buildDemoProject(nowIso: string = new Date().toISOString()): Pro
     ],
   };
 
+  const sharedBaseItems: PlacedItem[] = [
+    // Ground Floor — Dining Area (NW)
+    createPlacedItemFromCatalog(getStarterCatalogItem('cat-oak-dining-table'), 'demo-gf-dining-table', groundFloor.id, { x: -2900, z: -2000 }, { rotationDeg: 0 }),
+    createPlacedItemFromCatalog(getStarterCatalogItem('cat-dining-chair'), 'demo-gf-chair-1', groundFloor.id, { x: -3350, z: -2740 }, { rotationDeg: 0 }),
+    createPlacedItemFromCatalog(getStarterCatalogItem('cat-dining-chair'), 'demo-gf-chair-2', groundFloor.id, { x: -2450, z: -2740 }, { rotationDeg: 0 }),
+    createPlacedItemFromCatalog(getStarterCatalogItem('cat-dining-chair'), 'demo-gf-chair-3', groundFloor.id, { x: -3350, z: -1260 }, { rotationDeg: 180 }),
+    createPlacedItemFromCatalog(getStarterCatalogItem('cat-dining-chair'), 'demo-gf-chair-4', groundFloor.id, { x: -2450, z: -1260 }, { rotationDeg: 180 }),
+    // Ground Floor — Living Lounge (Media Console + Coffee Table + Stacked Table Lamp)
+    createPlacedItemFromCatalog(getStarterCatalogItem('cat-tv-console'), 'demo-gf-media-console', groundFloor.id, { x: -4675, z: 2200 }, { rotationDeg: 270 }),
+    createPlacedItemFromCatalog(getStarterCatalogItem('cat-table-lamp'), 'demo-gf-lamp', groundFloor.id, { x: -4675, z: 1550 }, { elevationMm: 540, rotationDeg: 270 }),
+    createPlacedItemFromCatalog(getStarterCatalogItem('cat-oak-coffee-table'), 'demo-gf-coffee-table', groundFloor.id, { x: -1900, z: 2000 }, { rotationDeg: 180 }),
+    // Ground Floor — Kitchen (NE)
+    createPlacedItemFromCatalog(getStarterCatalogItem('cat-double-fridge'), 'demo-gf-fridge', groundFloor.id, { x: 4450, z: -3540 }, { rotationDeg: 0 }),
+    createPlacedItemFromCatalog(getStarterCatalogItem('cat-kitchen-base-60'), 'demo-gf-base-1', groundFloor.id, { x: 3700, z: -3600 }, { rotationDeg: 0 }),
+    createPlacedItemFromCatalog(getStarterCatalogItem('cat-oven-range'), 'demo-gf-oven', groundFloor.id, { x: 3100, z: -3600 }, { rotationDeg: 0 }),
+    createPlacedItemFromCatalog(getStarterCatalogItem('cat-kitchen-base-60'), 'demo-gf-base-2', groundFloor.id, { x: 2500, z: -3600 }, { rotationDeg: 0 }),
+    createPlacedItemFromCatalog(getStarterCatalogItem('cat-kitchen-wall-60'), 'demo-gf-wall-cab', groundFloor.id, { x: 3700, z: -3725 }, { elevationMm: 1450, rotationDeg: 0 }),
+    // Ground Floor — Guest Bath (SE)
+    createPlacedItemFromCatalog(getStarterCatalogItem('cat-vanity-sink'), 'demo-gf-vanity', groundFloor.id, { x: 4500, z: 3660 }, { rotationDeg: 180 }),
+    createPlacedItemFromCatalog(getStarterCatalogItem('cat-toilet'), 'demo-gf-toilet', groundFloor.id, { x: 4620, z: 2200 }, { rotationDeg: 90 }),
+    // 2nd Floor — Master Bedroom, Bedroom 2, Study
+    createPlacedItemFromCatalog(getStarterCatalogItem('cat-king-bed'), 'demo-sf-bed', secondFloor.id, { x: -3850, z: -2050 }, { rotationDeg: 270 }),
+    createPlacedItemFromCatalog(getStarterCatalogItem('cat-nightstand'), 'demo-sf-nightstand', secondFloor.id, { x: -4690, z: -3650 }, { rotationDeg: 270 }),
+    createPlacedItemFromCatalog(getStarterCatalogItem('cat-wardrobe-180'), 'demo-sf-wardrobe', secondFloor.id, { x: -4000, z: 3600 }, { rotationDeg: 180 }),
+    createPlacedItemFromCatalog(getStarterCatalogItem('cat-study-desk'), 'demo-sf-desk', secondFloor.id, { x: 4560, z: -2000 }, { rotationDeg: 90 }),
+    createPlacedItemFromCatalog(getStarterCatalogItem('cat-dining-chair'), 'demo-sf-desk-chair', secondFloor.id, { x: 3820, z: -2000 }, { rotationDeg: 270 }),
+  ];
+
+  const variants: LayoutVariant[] = [
+    {
+      id: 'demo-var-a',
+      name: 'Option A: L-Sofa',
+      description: '3-seat Nordic sofa lounge with full dining set, kitchen run, and upper bedrooms.',
+      items: [
+        ...sharedBaseItems,
+        createPlacedItemFromCatalog(getStarterCatalogItem('cat-nordic-sofa-3s'), 'demo-gf-sofa', groundFloor.id, { x: -1900, z: 3425 }, { rotationDeg: 180 }),
+      ],
+    },
+    {
+      id: 'demo-var-b',
+      name: 'Option B: Two Armchairs',
+      description: 'Open twin-armchair seating layout reducing lounge footprint and total budget.',
+      items: [
+        ...sharedBaseItems,
+        createPlacedItemFromCatalog(getStarterCatalogItem('cat-entry-armchair'), 'demo-gf-armchair-1', groundFloor.id, { x: -2450, z: 3490 }, { rotationDeg: 180 }),
+        createPlacedItemFromCatalog(getStarterCatalogItem('cat-entry-armchair'), 'demo-gf-armchair-2', groundFloor.id, { x: -1450, z: 3490 }, { rotationDeg: 180 }),
+      ],
+    },
+  ];
+
   return {
     id: DEMO_PROJECT_ID,
     name: 'Demo — Two-Story Residence',
@@ -262,6 +326,8 @@ export function buildDemoProject(nowIso: string = new Date().toISOString()): Pro
     northAngleDeg: 0,
     activeFloorId: groundFloor.id,
     floors: [groundFloor, secondFloor],
+    activeVariantId: 'demo-var-a',
+    variants,
     createdAt: nowIso,
     updatedAt: nowIso,
   };
@@ -317,6 +383,7 @@ export function upsertProjectRow(db: Database.Database, project: Project): Proje
 }
 
 export function seedDemoProject(db: Database.Database): ProjectSummary {
+  seedStarterCatalog(db);
   const demo = buildDemoProject();
   return upsertProjectRow(db, demo);
 }

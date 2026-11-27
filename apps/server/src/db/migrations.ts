@@ -41,6 +41,30 @@ const MIGRATIONS: Migration[] = [
       CREATE INDEX IF NOT EXISTS idx_assets_project_id ON assets(project_id);
     `,
   },
+  {
+    version: 2,
+    name: 'add_catalog_items',
+    sql: `
+      CREATE TABLE IF NOT EXISTS catalog_items (
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        category TEXT NOT NULL,
+        recipe TEXT NOT NULL,
+        width_mm INTEGER NOT NULL,
+        depth_mm INTEGER NOT NULL,
+        height_mm INTEGER NOT NULL,
+        price_cents INTEGER,
+        currency TEXT NOT NULL DEFAULT 'EUR',
+        is_built_in INTEGER NOT NULL DEFAULT 0,
+        data_json TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_catalog_category ON catalog_items(category);
+      CREATE INDEX IF NOT EXISTS idx_catalog_name ON catalog_items(name);
+    `,
+  },
 ];
 
 export function runMigrations(db: Database.Database): void {

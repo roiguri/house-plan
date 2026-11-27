@@ -197,4 +197,62 @@ describe('clearanceMath — overlaps, door swing conflicts, pull-out zones & nar
     // coffee minZ = 1850, desk maxZ = 1270 -> gap = 580 mm
     expect(walkway!.overlapOrGapMm).toBe(580);
   });
+
+  it('spares inline kitchen counter runs & side-by-side chairs while flagging narrow kitchen aisles (< 800 mm)', () => {
+    const northKitchenFloor: Floor = {
+      ...baseFloor,
+      openings: [],
+    };
+    const fridge = createPlacedItemFromCatalog(getCatalog('cat-double-fridge'), 'fridge', 'f1', {
+      x: 4450,
+      z: 460,
+    });
+    const baseCab = createPlacedItemFromCatalog(
+      getCatalog('cat-kitchen-base-60'),
+      'cab-1',
+      'f1',
+      { x: 3700, z: 400 },
+    );
+    const oven = createPlacedItemFromCatalog(getCatalog('cat-oven-range'), 'oven', 'f1', {
+      x: 3100,
+      z: 400,
+    });
+    const chair1 = createPlacedItemFromCatalog(getCatalog('cat-dining-chair'), 'dc1', 'f1', {
+      x: 1500,
+      z: 2500,
+    });
+    const chair2 = createPlacedItemFromCatalog(getCatalog('cat-dining-chair'), 'dc2', 'f1', {
+      x: 2400,
+      z: 2500,
+    });
+    // Island facing across the kitchen aisle only 650 mm south of baseCab (maxZ=700, island minZ=1350 -> 650mm)
+    const island = createPlacedItemFromCatalog(
+      getCatalog('cat-kitchen-island'),
+      'island',
+      'f1',
+      { x: 3400, z: 1800 },
+    );
+
+    const issues = evaluateFloorClearances(northKitchenFloor, [
+      fridge,
+      baseCab,
+      oven,
+      chair1,
+      chair2,
+      island,
+    ]);
+
+    expect(
+      issues.some((i) => i.kind === 'narrow_walkway' && i.itemIds.includes('dc1') && i.itemIds.includes('dc2')),
+    ).toBe(false);
+    expect(
+      issues.some((i) => i.kind === 'narrow_walkway' && i.itemIds.includes('fridge') && i.itemIds.includes('oven')),
+    ).toBe(false);
+
+    const aisleWarning = issues.find(
+      (i) => i.kind === 'narrow_walkway' && i.itemIds.includes('cab-1') && i.itemIds.includes('island'),
+    );
+    expect(aisleWarning).toBeDefined();
+    expect(aisleWarning!.overlapOrGapMm).toBe(650);
+  });
 });

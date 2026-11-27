@@ -26,10 +26,10 @@
 - [x] Deterministic Vitest suites (`placementMath.test.ts`, `clearanceMath.test.ts`, `bomMath.test.ts`)
 
 ### Slice 2 — `apps/server` Global Catalog DB, API Routes & Demo Variants
-- [ ] SQLite migration v2 (`catalog_items` table + category/name indexes) in `db/migrations.ts`
-- [ ] `seedStarterCatalog` + `/api/catalog` CRUD routes (`GET`, `GET /:id`, `POST`, `PUT`, `DELETE`) in `routes/catalog.ts`
-- [ ] `seed/demo.ts` upgraded with `Option A: L-Sofa` and `Option B: Two Armchairs` layout variants (`GET /api/projects/:id` normalized via `ensureProjectVariants`)
-- [ ] Fastify `inject()` integration tests (`catalog.test.ts`) covering seeding, filtering, CRUD, backward compatibility, and demo variant clearances
+- [x] SQLite migration v2 (`catalog_items` table + category/name indexes) in `db/migrations.ts`
+- [x] `seedStarterCatalog` + `/api/catalog` CRUD routes (`GET`, `GET /:id`, `POST`, `PUT`, `DELETE`) in `routes/catalog.ts`
+- [x] `seed/demo.ts` upgraded with `Option A: L-Sofa` and `Option B: Two Armchairs` layout variants (`GET /api/projects/:id` normalized via `ensureProjectVariants`)
+- [x] Fastify `inject()` integration tests (`catalog.test.ts`) covering seeding, filtering, CRUD, backward compatibility, and demo variant clearances
 
 ### Slice 3 — `apps/web` Parametric 3D Furniture, Snapping, Live Gap Callouts, Clearances & 3D Measure
 - [ ] `MeshBVH`-verified parametric 3D furniture builders & interactive floor/surface/wall-mount placement

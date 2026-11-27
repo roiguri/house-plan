@@ -53,8 +53,8 @@
 ---
 
 ## Phase 1 Verification Gate (Definition of Done)
-- [ ] `npm run check` passes (`0` TS errors, `0` lint errors, all Vitest suites passing)
-- [ ] `npm run build` succeeds across all 3 workspaces
-- [ ] `npm run seed:demo` populates SQLite cleanly & idempotently
-- [ ] Chrome Browser & Visual UX Audit at `1440×900` & `1280×800`: `0` console/WebGL errors, verified Dashboard, New Project modal, 3D Orbit, Top-Down Plan, 2nd Floor Ghost + Stair Cutout, Wall/Door/Stair editing, Undo/Redo, and reload persistence
-- [ ] `phase_1_review.md` published & stopped on `phase-1-shell` for human sign-off
+- [x] `npm run check` passes (`0` TS errors, `0` lint errors, all Vitest suites passing)
+- [x] `npm run build` succeeds across all 3 workspaces
+- [x] `npm run seed:demo` populates SQLite cleanly & idempotently
+- [ ] Chrome Browser & Visual UX Audit at `1440×900` & `1280×800`: `0` console/WebGL errors, verified Dashboard, New Project modal, 3D Orbit, Top-Down Plan, 2nd Floor Ghost + Stair Cutout, Wall/Door/Stair editing, Undo/Redo, and reload persistence *(Blocked: Chrome DevToolsActivePort not found at `/home/roiguri/.config/google-chrome/DevToolsActivePort` — ready to run once Chrome remote debugging is enabled, or verified during manual review)*
+- [x] `phase_1_review.md` published & stopped on `phase-1-shell` for human sign-off

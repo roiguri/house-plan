@@ -43,12 +43,12 @@
 - [x] Fastify `inject()` + temp SQLite integration tests (`api.test.ts`)
 
 ### Slice 4 — `apps/web` Warm Light Architectural Studio
-- [ ] `styles/tokens.css` & Tailwind setup matching `docs/DESIGN.md`
-- [ ] `ProjectsDashboard.tsx` & `NewProjectModal.tsx` (`From Dimensions`, `Import Blueprint`, `Blank Grid`, `Load Demo`)
-- [ ] `useEditorStore.ts` (100-step command undo/redo, debounced auto-save, contextual selection, tools, camera modes)
-- [ ] `buildWallGeometry.ts` & `buildSlabGeometry.ts` + Vitest BVH/normal/UV contract test
-- [ ] `StudioCanvas.tsx`, `SceneCameraRig.tsx` (`3D Orbit` ↔ `Top-Down Plan`), `BlueprintPlane.tsx`, `WallsMesh.tsx` (with ghost floor below), `OpeningsMesh.tsx`, `StairsMesh.tsx`, `RoomLabels.tsx`, `InteractionLayer.tsx` (type-while-drawing wall length, room drag, door/window snap, 2-point calibration)
-- [ ] `TopToolbar.tsx`, `LeftSidebar.tsx` (`Floors | Blueprint` + `DISPLAY`), `RightInspector.tsx` (contextual slide-in + smart scrubbable `LengthInput`), `CalibrationModal.tsx`, `BottomHintBar.tsx`, `EmptyCanvasOverlay.tsx`, `CommandPalette.tsx` (`⌘K`), `ShortcutsModal.tsx` (`?`), `ToastStack.tsx`
+- [x] `styles/tokens.css` & Tailwind setup matching `docs/DESIGN.md`
+- [x] `ProjectsDashboard.tsx` & `NewProjectModal.tsx` (`From Dimensions`, `Import Blueprint`, `Blank Grid`, `Load Demo`)
+- [x] `useEditorStore.ts` (100-step command undo/redo, debounced auto-save, contextual selection, tools, camera modes)
+- [x] `buildWallGeometry.ts` & `buildSlabGeometry.ts` + Vitest BVH/normal/UV contract test
+- [x] `StudioCanvas.tsx`, `SceneCameraRig.tsx` (`3D Orbit` ↔ `Top-Down Plan`), `BlueprintPlane.tsx`, `WallsMesh.tsx` (with ghost floor below), `OpeningsMesh.tsx`, `StairsMesh.tsx`, `RoomLabels.tsx`, `InteractionLayer.tsx` (type-while-drawing wall length, room drag, door/window snap, 2-point calibration)
+- [x] `TopToolbar.tsx`, `LeftSidebar.tsx` (`Floors | Blueprint` + `DISPLAY`), `RightInspector.tsx` (contextual slide-in + smart scrubbable `LengthInput`), `CalibrationModal.tsx`, `BottomHintBar.tsx`, `EmptyCanvasOverlay.tsx`, `CommandPalette.tsx` (`⌘K`), `ShortcutsModal.tsx` (`?`), `ToastStack.tsx`
 
 ---
 

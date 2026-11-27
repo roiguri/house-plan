@@ -1,0 +1,220 @@
+import { useEffect, useRef } from 'react';
+import { useFrame, useThree } from '@react-three/fiber';
+import { OrbitControls, OrthographicCamera, PerspectiveCamera } from '@react-three/drei';
+import * as THREE from 'three';
+import type { OrbitControls as OrbitControlsImpl } from 'three-stdlib';
+import { computeFloorElevationsMm, type Floor } from '@house-plan/shared';
+import { useEditorStore } from '../../store/useEditorStore';
+
+const MM_TO_M = 0.001;
+
+function computeFloorBounds(floor: Floor | null, elevationMm: number) {
+  let minX = -5;
+  let maxX = 5;
+  let minZ = -4;
+  let maxZ = 4;
+  let hasBounds = false;
+
+  const expand = (xMm: number, zMm: number) => {
+    const xM = xMm * MM_TO_M;
+    const zM = zMm * MM_TO_M;
+    if (!hasBounds) {
+      minX = maxX = xM;
+      minZ = maxZ = zM;
+      hasBounds = true;
+    } else {
+      minX = Math.min(minX, xM);
+      maxX = Math.max(maxX, xM);
+      minZ = Math.min(minZ, zM);
+      maxZ = Math.max(maxZ, zM);
+    }
+  };
+
+  if (floor) {
+    for (const w of floor.walls) {
+      expand(w.start.x, w.start.z);
+      expand(w.end.x, w.end.z);
+    }
+    if (!hasBounds && floor.blueprint) {
+      const halfW = (floor.blueprint.imageWidthPx * floor.blueprint.mmPerPixel) / 2;
+      const halfD = (floor.blueprint.imageHeightPx * floor.blueprint.mmPerPixel) / 2;
+      expand(floor.blueprint.offsetXMm - halfW, floor.blueprint.offsetZMm - halfD);
+      expand(floor.blueprint.offsetXMm + halfW, floor.blueprint.offsetZMm + halfD);
+    }
+  }
+
+  const centerX = (minX + maxX) * 0.5;
+  const centerZ = (minZ + maxZ) * 0.5;
+  const spanX = Math.max(4, maxX - minX);
+  const spanZ = Math.max(4, maxZ - minZ);
+  const radius = Math.max(4, Math.hypot(spanX, spanZ) * 0.5);
+  const centerY = elevationMm * MM_TO_M + 1.0;
+
+  return { centerX, centerY, centerZ, spanX, spanZ, radius };
+}
+
+export function SceneCameraRig() {
+  const project = useEditorStore((s) => s.project);
+  const cameraMode = useEditorStore((s) => s.cameraMode);
+  const activeTool = useEditorStore((s) => s.activeTool);
+  const cameraFitTick = useEditorStore((s) => s.cameraFitTick);
+  const calibrationActive = useEditorStore((s) => s.calibration.active);
+
+  const controlsRef = useRef<OrbitControlsImpl | null>(null);
+  const { size, camera } = useThree();
+
+  const transitionRef = useRef<{
+    active: boolean;
+    elapsed: number;
+    duration: number;
+    fromPos: THREE.Vector3;
+    toPos: THREE.Vector3;
+    fromTarget: THREE.Vector3;
+    toTarget: THREE.Vector3;
+    fromZoom: number;
+    toZoom: number;
+  }>({
+    active: false,
+    elapsed: 0,
+    duration: 0.35,
+    fromPos: new THREE.Vector3(),
+    toPos: new THREE.Vector3(),
+    fromTarget: new THREE.Vector3(),
+    toTarget: new THREE.Vector3(),
+    fromZoom: 55,
+    toZoom: 55,
+  });
+
+  const activeFloor =
+    project?.floors.find((f) => f.id === project.activeFloorId) ?? project?.floors[0] ?? null;
+  const activeFloorId = activeFloor?.id ?? null;
+  const projectId = project?.id ?? null;
+
+  const latestRef = useRef({ project, activeFloor, size, camera });
+  latestRef.current = { project, activeFloor, size, camera };
+
+  useEffect(() => {
+    const { project: curProject, activeFloor: curFloor, size: curSize, camera: curCam } =
+      latestRef.current;
+    if (!curProject || !curFloor) return;
+    const elevations = computeFloorElevationsMm(curProject.floors);
+    const elevMm = elevations.get(curFloor.id) ?? 0;
+    const bounds = computeFloorBounds(curFloor, elevMm);
+
+    const floorYM = elevMm * MM_TO_M;
+    const toTarget = new THREE.Vector3(
+      bounds.centerX,
+      cameraMode === 'top' ? floorYM : floorYM + 1.1,
+      bounds.centerZ,
+    );
+
+    let toPos: THREE.Vector3;
+    let toZoom = 55;
+
+    if (cameraMode === 'top') {
+      toPos = new THREE.Vector3(bounds.centerX, floorYM + 30, bounds.centerZ + 0.01);
+      const padSpanX = bounds.spanX + 4.5;
+      const padSpanZ = bounds.spanZ + 4.5;
+      const zoomX = curSize.width / padSpanX;
+      const zoomY = curSize.height / padSpanZ;
+      toZoom = Math.max(18, Math.min(180, Math.min(zoomX, zoomY)));
+    } else {
+      const dist = Math.max(9.5, bounds.radius * 1.9);
+      toPos = new THREE.Vector3(
+        bounds.centerX + dist * 0.65,
+        floorYM + Math.max(6.5, dist * 0.72),
+        bounds.centerZ + dist * 0.78,
+      );
+    }
+
+    const currTarget = controlsRef.current?.target.clone() ?? toTarget.clone();
+    transitionRef.current = {
+      active: true,
+      elapsed: 0,
+      duration: 0.35,
+      fromPos: curCam.position.clone(),
+      toPos,
+      fromTarget: currTarget,
+      toTarget,
+      fromZoom: 'zoom' in curCam ? curCam.zoom : 55,
+      toZoom,
+    };
+  }, [cameraMode, cameraFitTick, activeFloorId, projectId]);
+
+  useFrame((_, delta) => {
+    const tr = transitionRef.current;
+    if (!tr.active) return;
+
+    tr.elapsed += Math.min(delta, 0.05);
+    const raw = Math.min(1, tr.elapsed / tr.duration);
+    const eased = 1 - Math.pow(1 - raw, 3);
+
+    camera.position.lerpVectors(tr.fromPos, tr.toPos, eased);
+    if (controlsRef.current) {
+      controlsRef.current.target.lerpVectors(tr.fromTarget, tr.toTarget, eased);
+    }
+
+    if (camera instanceof THREE.OrthographicCamera) {
+      camera.zoom = tr.fromZoom + (tr.toZoom - tr.fromZoom) * eased;
+      camera.updateProjectionMatrix();
+    }
+
+    controlsRef.current?.update();
+    if (raw >= 1) {
+      tr.active = false;
+    }
+  });
+
+  // Left-click acts as CAD drawing tool whenever a drawing tool or calibration is active.
+  const isDrawingMode = activeTool !== 'select' || calibrationActive;
+
+  return (
+    <>
+      <PerspectiveCamera
+        makeDefault={cameraMode === 'orbit'}
+        fov={42}
+        near={0.1}
+        far={250}
+        position={[9.5, 10.5, 11.5]}
+      />
+      <OrthographicCamera
+        makeDefault={cameraMode === 'top'}
+        near={-50}
+        far={200}
+        position={[0, 30, 0.01]}
+        zoom={55}
+      />
+      <OrbitControls
+        ref={controlsRef}
+        makeDefault
+        enableDamping
+        dampingFactor={0.12}
+        enableRotate={cameraMode === 'orbit'}
+        enableZoom
+        enablePan
+        minPolarAngle={cameraMode === 'top' ? 0 : 0.08}
+        maxPolarAngle={cameraMode === 'top' ? 0.02 : Math.PI / 2 - 0.04}
+        minZoom={10}
+        maxZoom={300}
+        minDistance={2.5}
+        maxDistance={75}
+        mouseButtons={
+          cameraMode === 'top'
+            ? {
+                LEFT: isDrawingMode ? undefined : THREE.MOUSE.PAN,
+                MIDDLE: THREE.MOUSE.DOLLY,
+                RIGHT: THREE.MOUSE.PAN,
+              }
+            : {
+                LEFT: isDrawingMode ? undefined : THREE.MOUSE.ROTATE,
+                MIDDLE: THREE.MOUSE.DOLLY,
+                RIGHT: THREE.MOUSE.PAN,
+              }
+        }
+        onStart={() => {
+          transitionRef.current.active = false;
+        }}
+      />
+    </>
+  );
+}

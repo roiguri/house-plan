@@ -1,0 +1,214 @@
+import { useEffect } from 'react';
+import { Eye } from 'lucide-react';
+import { useEditorStore } from './store/useEditorStore';
+import { StudioCanvas } from './scene/components/StudioCanvas';
+import { ProjectsDashboard } from './components/ProjectsDashboard';
+import { TopToolbar } from './components/TopToolbar';
+import { LeftSidebar } from './components/LeftSidebar';
+import { RightInspector } from './components/RightInspector';
+import { CalibrationModal } from './components/CalibrationModal';
+import { BottomHintBar } from './components/BottomHintBar';
+import { EmptyCanvasOverlay } from './components/EmptyCanvasOverlay';
+import { CommandPalette } from './components/CommandPalette';
+import { ShortcutsModal } from './components/ShortcutsModal';
+import { ToastStack } from './components/ToastStack';
+
+function StudioWorkspace() {
+  const zenMode = useEditorStore((s) => s.zenMode);
+  const toggleZenMode = useEditorStore((s) => s.toggleZenMode);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target;
+      const inInput =
+        target instanceof HTMLInputElement ||
+        target instanceof HTMLTextAreaElement ||
+        target instanceof HTMLSelectElement;
+
+      const store = useEditorStore.getState();
+
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        store.setCommandPaletteOpen(!store.commandPaletteOpen);
+        return;
+      }
+
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z') {
+        if (inInput) return;
+        e.preventDefault();
+        if (e.shiftKey) store.redo();
+        else store.undo();
+        return;
+      }
+
+      if (inInput) return;
+
+      if (e.key === 'Tab') {
+        e.preventDefault();
+        store.toggleZenMode();
+        return;
+      }
+
+      if (e.key === '?' || (e.key === '/' && e.shiftKey)) {
+        e.preventDefault();
+        store.setShortcutsOpen(!store.shortcutsOpen);
+        return;
+      }
+
+      if (e.key === 'Escape') {
+        if (store.commandPaletteOpen) {
+          store.setCommandPaletteOpen(false);
+        } else if (store.shortcutsOpen) {
+          store.setShortcutsOpen(false);
+        } else if (store.calibration.active || store.calibrationModalOpen) {
+          store.cancelCalibration();
+        } else if (store.wallChainStart) {
+          store.setWallChainStart(null);
+        } else if (store.activeTool !== 'select') {
+          store.setTool('select');
+        } else if (store.selection) {
+          store.setSelection(null);
+        } else if (store.zenMode) {
+          store.setZenMode(false);
+        }
+        return;
+      }
+
+      // Type-while-drawing numeric entry when placing chained walls
+      if (store.activeTool === 'wall' && store.wallChainStart) {
+        if (e.key === 'Backspace') {
+          e.preventDefault();
+          store.backspaceTypedLength();
+          return;
+        }
+        if (/^[0-9.'"cmfi\s]$/i.test(e.key) && !e.metaKey && !e.ctrlKey && !e.altKey) {
+          // Only capture unit letters 'c', 'm', 'f', 'i' once at least one digit has been typed
+          const isLetter = /^[a-z]$/i.test(e.key);
+          if (!isLetter || store.typedLengthBuffer.length > 0) {
+            e.preventDefault();
+            store.appendTypedDigit(e.key);
+            return;
+          }
+        }
+      }
+
+      if (e.key === 'Delete' || e.key === 'Backspace') {
+        if (store.selection) {
+          e.preventDefault();
+          store.deleteSelected();
+        }
+        return;
+      }
+
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+
+      switch (e.key.toLowerCase()) {
+        case 'v':
+          store.setTool('select');
+          break;
+        case 'w':
+          store.setTool('wall');
+          break;
+        case 'r':
+          store.setTool('room');
+          break;
+        case 'd':
+          store.setTool('door');
+          break;
+        case 'n':
+          store.setTool('window');
+          break;
+        case 's':
+          store.setTool('stair');
+          break;
+        case 'c':
+          store.setTool('cutout');
+          break;
+        case '1':
+          store.setCameraMode('orbit');
+          break;
+        case '2':
+          store.setCameraMode('top');
+          break;
+        case 'f':
+          store.triggerFitCamera();
+          break;
+      }
+    };
+
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
+
+  return (
+    <div className="flex h-screen w-screen flex-col overflow-hidden bg-[#F7F6F3] text-[#18181B]">
+      {!zenMode && <TopToolbar />}
+
+      <div className="relative flex flex-1 overflow-hidden">
+        {!zenMode && <LeftSidebar />}
+
+        <main className="relative flex-1 overflow-hidden">
+          <StudioCanvas />
+          <EmptyCanvasOverlay />
+          <CalibrationModal />
+          {!zenMode && <BottomHintBar />}
+
+          {zenMode && (
+            <button
+              type="button"
+              onClick={toggleZenMode}
+              className="absolute top-3 right-3 z-30 inline-flex items-center gap-1.5 rounded-full border border-[#E5E2DC] bg-[#FFFFFF]/92 px-3 py-1.5 text-[12px] font-medium text-[#18181B] shadow-xs hover:bg-[#FFFFFF]"
+            >
+              <Eye className="h-3.5 w-3.5" />
+              Exit Zen (Tab)
+            </button>
+          )}
+        </main>
+
+        {!zenMode && <RightInspector />}
+      </div>
+
+      <CommandPalette />
+      <ShortcutsModal />
+    </div>
+  );
+}
+
+export function App() {
+  const project = useEditorStore((s) => s.project);
+
+  // Sync ?project=<id> in URL smoothly for refresh persistence!
+  const loadProject = useEditorStore((s) => s.loadProject);
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const projectId = params.get('project');
+    if (projectId && !useEditorStore.getState().project) {
+      void loadProject(projectId).catch(() => {
+        window.history.replaceState(null, '', window.location.pathname);
+      });
+    }
+  }, [loadProject]);
+
+  useEffect(() => {
+    const url = new URL(window.location.href);
+    if (project) {
+      if (url.searchParams.get('project') !== project.id) {
+        url.searchParams.set('project', project.id);
+        window.history.replaceState(null, '', url.toString());
+      }
+    } else if (url.searchParams.has('project')) {
+      url.searchParams.delete('project');
+      window.history.replaceState(null, '', url.toString());
+    }
+  }, [project]);
+
+  return (
+    <>
+      {project ? <StudioWorkspace /> : <ProjectsDashboard />}
+      <ToastStack />
+    </>
+  );
+}
+
+export default App;

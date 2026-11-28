@@ -1,29 +1,46 @@
 import { useEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
+import { useFrame } from '@react-three/fiber';
 import { Line } from '@react-three/drei';
 import {
   computeWallFootprints,
   detectRooms,
   getEffectiveSlabCutouts,
+  type DetectedRoom,
   type Floor,
+  type MaterialPack,
   type Opening,
+  type RoomOverride,
   type SlabCutout,
   type Wall,
   type WallFootprint,
 } from '@house-plan/shared';
 import { buildWallGeometry } from '../geometry/buildWallGeometry';
 import { buildRoomSlabGeometry, getCutoutCornersMm } from '../geometry/buildSlabGeometry';
+import { createPbrMaterialFromPack } from '../materials/pbrMaterialFactory';
 import { useEditorStore } from '../../store/useEditorStore';
 import { publishLiveDrawBadge } from './SceneHtmlOverlay';
 
 const MM_TO_M = 0.001;
 const EMPTY_OPENINGS: Opening[] = [];
 
+function findRoomOverride(room: DetectedRoom, overrides: RoomOverride[]): RoomOverride | null {
+  return (
+    overrides.find(
+      (r) =>
+        r.id === room.id ||
+        Math.hypot(r.anchor.x - room.centroid.x, r.anchor.z - room.centroid.z) < 400,
+    ) ?? null
+  );
+}
+
 interface SingleWallMeshProps {
   wall: Wall;
   footprint: WallFootprint;
   openings: Opening[];
   floorElevationMm: number;
+  floorCenterM: [number, number];
+  materialById: Map<string, MaterialPack>;
   selected: boolean;
   ghost: boolean;
   onSelect: () => void;
@@ -34,6 +51,8 @@ function SingleWallMesh({
   footprint,
   openings,
   floorElevationMm,
+  floorCenterM,
+  materialById,
   selected,
   ghost,
   onSelect,
@@ -49,6 +68,8 @@ function SingleWallMesh({
   }, [geometry]);
 
   const isLockedSelection = selected && Boolean(wall.locked) && !ghost;
+  const leftPack = wall.materialLeftId ? materialById.get(wall.materialLeftId) ?? null : null;
+  const rightPack = wall.materialRightId ? materialById.get(wall.materialRightId) ?? null : null;
 
   const materials = useMemo(() => {
     if (ghost) {
@@ -62,14 +83,9 @@ function SingleWallMesh({
       return [m, m, m, m];
     }
 
-    const leftColor = isLockedSelection
-      ? '#FEF3C7'
-      : selected
-        ? '#DCE7FD'
-        : wall.kind === 'exterior'
-          ? '#FAF9F6'
-          : '#F1EFEA';
-    const rightColor = isLockedSelection ? '#FEF3C7' : selected ? '#DCE7FD' : '#F1EFEA';
+    const tintHex = isLockedSelection ? '#FEF3C7' : selected ? '#DCE7FD' : null;
+    const leftFallback = wall.kind === 'exterior' ? '#FAF9F6' : '#F1EFEA';
+    const rightFallback = '#F1EFEA';
     const capColor = isLockedSelection ? '#FDE68A' : selected ? '#B6CEFA' : '#E5E0D6';
     const topCutColor = isLockedSelection
       ? '#B45309'
@@ -79,15 +95,15 @@ function SingleWallMesh({
           ? '#4A4640'
           : '#6B655D';
 
-    const leftMat = new THREE.MeshStandardMaterial({
-      color: leftColor,
-      roughness: 0.88,
-      metalness: 0.0,
+    const leftMat = createPbrMaterialFromPack(leftPack, {
+      fallbackColor: leftFallback,
+      fallbackRoughness: 0.88,
+      tintHex,
     });
-    const rightMat = new THREE.MeshStandardMaterial({
-      color: rightColor,
-      roughness: 0.9,
-      metalness: 0.0,
+    const rightMat = createPbrMaterialFromPack(rightPack, {
+      fallbackColor: rightFallback,
+      fallbackRoughness: 0.9,
+      tintHex,
     });
     const capMat = new THREE.MeshStandardMaterial({
       color: capColor,
@@ -100,7 +116,7 @@ function SingleWallMesh({
       metalness: 0.02,
     });
     return [leftMat, rightMat, capMat, topMat];
-  }, [ghost, selected, isLockedSelection, wall.kind]);
+  }, [ghost, selected, isLockedSelection, wall.kind, leftPack, rightPack]);
 
   useEffect(() => {
     return () => {
@@ -119,9 +135,42 @@ function SingleWallMesh({
   }, [footprint, topY]);
 
   const activeTool = useEditorStore((s) => s.activeTool);
+  const activePaintMaterialId = useEditorStore((s) => s.activePaintMaterialId);
+  const paintWallMaterial = useEditorStore((s) => s.paintWallMaterial);
+  const mepPlacementKind = useEditorStore((s) => s.mepPlacementKind);
+  const addMepPoint = useEditorStore((s) => s.addMepPoint);
+  const cutawayWalls = useEditorStore((s) => s.display.cutawayWalls);
+  const cameraMode = useEditorStore((s) => s.cameraMode);
   const recordMeasurePoint = useEditorStore((s) => s.recordMeasurePoint);
   const setMeasureHover = useEditorStore((s) => s.setMeasureHover);
   const setHoveringSelectedObject = useEditorStore((s) => s.setHoveringSelectedObject);
+
+  const wallGroupRef = useRef<THREE.Group>(null);
+  const wallMidX = ((wall.start.x + wall.end.x) * 0.5) * MM_TO_M;
+  const wallMidZ = ((wall.start.z + wall.end.z) * 0.5) * MM_TO_M;
+
+  // View-angle cutaway walls in orbit mode
+  useFrame((state) => {
+    const grp = wallGroupRef.current;
+    if (!grp) return;
+    if (ghost || !cutawayWalls || cameraMode !== 'orbit') {
+      if (Math.abs(grp.scale.y - 1) > 0.002) {
+        grp.scale.y = THREE.MathUtils.lerp(grp.scale.y, 1, 0.18);
+      } else {
+        grp.scale.y = 1;
+      }
+      return;
+    }
+    const camX = state.camera.position.x;
+    const camZ = state.camera.position.z;
+    const toCamX = camX - floorCenterM[0];
+    const toCamZ = camZ - floorCenterM[1];
+    const toWallX = wallMidX - floorCenterM[0];
+    const toWallZ = wallMidZ - floorCenterM[1];
+    const dot = toCamX * toWallX + toCamZ * toWallZ;
+    const targetScaleY = dot > 0.4 ? 0.36 : 1;
+    grp.scale.y = THREE.MathUtils.lerp(grp.scale.y, targetScaleY, 0.16);
+  });
 
   const hoveredRef = useRef(false);
   const ownsHoverLockRef = useRef(false);
@@ -156,7 +205,7 @@ function SingleWallMesh({
   }, [setHoveringSelectedObject]);
 
   return (
-    <group>
+    <group ref={wallGroupRef}>
       <mesh
         geometry={geometry}
         material={materials}
@@ -243,6 +292,25 @@ function SingleWallMesh({
             });
             return;
           }
+          if (mepPlacementKind) {
+            e.stopPropagation();
+            addMepPoint(
+              mepPlacementKind,
+              {
+                x: Math.round(e.point.x / MM_TO_M),
+                z: Math.round(e.point.z / MM_TO_M),
+              },
+              wall.id,
+            );
+            return;
+          }
+          if (activePaintMaterialId) {
+            e.stopPropagation();
+            const matIdx = e.face?.materialIndex;
+            const side = matIdx === 0 ? 'left' : matIdx === 1 ? 'right' : 'both';
+            paintWallMaterial(wall.id, e.shiftKey ? 'both' : side, activePaintMaterialId);
+            return;
+          }
           if (activeTool !== 'select') return;
           e.stopPropagation();
           if (e.delta <= 5) {
@@ -266,11 +334,140 @@ function SingleWallMesh({
 interface FloorSlabsProps {
   floor: Floor;
   floorBelow: Floor | null;
+  materialById: Map<string, MaterialPack>;
   ghost: boolean;
 }
 
-function FloorSlabs({ floor, floorBelow, ghost }: FloorSlabsProps) {
+function subtractIntervals(
+  start: number,
+  end: number,
+  blocked: Array<[number, number]>,
+): Array<[number, number]> {
+  if (end <= start) return [];
+  const sorted = blocked
+    .map(([a, b]): [number, number] => [Math.max(start, Math.min(a, b)), Math.min(end, Math.max(a, b))])
+    .filter(([a, b]) => b > a)
+    .sort((x, y) => x[0] - y[0]);
+
+  const result: Array<[number, number]> = [];
+  let cursor = start;
+  for (const [bStart, bEnd] of sorted) {
+    if (bStart > cursor + 20) {
+      result.push([cursor, bStart]);
+    }
+    cursor = Math.max(cursor, bEnd);
+  }
+  if (end > cursor + 20) {
+    result.push([cursor, end]);
+  }
+  return result;
+}
+
+function buildRoomBaseboardSegments(
+  room: DetectedRoom,
+  heightMm: number,
+  walls: Wall[],
+  openings: Opening[],
+): Array<{ cx: number; cy: number; cz: number; lenM: number; rotY: number }> {
+  if (heightMm <= 0 || room.polygon.length < 3) return [];
+  const segs: Array<{ cx: number; cy: number; cz: number; lenM: number; rotY: number }> = [];
+  const hM = heightMm * MM_TO_M;
+  const baseboardDepthMm = 14;
+  const n = room.polygon.length;
+
+  // Determine polygon winding so inward normal points toward room interior
+  let signedArea = 0;
+  for (let i = 0; i < n; i++) {
+    const a = room.polygon[i]!;
+    const b = room.polygon[(i + 1) % n]!;
+    signedArea += a.x * b.z - b.x * a.z;
+  }
+  const windingSign = signedArea >= 0 ? 1 : -1;
+
+  for (let i = 0; i < n; i++) {
+    const a = room.polygon[i]!;
+    const b = room.polygon[(i + 1) % n]!;
+    const dx = b.x - a.x;
+    const dz = b.z - a.z;
+    const lenMm = Math.hypot(dx, dz);
+    if (lenMm < 80) continue;
+
+    const ux = dx / lenMm;
+    const uz = dz / lenMm;
+    const nx = -uz * windingSign;
+    const nz = ux * windingSign;
+    const rotY = -Math.atan2(dz, dx);
+
+    // Find walls collinear with this room centerline edge to get exact wall thickness & door cutouts
+    let maxWallThicknessMm = 0;
+    const blockedIntervals: Array<[number, number]> = [];
+
+    for (const w of walls) {
+      const wDx = w.end.x - w.start.x;
+      const wDz = w.end.z - w.start.z;
+      const wLen = Math.hypot(wDx, wDz);
+      if (wLen < 1) continue;
+
+      // Perpendicular distance from wall endpoints to edge line (a -> b)
+      const distStart = Math.abs((w.start.x - a.x) * (-uz) + (w.start.z - a.z) * ux);
+      const distEnd = Math.abs((w.end.x - a.x) * (-uz) + (w.end.z - a.z) * ux);
+      if (distStart > 45 || distEnd > 45) continue;
+
+      const t0 = (w.start.x - a.x) * ux + (w.start.z - a.z) * uz;
+      const t1 = (w.end.x - a.x) * ux + (w.end.z - a.z) * uz;
+      const overlap = Math.min(Math.max(t0, t1), lenMm) - Math.max(Math.min(t0, t1), 0);
+      if (overlap < 60) continue;
+
+      maxWallThicknessMm = Math.max(maxWallThicknessMm, w.thicknessMm);
+
+      // Subtract floor-level openings (doors, archways) so baseboards stop at door jambs
+      const wUx = wDx / wLen;
+      const wUz = wDz / wLen;
+      for (const op of openings) {
+        if (op.wallId !== w.id || op.sillHeightMm >= heightMm) continue;
+        const opStartX = w.start.x + wUx * op.offsetAlongWallMm;
+        const opStartZ = w.start.z + wUz * op.offsetAlongWallMm;
+        const opEndX = w.start.x + wUx * (op.offsetAlongWallMm + op.widthMm);
+        const opEndZ = w.start.z + wUz * (op.offsetAlongWallMm + op.widthMm);
+
+        const ot0 = (opStartX - a.x) * ux + (opStartZ - a.z) * uz;
+        const ot1 = (opEndX - a.x) * ux + (opEndZ - a.z) * uz;
+        const padMm = 12; // clear door casing jamb
+        blockedIntervals.push([Math.min(ot0, ot1) - padMm, Math.max(ot0, ot1) + padMm]);
+      }
+    }
+
+    const halfWallMm = (maxWallThicknessMm > 0 ? maxWallThicknessMm : 100) * 0.5;
+    // Place baseboard flush against the interior wall face (center = halfWall + halfDepth + 1mm)
+    const insetMm = halfWallMm + baseboardDepthMm * 0.5 + 1;
+    // Trim ends inward so baseboards meet cleanly at room corners without poking into perpendicular walls
+    const cornerTrimMm = halfWallMm;
+    const intervals = subtractIntervals(cornerTrimMm, lenMm - cornerTrimMm, blockedIntervals);
+
+    for (const [segStart, segEnd] of intervals) {
+      const segLen = segEnd - segStart;
+      if (segLen < 40) continue;
+      const midT = (segStart + segEnd) * 0.5;
+      const midX = a.x + ux * midT + nx * insetMm;
+      const midZ = a.z + uz * midT + nz * insetMm;
+      segs.push({
+        cx: midX * MM_TO_M,
+        cy: hM * 0.5 + 0.002,
+        cz: midZ * MM_TO_M,
+        lenM: segLen * MM_TO_M,
+        rotY,
+      });
+    }
+  }
+  return segs;
+}
+
+function FloorSlabs({ floor, floorBelow, materialById, ghost }: FloorSlabsProps) {
   const activeTool = useEditorStore((s) => s.activeTool);
+  const activePaintMaterialId = useEditorStore((s) => s.activePaintMaterialId);
+  const setRoomFinish = useEditorStore((s) => s.setRoomFinish);
+  const mepPlacementKind = useEditorStore((s) => s.mepPlacementKind);
+  const addMepPoint = useEditorStore((s) => s.addMepPoint);
   const recordMeasurePoint = useEditorStore((s) => s.recordMeasurePoint);
   const setMeasureHover = useEditorStore((s) => s.setMeasureHover);
   const cutouts = useMemo(() => getEffectiveSlabCutouts(floor, floorBelow), [floor, floorBelow]);
@@ -286,54 +483,129 @@ function FloorSlabs({ floor, floorBelow, ghost }: FloorSlabsProps) {
     };
   }, [slabGeometries]);
 
-  const slabMaterial = useMemo(() => {
-    return new THREE.MeshStandardMaterial({
-      color: ghost ? '#5B8FB9' : '#DFD6C5',
-      roughness: 0.88,
-      metalness: 0.0,
-      transparent: ghost,
-      opacity: ghost ? 0.1 : 1,
-      depthWrite: !ghost,
+  const roomMaterials = useMemo(() => {
+    return rooms.map((room) => {
+      if (ghost) {
+        return {
+          slab: new THREE.MeshStandardMaterial({
+            color: '#5B8FB9',
+            roughness: 0.88,
+            metalness: 0.0,
+            transparent: true,
+            opacity: 0.1,
+            depthWrite: false,
+          }),
+          baseboard: null as THREE.MeshStandardMaterial | null,
+          baseboardHeightMm: 0,
+        };
+      }
+      const ov = findRoomOverride(room, floor.roomOverrides);
+      const floorPack = ov?.floorMaterialId ? materialById.get(ov.floorMaterialId) ?? null : null;
+      const baseboardPackId = ov?.baseboardMaterialId ?? ov?.floorMaterialId ?? null;
+      const baseboardPack = baseboardPackId ? materialById.get(baseboardPackId) ?? null : null;
+      const baseboardHeightMm = ov?.baseboardHeightMm ?? (ov?.floorMaterialId ? 80 : 0);
+      return {
+        slab: createPbrMaterialFromPack(floorPack, {
+          fallbackColor: '#DFD6C5',
+          fallbackRoughness: 0.86,
+        }),
+        baseboard:
+          baseboardHeightMm > 0
+            ? createPbrMaterialFromPack(baseboardPack, {
+                fallbackColor: '#D6CEBF',
+                fallbackRoughness: 0.72,
+              })
+            : null,
+        baseboardHeightMm,
+      };
     });
-  }, [ghost]);
+  }, [rooms, floor.roomOverrides, materialById, ghost]);
 
   useEffect(() => {
     return () => {
-      slabMaterial.dispose();
+      roomMaterials.forEach((entry) => {
+        entry.slab.dispose();
+        entry.baseboard?.dispose();
+      });
     };
-  }, [slabMaterial]);
+  }, [roomMaterials]);
 
   if (rooms.length === 0) return null;
 
   return (
     <group>
-      {slabGeometries.map((geom, i) => (
-        <mesh
-          key={rooms[i]!.id}
-          geometry={geom}
-          material={slabMaterial}
-          receiveShadow={!ghost}
-          castShadow={false}
-          onPointerMove={(e) => {
-            if (ghost || activeTool !== 'measure') return;
-            e.stopPropagation();
-            setMeasureHover({
-              x: Math.round(e.point.x / MM_TO_M),
-              y: 0,
-              z: Math.round(e.point.z / MM_TO_M),
-            });
-          }}
-          onClick={(e) => {
-            if (ghost || activeTool !== 'measure') return;
-            e.stopPropagation();
-            recordMeasurePoint({
-              x: Math.round(e.point.x / MM_TO_M),
-              y: 0,
-              z: Math.round(e.point.z / MM_TO_M),
-            });
-          }}
-        />
-      ))}
+      {slabGeometries.map((geom, i) => {
+        const room = rooms[i]!;
+        const mats = roomMaterials[i]!;
+        const baseboardSegs =
+          !ghost && mats.baseboard && mats.baseboardHeightMm > 0
+            ? buildRoomBaseboardSegments(room, mats.baseboardHeightMm, floor.walls, floor.openings)
+            : [];
+        return (
+          <group key={room.id}>
+            <mesh
+              geometry={geom}
+              material={mats.slab}
+              receiveShadow={!ghost}
+              castShadow={false}
+              onPointerMove={(e) => {
+                if (ghost || activeTool !== 'measure') return;
+                e.stopPropagation();
+                setMeasureHover({
+                  x: Math.round(e.point.x / MM_TO_M),
+                  y: 0,
+                  z: Math.round(e.point.z / MM_TO_M),
+                });
+              }}
+              onClick={(e) => {
+                if (ghost) return;
+                if (activeTool === 'measure') {
+                  e.stopPropagation();
+                  recordMeasurePoint({
+                    x: Math.round(e.point.x / MM_TO_M),
+                    y: 0,
+                    z: Math.round(e.point.z / MM_TO_M),
+                  });
+                  return;
+                }
+                if (mepPlacementKind) {
+                  e.stopPropagation();
+                  addMepPoint(
+                    mepPlacementKind,
+                    {
+                      x: Math.round(e.point.x / MM_TO_M),
+                      z: Math.round(e.point.z / MM_TO_M),
+                    },
+                    null,
+                  );
+                  return;
+                }
+                if (activePaintMaterialId) {
+                  e.stopPropagation();
+                  const ov = findRoomOverride(room, floor.roomOverrides);
+                  setRoomFinish(room.id, room.centroid, {
+                    floorMaterialId: activePaintMaterialId,
+                    baseboardMaterialId: ov?.baseboardMaterialId ?? activePaintMaterialId,
+                    baseboardHeightMm: ov?.baseboardHeightMm ?? 80,
+                  });
+                }
+              }}
+            />
+            {baseboardSegs.map((seg, idx) => (
+              <mesh
+                key={`${room.id}-bb-${idx}`}
+                position={[seg.cx, seg.cy, seg.cz]}
+                rotation={[0, seg.rotY, 0]}
+                material={mats.baseboard!}
+                receiveShadow
+                castShadow={false}
+              >
+                <boxGeometry args={[seg.lenM, mats.baseboardHeightMm * MM_TO_M, 0.014]} />
+              </mesh>
+            ))}
+          </group>
+        );
+      })}
     </group>
   );
 }
@@ -424,6 +696,26 @@ interface WallsMeshProps {
 export function WallsMesh({ floor, floorBelow, elevationMm, ghost = false }: WallsMeshProps) {
   const selection = useEditorStore((s) => s.selection);
   const setSelection = useEditorStore((s) => s.setSelection);
+  const materialsList = useEditorStore((s) => s.materials);
+
+  const materialById = useMemo(() => {
+    const map = new Map<string, MaterialPack>();
+    for (const m of materialsList) {
+      map.set(m.id, m);
+    }
+    return map;
+  }, [materialsList]);
+
+  const floorCenterM = useMemo<[number, number]>(() => {
+    if (floor.walls.length === 0) return [0, 0];
+    let sx = 0;
+    let sz = 0;
+    for (const w of floor.walls) {
+      sx += (w.start.x + w.end.x) * 0.5;
+      sz += (w.start.z + w.end.z) * 0.5;
+    }
+    return [(sx / floor.walls.length) * MM_TO_M, (sz / floor.walls.length) * MM_TO_M];
+  }, [floor.walls]);
 
   const footprints = useMemo(() => computeWallFootprints(floor.walls), [floor.walls]);
   const cutouts = useMemo(() => getEffectiveSlabCutouts(floor, floorBelow), [floor, floorBelow]);
@@ -439,7 +731,7 @@ export function WallsMesh({ floor, floorBelow, elevationMm, ghost = false }: Wal
 
   return (
     <group position={[0, elevationMm * MM_TO_M, 0]}>
-      <FloorSlabs floor={floor} floorBelow={floorBelow} ghost={ghost} />
+      <FloorSlabs floor={floor} floorBelow={floorBelow} materialById={materialById} ghost={ghost} />
 
       {!ghost && (
         <CutoutOverlays
@@ -462,6 +754,8 @@ export function WallsMesh({ floor, floorBelow, elevationMm, ghost = false }: Wal
             footprint={fp}
             openings={wallOpenings}
             floorElevationMm={elevationMm}
+            floorCenterM={floorCenterM}
+            materialById={materialById}
             selected={isSelected}
             ghost={ghost}
             onSelect={() => setSelection({ kind: 'wall', id: wall.id })}

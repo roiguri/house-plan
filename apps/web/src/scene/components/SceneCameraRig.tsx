@@ -3,7 +3,11 @@ import { useFrame, useThree } from '@react-three/fiber';
 import { OrbitControls, OrthographicCamera, PerspectiveCamera } from '@react-three/drei';
 import * as THREE from 'three';
 import type { OrbitControls as OrbitControlsImpl } from 'three-stdlib';
-import { computeFloorElevationsMm, type Floor } from '@house-plan/shared';
+import {
+  computeFloorElevationsMm,
+  computeWalkthroughStep,
+  type Floor,
+} from '@house-plan/shared';
 import { useEditorStore } from '../../store/useEditorStore';
 
 const MM_TO_M = 0.001;
@@ -62,11 +66,79 @@ export function SceneCameraRig() {
   const placingCatalogItemId = useEditorStore((s) => s.placingCatalogItemId);
   const isDraggingHandle = useEditorStore((s) => s.isDraggingHandle);
   const hoveringSelectedObject = useEditorStore((s) => s.hoveringSelectedObject);
+  const walkthroughEyeHeightMm = useEditorStore((s) => s.walkthroughEyeHeightMm);
+  const walkthroughFovDeg = useEditorStore((s) => s.walkthroughFovDeg);
 
   const controlsRef = useRef<OrbitControlsImpl | null>(null);
   const perspRef = useRef<THREE.PerspectiveCamera | null>(null);
   const orthoRef = useRef<THREE.OrthographicCamera | null>(null);
-  const { size, camera } = useThree();
+  const { size, camera, gl } = useThree();
+
+  const walkKeysRef = useRef<Set<string>>(new Set());
+  const walkAnglesRef = useRef({ yaw: 0, pitch: -0.05 });
+  const walkDraggingRef = useRef<{ active: boolean; x: number; y: number }>({
+    active: false,
+    x: 0,
+    y: 0,
+  });
+
+  // Keyboard & pointer-drag look listeners for 1st-person Walkthrough mode
+  useEffect(() => {
+    if (cameraMode !== 'walk') {
+      walkKeysRef.current.clear();
+      walkDraggingRef.current.active = false;
+      return;
+    }
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target;
+      if (
+        target instanceof HTMLInputElement ||
+        target instanceof HTMLTextAreaElement ||
+        target instanceof HTMLSelectElement
+      ) {
+        return;
+      }
+      walkKeysRef.current.add(e.key.toLowerCase());
+    };
+    const onKeyUp = (e: KeyboardEvent) => {
+      walkKeysRef.current.delete(e.key.toLowerCase());
+    };
+
+    const dom = gl.domElement;
+    const onPointerDown = (e: PointerEvent) => {
+      if (e.button !== 0) return;
+      walkDraggingRef.current = { active: true, x: e.clientX, y: e.clientY };
+    };
+    const onPointerMove = (e: PointerEvent) => {
+      if (!walkDraggingRef.current.active) return;
+      const dx = e.clientX - walkDraggingRef.current.x;
+      const dy = e.clientY - walkDraggingRef.current.y;
+      walkDraggingRef.current.x = e.clientX;
+      walkDraggingRef.current.y = e.clientY;
+      walkAnglesRef.current.yaw -= dx * 0.0045;
+      walkAnglesRef.current.pitch = Math.max(
+        -0.85,
+        Math.min(0.85, walkAnglesRef.current.pitch - dy * 0.0038),
+      );
+    };
+    const onPointerUp = () => {
+      walkDraggingRef.current.active = false;
+    };
+
+    window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('keyup', onKeyUp);
+    dom.addEventListener('pointerdown', onPointerDown);
+    window.addEventListener('pointermove', onPointerMove);
+    window.addEventListener('pointerup', onPointerUp);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('keyup', onKeyUp);
+      dom.removeEventListener('pointerdown', onPointerDown);
+      window.removeEventListener('pointermove', onPointerMove);
+      window.removeEventListener('pointerup', onPointerUp);
+    };
+  }, [cameraMode, gl]);
 
   const transitionRef = useRef<{
     active: boolean;
@@ -95,11 +167,16 @@ export function SceneCameraRig() {
   const activeFloorId = activeFloor?.id ?? null;
   const projectId = project?.id ?? null;
 
-  const latestRef = useRef({ project, activeFloor, size });
-  latestRef.current = { project, activeFloor, size };
+  const latestRef = useRef({ project, activeFloor, size, walkthroughEyeHeightMm });
+  latestRef.current = { project, activeFloor, size, walkthroughEyeHeightMm };
 
   useEffect(() => {
-    const { project: curProject, activeFloor: curFloor, size: curSize } = latestRef.current;
+    const {
+      project: curProject,
+      activeFloor: curFloor,
+      size: curSize,
+      walkthroughEyeHeightMm: curEyeHeightMm,
+    } = latestRef.current;
     const activeCam = cameraMode === 'top' ? orthoRef.current : perspRef.current;
     if (!curProject || !curFloor || !activeCam) return;
     const elevations = computeFloorElevationsMm(curProject.floors);
@@ -118,6 +195,17 @@ export function SceneCameraRig() {
     let fromPos = activeCam.position.clone();
     let fromTarget = controlsRef.current?.target.clone() ?? toTarget.clone();
     let fromZoom = activeCam instanceof THREE.OrthographicCamera ? activeCam.zoom : 55;
+
+    if (cameraMode === 'walk') {
+      const eyeYM = (elevMm + curEyeHeightMm) * MM_TO_M;
+      toPos = new THREE.Vector3(bounds.centerX, eyeYM, bounds.centerZ);
+      walkAnglesRef.current = { yaw: 0, pitch: -0.04 };
+      const lookTarget = new THREE.Vector3(bounds.centerX, eyeYM - 0.1, bounds.centerZ - 2.5);
+      activeCam.position.copy(toPos);
+      activeCam.lookAt(lookTarget);
+      transitionRef.current.active = false;
+      return;
+    }
 
     if (cameraMode === 'top') {
       toPos = new THREE.Vector3(bounds.centerX, floorYM + 30, bounds.centerZ + 0.15);
@@ -168,6 +256,51 @@ export function SceneCameraRig() {
   }, [cameraMode, cameraFitTick, activeFloorId, projectId]);
 
   useFrame((_, delta) => {
+    if (cameraMode === 'walk' && perspRef.current) {
+      const cam = perspRef.current;
+      const { project: curProject, activeFloor: curFloor } = latestRef.current;
+      const elevations = curProject ? computeFloorElevationsMm(curProject.floors) : null;
+      const elevMm = curFloor && elevations ? elevations.get(curFloor.id) ?? 0 : 0;
+      const eyeYM = (elevMm + walkthroughEyeHeightMm) * MM_TO_M;
+
+      const keys = walkKeysRef.current;
+      const forwardInput =
+        (keys.has('w') || keys.has('arrowup') ? 1 : 0) -
+        (keys.has('s') || keys.has('arrowdown') ? 1 : 0);
+      const strafeInput =
+        (keys.has('d') || keys.has('arrowright') ? 1 : 0) -
+        (keys.has('a') || keys.has('arrowleft') ? 1 : 0);
+
+      const { yaw, pitch } = walkAnglesRef.current;
+      if ((forwardInput !== 0 || strafeInput !== 0) && curFloor) {
+        const dt = Math.min(delta, 0.05);
+        const speedMmPerSec = keys.has('shift') ? 3600 : 2100;
+        const fwdX = -Math.sin(yaw);
+        const fwdZ = -Math.cos(yaw);
+        const rightX = Math.cos(yaw);
+        const rightZ = -Math.sin(yaw);
+        const rawDx = fwdX * forwardInput + rightX * strafeInput;
+        const rawDz = fwdZ * forwardInput + rightZ * strafeInput;
+        const mag = Math.hypot(rawDx, rawDz) || 1;
+        const stepMm = speedMmPerSec * dt;
+        const nextPt = computeWalkthroughStep(
+          { x: Math.round(cam.position.x / MM_TO_M), z: Math.round(cam.position.z / MM_TO_M) },
+          { x: Math.round((rawDx / mag) * stepMm), z: Math.round((rawDz / mag) * stepMm) },
+          curFloor.walls,
+          200,
+          curFloor.openings,
+        );
+        cam.position.x = nextPt.x * MM_TO_M;
+        cam.position.z = nextPt.z * MM_TO_M;
+      }
+      cam.position.y = eyeYM;
+      const lookX = cam.position.x - Math.sin(yaw) * Math.cos(pitch);
+      const lookY = cam.position.y + Math.sin(pitch);
+      const lookZ = cam.position.z - Math.cos(yaw) * Math.cos(pitch);
+      cam.lookAt(lookX, lookY, lookZ);
+      return;
+    }
+
     const tr = transitionRef.current;
     if (!tr.active) return;
 
@@ -199,8 +332,8 @@ export function SceneCameraRig() {
     <>
       <PerspectiveCamera
         ref={perspRef}
-        makeDefault={cameraMode === 'orbit'}
-        fov={42}
+        makeDefault={cameraMode === 'orbit' || cameraMode === 'walk'}
+        fov={cameraMode === 'walk' ? walkthroughFovDeg : 42}
         near={0.1}
         far={250}
         position={[9.5, 11.5, 11.0]}
@@ -213,40 +346,42 @@ export function SceneCameraRig() {
         position={[0, 30, 0.15]}
         zoom={68}
       />
-      <OrbitControls
-        ref={controlsRef}
-        makeDefault
-        enabled={!isDraggingHandle}
-        enableDamping
-        dampingFactor={0.12}
-        enableRotate={cameraMode === 'orbit'}
-        enableZoom
-        zoomSpeed={0.85}
-        enablePan
-        screenSpacePanning
-        minPolarAngle={cameraMode === 'top' ? 0 : 0.08}
-        maxPolarAngle={cameraMode === 'top' ? 0.02 : Math.PI / 2 - 0.04}
-        minZoom={10}
-        maxZoom={300}
-        minDistance={2.5}
-        maxDistance={75}
-        mouseButtons={
-          cameraMode === 'top'
-            ? {
-                LEFT: disableLeftOrbit ? undefined : THREE.MOUSE.PAN,
-                MIDDLE: THREE.MOUSE.PAN,
-                RIGHT: THREE.MOUSE.PAN,
-              }
-            : {
-                LEFT: disableLeftOrbit ? undefined : THREE.MOUSE.ROTATE,
-                MIDDLE: THREE.MOUSE.PAN,
-                RIGHT: THREE.MOUSE.PAN,
-              }
-        }
-        onStart={() => {
-          transitionRef.current.active = false;
-        }}
-      />
+      {cameraMode !== 'walk' && (
+        <OrbitControls
+          ref={controlsRef}
+          makeDefault
+          enabled={!isDraggingHandle}
+          enableDamping
+          dampingFactor={0.12}
+          enableRotate={cameraMode === 'orbit'}
+          enableZoom
+          zoomSpeed={0.85}
+          enablePan
+          screenSpacePanning
+          minPolarAngle={cameraMode === 'top' ? 0 : 0.08}
+          maxPolarAngle={cameraMode === 'top' ? 0.02 : Math.PI / 2 - 0.04}
+          minZoom={10}
+          maxZoom={300}
+          minDistance={2.5}
+          maxDistance={75}
+          mouseButtons={
+            cameraMode === 'top'
+              ? {
+                  LEFT: disableLeftOrbit ? undefined : THREE.MOUSE.PAN,
+                  MIDDLE: THREE.MOUSE.PAN,
+                  RIGHT: THREE.MOUSE.PAN,
+                }
+              : {
+                  LEFT: disableLeftOrbit ? undefined : THREE.MOUSE.ROTATE,
+                  MIDDLE: THREE.MOUSE.PAN,
+                  RIGHT: THREE.MOUSE.PAN,
+                }
+          }
+          onStart={() => {
+            transitionRef.current.active = false;
+          }}
+        />
+      )}
     </>
   );
 }

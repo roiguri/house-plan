@@ -22,6 +22,8 @@ export function BomDrawer() {
   const setActiveFloor = useEditorStore((s) => s.setActiveFloor);
   const switchVariant = useEditorStore((s) => s.switchVariant);
   const pushToast = useEditorStore((s) => s.pushToast);
+  const bomDrawerWidthPx = useEditorStore((s) => s.bomDrawerWidthPx);
+  const setBomDrawerWidthPx = useEditorStore((s) => s.setBomDrawerWidthPx);
 
   const normalized = useMemo(
     () => (project ? ensureProjectVariants(project) : null),
@@ -79,9 +81,30 @@ export function BomDrawer() {
   return (
     <aside
       aria-label="Shopping & Budget BOM"
-      className="pointer-events-auto absolute top-0 right-0 bottom-0 z-30 flex w-[300px] flex-col border-l border-[#E5E2DC] bg-[#FFFFFF]"
-      style={{ boxShadow: 'var(--shadow-subtle)' }}
+      className="pointer-events-auto absolute top-0 right-0 bottom-0 z-30 flex flex-col border-l border-[#E5E2DC] bg-[#FFFFFF]"
+      style={{ width: `${bomDrawerWidthPx}px`, boxShadow: 'var(--shadow-subtle)' }}
     >
+      {/* Draggable left-edge resize handle */}
+      <div
+        role="separator"
+        aria-orientation="vertical"
+        title="Drag to resize BOM drawer"
+        onMouseDown={(e) => {
+          e.preventDefault();
+          const startX = e.clientX;
+          const startW = bomDrawerWidthPx;
+          const onMove = (ev: MouseEvent) => {
+            setBomDrawerWidthPx(startW - (ev.clientX - startX));
+          };
+          const onUp = () => {
+            window.removeEventListener('mousemove', onMove);
+            window.removeEventListener('mouseup', onUp);
+          };
+          window.addEventListener('mousemove', onMove);
+          window.addEventListener('mouseup', onUp);
+        }}
+        className="absolute top-0 left-0 z-40 h-full w-1.5 cursor-col-resize bg-transparent transition-colors hover:bg-[#2F5FD0]/35"
+      />
       {/* Header */}
       <div className="flex items-center justify-between border-b border-[#E5E2DC] px-4 py-3">
         <div className="min-w-0">

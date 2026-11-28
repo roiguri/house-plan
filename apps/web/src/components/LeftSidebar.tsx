@@ -1,11 +1,14 @@
 import { useMemo, useState } from 'react';
 import {
   CheckCircle2,
+  Columns2,
   Crosshair,
+  Droplets,
   Eye,
   EyeOff,
   FileUp,
   Layers,
+  Lightbulb,
   Lock,
   PanelLeftClose,
   PanelLeftOpen,
@@ -13,8 +16,11 @@ import {
   Plus,
   Search,
   Sparkles,
+  SquareStack,
   Trash2,
   Unlock,
+  Wind,
+  Zap,
 } from 'lucide-react';
 import {
   CatalogCategorySchema,
@@ -25,10 +31,12 @@ import {
   formatPriceCents,
   getFloorPlacedItems,
   type CatalogCategory,
+  type MepPointKind,
 } from '@house-plan/shared';
-import { useEditorStore } from '../store/useEditorStore';
+import { useEditorStore, type LeftTab } from '../store/useEditorStore';
 import { CatalogThumbnail } from './CatalogThumbnail';
 import { LengthInput } from './LengthInput';
+import { MaterialsTabContent } from './MaterialsTabContent';
 
 function ToggleRow({
   label,
@@ -113,6 +121,12 @@ export function LeftSidebar() {
   const cancelPlacingCatalogItem = useEditorStore((s) => s.cancelPlacingCatalogItem);
   const openCreateCatalogModal = useEditorStore((s) => s.openCreateCatalogModal);
   const deleteCatalogItem = useEditorStore((s) => s.deleteCatalogItem);
+  const addStructuralColumn = useEditorStore((s) => s.addStructuralColumn);
+  const addDroppedCeiling = useEditorStore((s) => s.addDroppedCeiling);
+  const mepPlacementKind = useEditorStore((s) => s.mepPlacementKind);
+  const setMepPlacementKind = useEditorStore((s) => s.setMepPlacementKind);
+  const leftSidebarWidthPx = useEditorStore((s) => s.leftSidebarWidthPx);
+  const setLeftSidebarWidthPx = useEditorStore((s) => s.setLeftSidebarWidthPx);
 
   const [catalogQuery, setCatalogQuery] = useState('');
   const [catalogCategory, setCatalogCategory] = useState<'all' | CatalogCategory>('all');
@@ -177,44 +191,45 @@ export function LeftSidebar() {
     : null;
 
   return (
-    <aside className="z-20 flex h-full w-[260px] shrink-0 flex-col border-r border-[#E5E2DC] bg-[#F7F6F3]">
-      {/* Segmented Workspace Tabs + Collapse button */}
-      <div className="flex items-center gap-1.5 border-b border-[#E5E2DC] px-3 py-2.5">
-        <div className="grid flex-1 grid-cols-3 gap-0.5 rounded-lg bg-[#EFECE6] p-0.5">
-          <button
-            type="button"
-            onClick={() => setLeftTab('floors')}
-            className={`rounded-md py-1 text-[11.5px] font-medium transition-all ${
-              leftTab === 'floors'
-                ? 'bg-[#FFFFFF] text-[#18181B] shadow-xs'
-                : 'text-[#57534E] hover:text-[#18181B]'
-            }`}
-          >
-            Floors
-          </button>
-          <button
-            type="button"
-            onClick={() => setLeftTab('blueprint')}
-            className={`rounded-md py-1 text-[11.5px] font-medium transition-all ${
-              leftTab === 'blueprint'
-                ? 'bg-[#FFFFFF] text-[#18181B] shadow-xs'
-                : 'text-[#57534E] hover:text-[#18181B]'
-            }`}
-          >
-            Blueprint
-          </button>
-          <button
-            type="button"
-            onClick={() => setLeftTab('catalog')}
-            className={`rounded-md py-1 text-[11.5px] font-medium transition-all ${
-              leftTab === 'catalog'
-                ? 'bg-[#FFFFFF] text-[#18181B] shadow-xs'
-                : 'text-[#57534E] hover:text-[#18181B]'
-            }`}
-          >
-            Catalog
-          </button>
-        </div>
+    <aside
+      style={{ width: `${leftSidebarWidthPx}px` }}
+      className="relative z-20 flex h-full shrink-0 flex-col border-r border-[#E5E2DC] bg-[#F7F6F3]"
+    >
+      {/* Draggable right-edge resize handle */}
+      <div
+        role="separator"
+        aria-orientation="vertical"
+        title="Drag to resize sidebar"
+        onMouseDown={(e) => {
+          e.preventDefault();
+          const startX = e.clientX;
+          const startW = leftSidebarWidthPx;
+          const onMove = (ev: MouseEvent) => {
+            setLeftSidebarWidthPx(startW + (ev.clientX - startX));
+          };
+          const onUp = () => {
+            window.removeEventListener('mousemove', onMove);
+            window.removeEventListener('mouseup', onUp);
+          };
+          window.addEventListener('mousemove', onMove);
+          window.addEventListener('mouseup', onUp);
+        }}
+        className="absolute top-0 right-0 z-30 h-full w-1.5 cursor-col-resize bg-transparent transition-colors hover:bg-[#2F5FD0]/35"
+      />
+      {/* Workspace Panel Dropdown + Collapse button */}
+      <div className="flex items-center gap-1.5 border-b border-[#E5E2DC] px-2.5 py-2">
+        <select
+          aria-label="Sidebar Panel"
+          data-testid="left-panel-select"
+          value={leftTab}
+          onChange={(e) => setLeftTab(e.target.value as LeftTab)}
+          className="flex-1 rounded-lg border border-[#E5E2DC] bg-[#FFFFFF] px-2.5 py-1.5 text-[12.5px] font-semibold text-[#18181B] shadow-xs transition-colors hover:border-[#D4D0C7] focus:border-[#2F5FD0] focus:outline-none"
+        >
+          <option value="floors">Floors &amp; Structure</option>
+          <option value="blueprint">Blueprint Underlay</option>
+          <option value="catalog">Furniture Catalog</option>
+          <option value="materials">PBR Materials</option>
+        </select>
         <button
           type="button"
           onClick={toggleLeftSidebar}
@@ -227,8 +242,10 @@ export function LeftSidebar() {
       </div>
 
       {/* Scrollable Active Tab Content */}
-      <div className="flex-1 overflow-y-auto px-3 py-3">
-        {leftTab === 'catalog' ? (
+      <div className={`flex-1 overflow-y-auto ${leftTab === 'materials' ? '' : 'px-3 py-3'}`}>
+        {leftTab === 'materials' ? (
+          <MaterialsTabContent />
+        ) : leftTab === 'catalog' ? (
           <div className="space-y-2.5">
             <div className="relative">
               <Search className="pointer-events-none absolute top-2 left-2.5 h-3.5 w-3.5 text-[#8C877E]" />
@@ -472,6 +489,88 @@ export function LeftSidebar() {
                 onChangeMm={(mm) => updateActiveFloorMeta({ slabThicknessMm: mm })}
               />
             </div>
+
+            {/* Phase 4: Architectural Elements (Structural Columns & Dropped Ceilings) */}
+            <div className="space-y-2 border-t border-[#E5E2DC] pt-3">
+              <div className="text-[11px] font-semibold tracking-[0.06em] text-[#57534E] uppercase">
+                Structure & Ceilings
+              </div>
+              <div className="grid grid-cols-2 gap-1.5">
+                <button
+                  type="button"
+                  data-testid="add-column-btn"
+                  onClick={() => addStructuralColumn()}
+                  className="flex items-center justify-center gap-1 rounded-lg border border-[#E5E2DC] bg-[#FFFFFF] px-2 py-1.5 text-[11px] font-medium text-[#18181B] hover:border-[#2F5FD0] hover:text-[#2F5FD0]"
+                >
+                  <Columns2 className="h-3.5 w-3.5" />
+                  + Pillar
+                </button>
+                <button
+                  type="button"
+                  data-testid="add-soffit-btn"
+                  onClick={() => addDroppedCeiling()}
+                  className="flex items-center justify-center gap-1 rounded-lg border border-[#E5E2DC] bg-[#FFFFFF] px-2 py-1.5 text-[11px] font-medium text-[#18181B] hover:border-[#2F5FD0] hover:text-[#2F5FD0]"
+                >
+                  <SquareStack className="h-3.5 w-3.5" />
+                  + Soffit
+                </button>
+              </div>
+              {((activeFloor.columns?.length ?? 0) > 0 || (activeFloor.droppedCeilings?.length ?? 0) > 0) && (
+                <div className="flex items-center justify-between text-[10.5px] font-mono tabular-nums text-[#8C877E]">
+                  <span>{activeFloor.columns?.length ?? 0} pillars</span>
+                  <span>{activeFloor.droppedCeilings?.length ?? 0} soffits</span>
+                </div>
+              )}
+            </div>
+
+            {/* Phase 4: Technical MEP Node Palette (visible when MEP layer is active) */}
+            {display.showMepLayer && (
+              <div className="space-y-2 border-t border-[#E5E2DC] pt-3">
+                <div className="flex items-center justify-between">
+                  <span className="text-[11px] font-semibold tracking-[0.06em] text-[#2F5FD0] uppercase">
+                    MEP Technical Nodes
+                  </span>
+                  <span className="font-mono text-[10px] tabular-nums text-[#8C877E]">
+                    {activeFloor.mepPoints?.length ?? 0} pts
+                  </span>
+                </div>
+                <div className="grid grid-cols-2 gap-1.5">
+                  {(
+                    [
+                      ['outlet', 'Outlet', Zap],
+                      ['switch', 'Switch', Zap],
+                      ['ceiling_light', 'Ceiling Lt', Lightbulb],
+                      ['ac_indoor', 'Split AC', Wind],
+                      ['water_supply', 'Water', Droplets],
+                      ['drain', 'Drain', Droplets],
+                    ] as Array<[MepPointKind, string, typeof Zap]>
+                  ).map(([kind, label, Icon]) => {
+                    const active = mepPlacementKind === kind;
+                    return (
+                      <button
+                        key={kind}
+                        type="button"
+                        data-testid={`mep-palette-${kind}`}
+                        onClick={() => setMepPlacementKind(active ? null : kind)}
+                        className={`flex items-center gap-1.5 rounded-lg border px-2 py-1.5 text-[11px] font-medium transition ${
+                          active
+                            ? 'border-[#2F5FD0] bg-[#EDF2FA] text-[#2F5FD0]'
+                            : 'border-[#E5E2DC] bg-[#FFFFFF] text-[#18181B] hover:border-[#D4D0C7]'
+                        }`}
+                      >
+                        <Icon className="h-3.5 w-3.5 shrink-0" />
+                        <span className="truncate">{label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+                {mepPlacementKind && (
+                  <p className="text-[10.5px] text-[#2F5FD0]">
+                    Click any wall or floor to place <strong>{mepPlacementKind.replace('_', ' ')}</strong> (Esc to cancel).
+                  </p>
+                )}
+              </div>
+            )}
           </div>
         ) : (
           /* Blueprint Underlay Tab */
@@ -703,6 +802,11 @@ export function LeftSidebar() {
           label="Ghost Floor Below"
           checked={display.ghostFloorBelow}
           onChange={(v) => setDisplayOption('ghostFloorBelow', v)}
+        />
+        <ToggleRow
+          label="Cutaway Walls"
+          checked={display.cutawayWalls}
+          onChange={(v) => setDisplayOption('cutawayWalls', v)}
         />
         <ToggleRow
           label="Door Swings"

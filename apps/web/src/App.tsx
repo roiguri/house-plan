@@ -6,8 +6,10 @@ import { ProjectsDashboard } from './components/ProjectsDashboard';
 import { TopToolbar } from './components/TopToolbar';
 import { LeftSidebar } from './components/LeftSidebar';
 import { RightInspector } from './components/RightInspector';
+import { LightingStudyPanel, WalkthroughHud } from './components/LightingStudyPanel';
 import { BomDrawer } from './components/BomDrawer';
 import { CreateCatalogItemModal } from './components/CreateCatalogItemModal';
+import { CustomMaterialModal } from './components/CustomMaterialModal';
 import { CalibrationModal } from './components/CalibrationModal';
 import { BottomHintBar } from './components/BottomHintBar';
 import { EmptyCanvasOverlay } from './components/EmptyCanvasOverlay';
@@ -95,10 +97,18 @@ function StudioWorkspace() {
           store.setCommandPaletteOpen(false);
         } else if (store.shortcutsOpen) {
           store.setShortcutsOpen(false);
+        } else if (store.customMaterialModalOpen) {
+          store.setCustomMaterialModalOpen(false);
         } else if (store.phoneSyncOpen) {
           store.setPhoneSyncOpen(false);
         } else if (store.createCatalogModalOpen) {
           store.closeCreateCatalogModal();
+        } else if (store.cameraMode === 'walk') {
+          store.setCameraMode('orbit');
+        } else if (store.activePaintMaterialId) {
+          store.setActivePaintMaterialId(null);
+        } else if (store.mepPlacementKind) {
+          store.setMepPlacementKind(null);
         } else if (store.placingCatalogItemId) {
           store.cancelPlacingCatalogItem();
         } else if (store.activeTool === 'measure' && store.measureStart) {
@@ -145,6 +155,21 @@ function StudioWorkspace() {
         return;
       }
 
+      // Arrow-key nudging for selected furniture/column/soffit/light/MEP (not in walkthrough mode)
+      if (
+        store.cameraMode !== 'walk' &&
+        store.selection &&
+        ['item', 'column', 'soffit', 'light', 'mep'].includes(store.selection.kind) &&
+        (e.key === 'ArrowUp' || e.key === 'ArrowDown' || e.key === 'ArrowLeft' || e.key === 'ArrowRight')
+      ) {
+        e.preventDefault();
+        const stepMm = e.shiftKey ? 10 : store.display.gridSnapEnabled ? store.display.gridStepMm : 50;
+        const dx = e.key === 'ArrowRight' ? stepMm : e.key === 'ArrowLeft' ? -stepMm : 0;
+        const dz = e.key === 'ArrowDown' ? stepMm : e.key === 'ArrowUp' ? -stepMm : 0;
+        store.nudgeSelectedItem(dx, dz);
+        return;
+      }
+
       if (e.metaKey || e.ctrlKey || e.altKey) return;
 
       switch (e.key.toLowerCase()) {
@@ -184,6 +209,9 @@ function StudioWorkspace() {
         case '2':
           store.setCameraMode('top');
           break;
+        case '3':
+          store.setCameraMode('walk');
+          break;
         case 'f':
           store.triggerFitCamera();
           break;
@@ -205,6 +233,7 @@ function StudioWorkspace() {
           <StudioCanvas />
           <EmptyCanvasOverlay />
           <CalibrationModal />
+          <WalkthroughHud />
           {!zenMode && <BottomHintBar />}
 
           {zenMode && (
@@ -220,12 +249,14 @@ function StudioWorkspace() {
         </main>
 
         {!zenMode && <RightInspector />}
+        {!zenMode && <LightingStudyPanel />}
         {!zenMode && <BomDrawer />}
       </div>
 
       <CommandPalette />
       <ShortcutsModal />
       <CreateCatalogItemModal />
+      <CustomMaterialModal />
       <PhoneSyncModal />
     </div>
   );

@@ -18,8 +18,10 @@ import {
   Scissors,
   Smartphone,
   Square,
+  Sun,
   Trash2,
   Undo2,
+  Zap,
 } from 'lucide-react';
 import {
   computeVariantBom,
@@ -78,6 +80,10 @@ export function TopToolbar() {
   const setShortcutsOpen = useEditorStore((s) => s.setShortcutsOpen);
   const toggleZenMode = useEditorStore((s) => s.toggleZenMode);
   const setBomDrawerOpen = useEditorStore((s) => s.setBomDrawerOpen);
+  const lightingPanelOpen = useEditorStore((s) => s.lightingPanelOpen);
+  const setLightingPanelOpen = useEditorStore((s) => s.setLightingPanelOpen);
+  const showMepLayer = useEditorStore((s) => s.display.showMepLayer);
+  const setDisplayOption = useEditorStore((s) => s.setDisplayOption);
   const setPhoneSyncOpen = useEditorStore((s) => s.setPhoneSyncOpen);
   const pendingMobileCount = useEditorStore(
     (s) => s.mobileInbox.filter((m) => m.status === 'pending').length,
@@ -439,7 +445,7 @@ export function TopToolbar() {
             type="button"
             onClick={() => setCameraMode('orbit')}
             aria-pressed={cameraMode === 'orbit'}
-            className={`rounded-md px-2 py-1 text-[11.5px] font-medium transition-all ${
+            className={`rounded-md px-1.5 py-1 text-[11px] font-medium transition-all ${
               cameraMode === 'orbit'
                 ? 'bg-[#FFFFFF] text-[#18181B] shadow-xs'
                 : 'text-[#57534E] hover:text-[#18181B]'
@@ -451,7 +457,7 @@ export function TopToolbar() {
             type="button"
             onClick={() => setCameraMode('top')}
             aria-pressed={cameraMode === 'top'}
-            className={`rounded-md px-2 py-1 text-[11.5px] font-medium transition-all ${
+            className={`rounded-md px-1.5 py-1 text-[11px] font-medium transition-all ${
               cameraMode === 'top'
                 ? 'bg-[#FFFFFF] text-[#18181B] shadow-xs'
                 : 'text-[#57534E] hover:text-[#18181B]'
@@ -459,7 +465,55 @@ export function TopToolbar() {
           >
             Plan
           </button>
+          <button
+            type="button"
+            data-testid="camera-mode-walk"
+            onClick={() => setCameraMode('walk')}
+            aria-pressed={cameraMode === 'walk'}
+            title="Eye-Level Walkthrough (3)"
+            className={`rounded-md px-1.5 py-1 text-[11px] font-medium transition-all ${
+              cameraMode === 'walk'
+                ? 'bg-[#FFFFFF] text-[#2F5FD0] shadow-xs'
+                : 'text-[#57534E] hover:text-[#18181B]'
+            }`}
+          >
+            Walk
+          </button>
         </div>
+
+        <button
+          type="button"
+          data-testid="toggle-lighting-btn"
+          onClick={() => setLightingPanelOpen(!lightingPanelOpen)}
+          title="Lighting & Sun Study"
+          aria-label="Lighting & Sun Study"
+          aria-pressed={lightingPanelOpen}
+          className={`flex h-8 items-center gap-1 rounded-md border px-2 text-[11px] font-medium transition-colors ${
+            lightingPanelOpen
+              ? 'border-[#D97706] bg-[#FEF3C7] text-[#B45309]'
+              : 'border-[#E5E2DC] bg-[#FFFFFF] text-[#57534E] hover:bg-[#F7F6F3] hover:text-[#18181B]'
+          }`}
+        >
+          <Sun className="h-3.5 w-3.5" />
+          <span className="hidden min-[1340px]:inline">Lights</span>
+        </button>
+
+        <button
+          type="button"
+          data-testid="toggle-mep-btn"
+          onClick={() => setDisplayOption('showMepLayer', !showMepLayer)}
+          title="Toggle Technical MEP Layer (Outlets, AC, Plumbing)"
+          aria-label="Toggle MEP Layer"
+          aria-pressed={showMepLayer}
+          className={`flex h-8 items-center gap-1 rounded-md border px-2 text-[11px] font-medium transition-colors ${
+            showMepLayer
+              ? 'border-[#2F5FD0] bg-[#EDF2FA] text-[#2F5FD0]'
+              : 'border-[#E5E2DC] bg-[#FFFFFF] text-[#57534E] hover:bg-[#F7F6F3] hover:text-[#18181B]'
+          }`}
+        >
+          <Zap className="h-3.5 w-3.5" />
+          <span>MEP</span>
+        </button>
 
         <button
           type="button"
@@ -488,7 +542,7 @@ export function TopToolbar() {
             }`}
           />
           <span className="font-mono-num whitespace-nowrap">
-            BOM · {formatPriceCents(activeBom.totalPricedCents, activeBom.currency)}
+            BOM<span className="hidden min-[1400px]:inline"> · {formatPriceCents(activeBom.totalPricedCents, activeBom.currency)}</span>
           </span>
         </button>
 

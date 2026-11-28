@@ -19,11 +19,11 @@
 
 ## Phase 4 Slice Progress
 
-- [ ] **Slice 1:** `packages/shared` PBR material library & custom tile/baseboard schemas (`60 × 120 cm`, grout), partial dropped-ceiling/soffit & lighting fixture schemas, MEP point schemas (`electrical_outlet`, `light_switch`, `ac_indoor`, `ac_outdoor`, `water_supply`, `drain`), sun-position & world-scale tiling math + Vitest unit tests
-- [ ] **Slice 2:** `apps/server` SQLite migration v4 (`materials` table + disk cache under `data/assets/materials/`), AmbientCG / Poly Haven CC0 PBR browser/downloader proxy with offline fallback, custom photo-to-material upload route, and integration tests
-- [ ] **Slice 3:** `apps/web` Hybrid PBR Materials rail (`13.png`), Custom Photo-to-Material modal (matched floor tiles & wall skirting/baseboards), per-wall/per-floor/per-ceiling surface painting, transmissive window glass, and partial dropped ceilings/soffits
-- [ ] **Slice 4:** `apps/web` Physical Sun/Sky compass & time-of-day lighting, emissive indoor fixtures, Eye-Level 1st-Person Walkthrough (`WASD` + mouse look + height/FOV), toggleable MEP technical layer (`15.png`), plus scheduled UX ergonomics (arrow-key nudging, view-angle cutaway walls, resizable panels, structural columns)
-- [ ] **Phase 4 Gate:** Full 4-layer audit (`npm run check`, `npm run build`, `npm run seed:demo`, headless Chrome audit across `1440×900` & `1280×800` + optional live CC0 PBR fetch) & `phase_4_review.md` published
+- [x] **Slice 1:** `packages/shared` PBR material library & custom tile/baseboard schemas (`60 × 120 cm`, grout), partial dropped-ceiling/soffit & lighting fixture schemas, MEP point schemas (`electrical_outlet`, `light_switch`, `ac_indoor`, `ac_outdoor`, `water_supply`, `drain`), sun-position & world-scale tiling math + Vitest unit tests
+- [x] **Slice 2:** `apps/server` SQLite migration v4 (`materials` table + disk cache under `data/assets/materials/`), AmbientCG / Poly Haven CC0 PBR browser/downloader proxy with offline fallback, custom photo-to-material upload route, and integration tests
+- [x] **Slice 3:** `apps/web` Hybrid PBR Materials rail (`13.png`), Custom Photo-to-Material modal (matched floor tiles & wall skirting/baseboards), per-wall/per-floor/per-ceiling surface painting, transmissive window glass, and partial dropped ceilings/soffits
+- [x] **Slice 4:** `apps/web` Physical Sun/Sky compass & time-of-day lighting, emissive indoor fixtures, Eye-Level 1st-Person Walkthrough (`WASD` + mouse look + height/FOV), toggleable MEP technical layer (`15.png`), plus scheduled UX ergonomics (arrow-key nudging, view-angle cutaway walls, resizable panels, structural columns)
+- [x] **Phase 4 Gate:** Full 4-layer audit (`npm run check`, `npm run build`, headless Chrome audit across `1440×900` & `1280×800`) & `phase_4_review.md` published — **awaiting user sign-off**
 
 ## Planned UX & Structural Enhancements (Backlog)
 

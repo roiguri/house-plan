@@ -16,6 +16,7 @@ import {
   computeStairMetrics,
   computeVariantBom,
   detectRooms,
+  evaluateMepWetClearance,
   formatArea,
   formatLength,
   formatPriceCents,
@@ -48,6 +49,18 @@ export function RightInspector() {
   const openCreateCatalogModal = useEditorStore((s) => s.openCreateCatalogModal);
   const catalogItems = useEditorStore((s) => s.catalogItems);
   const setRoomName = useEditorStore((s) => s.setRoomName);
+  const setRoomFinish = useEditorStore((s) => s.setRoomFinish);
+  const materials = useEditorStore((s) => s.materials);
+  const updateStructuralColumn = useEditorStore((s) => s.updateStructuralColumn);
+  const deleteStructuralColumn = useEditorStore((s) => s.deleteStructuralColumn);
+  const updateDroppedCeiling = useEditorStore((s) => s.updateDroppedCeiling);
+  const deleteDroppedCeiling = useEditorStore((s) => s.deleteDroppedCeiling);
+  const updateLightFixture = useEditorStore((s) => s.updateLightFixture);
+  const deleteLightFixture = useEditorStore((s) => s.deleteLightFixture);
+  const updateMepPoint = useEditorStore((s) => s.updateMepPoint);
+  const deleteMepPoint = useEditorStore((s) => s.deleteMepPoint);
+  const rightInspectorWidthPx = useEditorStore((s) => s.rightInspectorWidthPx);
+  const setRightInspectorWidthPx = useEditorStore((s) => s.setRightInspectorWidthPx);
 
   const activeFloor =
     project?.floors.find((f) => f.id === project.activeFloorId) ?? project?.floors[0] ?? null;
@@ -86,8 +99,35 @@ export function RightInspector() {
     selection.kind === 'item'
       ? getFloorPlacedItems(project, activeFloor.id).find((i) => i.id === selection.id) ?? null
       : null;
+  const selectedColumn =
+    selection.kind === 'column'
+      ? (activeFloor.columns ?? []).find((c) => c.id === selection.id) ?? null
+      : null;
+  const selectedSoffit =
+    selection.kind === 'soffit'
+      ? (activeFloor.droppedCeilings ?? []).find((z) => z.id === selection.id) ?? null
+      : null;
+  const selectedLight =
+    selection.kind === 'light'
+      ? (activeFloor.lights ?? []).find((l) => l.id === selection.id) ?? null
+      : null;
+  const selectedMep =
+    selection.kind === 'mep'
+      ? (activeFloor.mepPoints ?? []).find((m) => m.id === selection.id) ?? null
+      : null;
 
-  if (!selectedWall && !selectedOpening && !selectedStair && !selectedCutout && !selectedRoom && !selectedItem) {
+  if (
+    !selectedWall &&
+    !selectedOpening &&
+    !selectedStair &&
+    !selectedCutout &&
+    !selectedRoom &&
+    !selectedItem &&
+    !selectedColumn &&
+    !selectedSoffit &&
+    !selectedLight &&
+    !selectedMep
+  ) {
     return null;
   }
 
@@ -105,9 +145,26 @@ export function RightInspector() {
           ? 'Slab Cutout'
           : selectedItem
             ? selectedItem.name
-            : 'Room Details';
+            : selectedColumn
+              ? selectedColumn.label || 'Structural Pillar'
+              : selectedSoffit
+                ? selectedSoffit.name
+                : selectedLight
+                  ? selectedLight.name
+                  : selectedMep
+                    ? selectedMep.label
+                    : 'Room Details';
 
-  const lockableItem = selectedWall ?? selectedOpening ?? selectedStair ?? selectedCutout ?? selectedItem;
+  const lockableItem =
+    selectedWall ??
+    selectedOpening ??
+    selectedStair ??
+    selectedCutout ??
+    selectedItem ??
+    selectedColumn ??
+    selectedSoffit ??
+    selectedLight ??
+    selectedMep;
   const isLocked = lockableItem?.locked === true;
 
   const handleToggleLock = () => {
@@ -116,14 +173,39 @@ export function RightInspector() {
     else if (selectedStair) updateStair(selectedStair.id, { locked: !isLocked });
     else if (selectedCutout) updateSlabCutout(selectedCutout.id, { locked: !isLocked });
     else if (selectedItem) updatePlacedItem(selectedItem.id, { locked: !isLocked });
+    else if (selectedColumn) updateStructuralColumn(selectedColumn.id, { locked: !isLocked });
+    else if (selectedSoffit) updateDroppedCeiling(selectedSoffit.id, { locked: !isLocked });
+    else if (selectedLight) updateLightFixture(selectedLight.id, { locked: !isLocked });
+    else if (selectedMep) updateMepPoint(selectedMep.id, { locked: !isLocked });
   };
 
   return (
     <aside
       aria-label={title}
-      className="pointer-events-auto absolute top-0 right-0 bottom-0 z-30 flex w-[276px] flex-col border-l border-[#E5E2DC] bg-[#FFFFFF]"
-      style={{ boxShadow: 'var(--shadow-subtle)' }}
+      className="pointer-events-auto absolute top-0 right-0 bottom-0 z-30 flex flex-col border-l border-[#E5E2DC] bg-[#FFFFFF]"
+      style={{ width: `${rightInspectorWidthPx}px`, boxShadow: 'var(--shadow-subtle)' }}
     >
+      {/* Draggable left-edge resize handle */}
+      <div
+        role="separator"
+        aria-orientation="vertical"
+        title="Drag to resize inspector"
+        onMouseDown={(e) => {
+          e.preventDefault();
+          const startX = e.clientX;
+          const startW = rightInspectorWidthPx;
+          const onMove = (ev: MouseEvent) => {
+            setRightInspectorWidthPx(startW - (ev.clientX - startX));
+          };
+          const onUp = () => {
+            window.removeEventListener('mousemove', onMove);
+            window.removeEventListener('mouseup', onUp);
+          };
+          window.addEventListener('mousemove', onMove);
+          window.addEventListener('mouseup', onUp);
+        }}
+        className="absolute top-0 left-0 z-40 h-full w-1.5 cursor-col-resize bg-transparent transition-colors hover:bg-[#2F5FD0]/35"
+      />
       {/* Header */}
       <div className="flex items-center justify-between border-b border-[#E5E2DC] px-4 py-3">
         <div>
@@ -673,8 +755,440 @@ export function RightInspector() {
                 </span>
               </div>
             </div>
+
+            {/* Phase 4: Room Floor & Matched Baseboard Finishes */}
+            {(() => {
+              const ov = activeFloor.roomOverrides.find(
+                (r) =>
+                  r.id === selectedRoom.id ||
+                  Math.hypot(r.anchor.x - selectedRoom.centroid.x, r.anchor.z - selectedRoom.centroid.z) < 400,
+              );
+              return (
+                <div className="space-y-2.5 border-t border-[#E5E2DC] pt-3">
+                  <div className="text-[11px] font-semibold tracking-[0.06em] text-[#57534E] uppercase">
+                    Floor &amp; Baseboard Finishes
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-[11.5px] font-medium text-[#57534E]">
+                      Floor Surface
+                    </label>
+                    <select
+                      value={ov?.floorMaterialId ?? ''}
+                      onChange={(e) =>
+                        setRoomFinish(selectedRoom.id, selectedRoom.centroid, {
+                          floorMaterialId: e.target.value || undefined,
+                        })
+                      }
+                      className="w-full rounded-md border border-[#E5E2DC] bg-[#F7F6F3] px-2 py-1.5 text-[12px] text-[#18181B]"
+                    >
+                      <option value="">Default Warm Concrete</option>
+                      {materials.map((m) => (
+                        <option key={m.id} value={m.id}>
+                          {m.name} ({m.tileWidthMm / 10}×{m.tileHeightMm / 10} cm)
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-[11.5px] font-medium text-[#57534E]">
+                      Baseboard / Skirting
+                    </label>
+                    <select
+                      value={ov?.baseboardMaterialId ?? ''}
+                      onChange={(e) =>
+                        setRoomFinish(selectedRoom.id, selectedRoom.centroid, {
+                          baseboardMaterialId: e.target.value || undefined,
+                          baseboardHeightMm: ov?.baseboardHeightMm ?? 80,
+                        })
+                      }
+                      className="w-full rounded-md border border-[#E5E2DC] bg-[#F7F6F3] px-2 py-1.5 text-[12px] text-[#18181B]"
+                    >
+                      <option value="">Match Floor Tile</option>
+                      {materials.map((m) => (
+                        <option key={m.id} value={m.id}>
+                          {m.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <div className="mb-1 flex items-center justify-between text-[11.5px] text-[#57534E]">
+                      <span>Baseboard Height</span>
+                      <span className="font-mono text-[11px] tabular-nums text-[#18181B]">
+                        {(ov?.baseboardHeightMm ?? 0) === 0
+                          ? 'None'
+                          : `${(ov?.baseboardHeightMm ?? 80) / 10} cm`}
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-5 gap-1">
+                      {[0, 60, 80, 100, 120].map((mm) => (
+                        <button
+                          key={mm}
+                          type="button"
+                          onClick={() =>
+                            setRoomFinish(selectedRoom.id, selectedRoom.centroid, {
+                              baseboardHeightMm: mm,
+                            })
+                          }
+                          className={`rounded border py-1 font-mono text-[10.5px] tabular-nums ${
+                            (ov?.baseboardHeightMm ?? 0) === mm
+                              ? 'border-[#2F5FD0] bg-[#EDF2FA] font-semibold text-[#2F5FD0]'
+                              : 'border-[#E5E2DC] bg-[#F7F6F3] text-[#57534E]'
+                          }`}
+                        >
+                          {mm === 0 ? 'Off' : `${mm / 10}`}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+              );
+            })()}
           </div>
         )}
+
+        {/* Phase 4: Structural Column Inspector */}
+        {selectedColumn && (
+          <div className="space-y-3.5">
+            <div>
+              <label className="mb-1 block text-[12px] font-medium text-[#57534E]">Label</label>
+              <input
+                type="text"
+                disabled={isLocked}
+                value={selectedColumn.label ?? ''}
+                onChange={(e) => updateStructuralColumn(selectedColumn.id, { label: e.target.value })}
+                className="w-full rounded-md border border-[#E5E2DC] bg-[#F7F6F3] px-2.5 py-1.5 text-[12.5px] text-[#18181B]"
+              />
+            </div>
+            <LengthInput
+              label="Width"
+              valueMm={selectedColumn.widthMm}
+              unitSystem={unit}
+              minMm={100}
+              maxMm={3000}
+              stepMm={50}
+              disabled={isLocked}
+              onChangeMm={(mm) => updateStructuralColumn(selectedColumn.id, { widthMm: mm })}
+            />
+            <LengthInput
+              label="Depth"
+              valueMm={selectedColumn.depthMm}
+              unitSystem={unit}
+              minMm={100}
+              maxMm={3000}
+              stepMm={50}
+              disabled={isLocked}
+              onChangeMm={(mm) => updateStructuralColumn(selectedColumn.id, { depthMm: mm })}
+            />
+            <LengthInput
+              label="Height"
+              valueMm={selectedColumn.heightMm}
+              unitSystem={unit}
+              minMm={500}
+              maxMm={6000}
+              stepMm={50}
+              disabled={isLocked}
+              onChangeMm={(mm) => updateStructuralColumn(selectedColumn.id, { heightMm: mm })}
+            />
+            <div>
+              <label className="mb-1 block text-[12px] font-medium text-[#57534E]">Material Finish</label>
+              <select
+                disabled={isLocked}
+                value={selectedColumn.materialId ?? ''}
+                onChange={(e) =>
+                  updateStructuralColumn(selectedColumn.id, {
+                    materialId: e.target.value || undefined,
+                  })
+                }
+                className="w-full rounded-md border border-[#E5E2DC] bg-[#F7F6F3] px-2 py-1.5 text-[12px] text-[#18181B]"
+              >
+                <option value="">Default Concrete</option>
+                {materials.map((m) => (
+                  <option key={m.id} value={m.id}>
+                    {m.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <p className="text-[11px] text-[#8C877E]">Tip: Use Arrow keys to nudge pillar position.</p>
+            <div className="border-t border-[#E5E2DC] pt-3">
+              <button
+                type="button"
+                disabled={isLocked}
+                onClick={() => deleteStructuralColumn(selectedColumn.id)}
+                className="flex w-full items-center justify-center gap-1.5 rounded-lg border border-[#C83232]/25 bg-[#C83232]/8 py-2 text-[12.5px] font-medium text-[#C83232] hover:bg-[#C83232]/15 disabled:opacity-45"
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+                Delete Pillar
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* Phase 4: Dropped Ceiling / Soffit Inspector */}
+        {selectedSoffit && (
+          <div className="space-y-3.5">
+            <div>
+              <label className="mb-1 block text-[12px] font-medium text-[#57534E]">Zone Name</label>
+              <input
+                type="text"
+                disabled={isLocked}
+                value={selectedSoffit.name}
+                onChange={(e) => updateDroppedCeiling(selectedSoffit.id, { name: e.target.value })}
+                className="w-full rounded-md border border-[#E5E2DC] bg-[#F7F6F3] px-2.5 py-1.5 text-[12.5px] text-[#18181B]"
+              />
+            </div>
+            <LengthInput
+              label="Clear Height (Under Soffit)"
+              valueMm={selectedSoffit.ceilingHeightMm}
+              unitSystem={unit}
+              minMm={1800}
+              maxMm={Math.max(1900, activeFloor.ceilingHeightMm - 50)}
+              stepMm={50}
+              disabled={isLocked}
+              onChangeMm={(mm) => updateDroppedCeiling(selectedSoffit.id, { ceilingHeightMm: mm })}
+            />
+            <LengthInput
+              label="Width"
+              valueMm={selectedSoffit.widthMm}
+              unitSystem={unit}
+              minMm={200}
+              maxMm={15000}
+              stepMm={100}
+              disabled={isLocked}
+              onChangeMm={(mm) => updateDroppedCeiling(selectedSoffit.id, { widthMm: mm })}
+            />
+            <LengthInput
+              label="Depth"
+              valueMm={selectedSoffit.depthMm}
+              unitSystem={unit}
+              minMm={200}
+              maxMm={15000}
+              stepMm={100}
+              disabled={isLocked}
+              onChangeMm={(mm) => updateDroppedCeiling(selectedSoffit.id, { depthMm: mm })}
+            />
+            <p className="text-[11px] text-[#8C877E]">Tip: Use Arrow keys to reposition soffit zone.</p>
+            <div className="border-t border-[#E5E2DC] pt-3">
+              <button
+                type="button"
+                disabled={isLocked}
+                onClick={() => deleteDroppedCeiling(selectedSoffit.id)}
+                className="flex w-full items-center justify-center gap-1.5 rounded-lg border border-[#C83232]/25 bg-[#C83232]/8 py-2 text-[12.5px] font-medium text-[#C83232] hover:bg-[#C83232]/15 disabled:opacity-45"
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+                Delete Soffit
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* Phase 4: Indoor Light Fixture Inspector */}
+        {selectedLight && (
+          <div className="space-y-3.5">
+            <div>
+              <label className="mb-1 block text-[12px] font-medium text-[#57534E]">Fixture Name</label>
+              <input
+                type="text"
+                disabled={isLocked}
+                value={selectedLight.name}
+                onChange={(e) => updateLightFixture(selectedLight.id, { name: e.target.value })}
+                className="w-full rounded-md border border-[#E5E2DC] bg-[#F7F6F3] px-2.5 py-1.5 text-[12.5px] text-[#18181B]"
+              />
+            </div>
+            <label className="flex items-center justify-between text-[12px] font-medium text-[#18181B]">
+              <span>Fixture Enabled</span>
+              <input
+                type="checkbox"
+                checked={selectedLight.enabled}
+                onChange={(e) => updateLightFixture(selectedLight.id, { enabled: e.target.checked })}
+                className="accent-[#2F5FD0]"
+              />
+            </label>
+            <div>
+              <div className="mb-1 flex items-center justify-between text-[12px] text-[#57534E]">
+                <span>Color Temperature</span>
+                <span className="font-mono text-[11.5px] tabular-nums text-[#18181B]">
+                  {selectedLight.kelvin}K
+                </span>
+              </div>
+              <input
+                type="range"
+                min={2200}
+                max={6000}
+                step={100}
+                disabled={isLocked}
+                value={selectedLight.kelvin}
+                onChange={(e) => updateLightFixture(selectedLight.id, { kelvin: Number(e.target.value) })}
+                className="w-full accent-[#2F5FD0]"
+              />
+              <div className="mt-1 grid grid-cols-3 gap-1">
+                {[
+                  { k: 2700, label: 'Warm 2700K' },
+                  { k: 3000, label: 'Soft 3000K' },
+                  { k: 4000, label: 'Neutral 4K' },
+                ].map((p) => (
+                  <button
+                    key={p.k}
+                    type="button"
+                    onClick={() => updateLightFixture(selectedLight.id, { kelvin: p.k })}
+                    className="rounded border border-[#E5E2DC] bg-[#F7F6F3] py-0.5 text-[10px] font-medium text-[#57534E] hover:border-[#2F5FD0]"
+                  >
+                    {p.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <div>
+              <div className="mb-1 flex items-center justify-between text-[12px] text-[#57534E]">
+                <span>Brightness</span>
+                <span className="font-mono text-[11.5px] tabular-nums text-[#18181B]">
+                  {selectedLight.lumens} lm
+                </span>
+              </div>
+              <input
+                type="range"
+                min={100}
+                max={4000}
+                step={50}
+                disabled={isLocked}
+                value={selectedLight.lumens}
+                onChange={(e) => updateLightFixture(selectedLight.id, { lumens: Number(e.target.value) })}
+                className="w-full accent-[#2F5FD0]"
+              />
+            </div>
+            <LengthInput
+              label="Mounting Elevation"
+              valueMm={selectedLight.elevationMm}
+              unitSystem={unit}
+              minMm={200}
+              maxMm={activeFloor.ceilingHeightMm}
+              stepMm={50}
+              disabled={isLocked}
+              onChangeMm={(mm) => updateLightFixture(selectedLight.id, { elevationMm: mm })}
+            />
+            <div className="border-t border-[#E5E2DC] pt-3">
+              <button
+                type="button"
+                disabled={isLocked}
+                onClick={() => deleteLightFixture(selectedLight.id)}
+                className="flex w-full items-center justify-center gap-1.5 rounded-lg border border-[#C83232]/25 bg-[#C83232]/8 py-2 text-[12.5px] font-medium text-[#C83232] hover:bg-[#C83232]/15 disabled:opacity-45"
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+                Delete Fixture
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* Phase 4: Technical MEP Point Inspector */}
+        {selectedMep && (() => {
+          const wetConflicts = evaluateMepWetClearance(activeFloor.mepPoints ?? []).filter(
+            (c) => c.outletId === selectedMep.id || c.waterId === selectedMep.id,
+          );
+          return (
+            <div className="space-y-3.5" data-testid="mep-inspector">
+              <div>
+                <label className="mb-1 block text-[12px] font-medium text-[#57534E]">Point Label</label>
+                <input
+                  type="text"
+                  disabled={isLocked}
+                  value={selectedMep.label}
+                  onChange={(e) => updateMepPoint(selectedMep.id, { label: e.target.value })}
+                  className="w-full rounded-md border border-[#E5E2DC] bg-[#F7F6F3] px-2.5 py-1.5 text-[12.5px] text-[#18181B]"
+                />
+              </div>
+
+              <LengthInput
+                label="Mounting Height (from Floor)"
+                valueMm={selectedMep.elevationMm}
+                unitSystem={unit}
+                minMm={0}
+                maxMm={activeFloor.ceilingHeightMm}
+                stepMm={50}
+                disabled={isLocked}
+                onChangeMm={(mm) => updateMepPoint(selectedMep.id, { elevationMm: mm })}
+              />
+
+              <div className="grid grid-cols-3 gap-1">
+                {[
+                  { mm: 300, label: '+30 cm' },
+                  { mm: 1050, label: '+105 cm' },
+                  { mm: 2200, label: '+220 cm' },
+                ].map((p) => (
+                  <button
+                    key={p.mm}
+                    type="button"
+                    disabled={isLocked}
+                    onClick={() => updateMepPoint(selectedMep.id, { elevationMm: p.mm })}
+                    className={`rounded border py-1 font-mono text-[10.5px] tabular-nums ${
+                      selectedMep.elevationMm === p.mm
+                        ? 'border-[#2F5FD0] bg-[#EDF2FA] font-semibold text-[#2F5FD0]'
+                        : 'border-[#E5E2DC] bg-[#F7F6F3] text-[#57534E]'
+                    }`}
+                  >
+                    {p.label}
+                  </button>
+                ))}
+              </div>
+
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <label className="mb-1 block text-[11px] font-medium text-[#57534E]">Circuit</label>
+                  <input
+                    type="text"
+                    disabled={isLocked}
+                    value={selectedMep.circuit ?? ''}
+                    onChange={(e) => updateMepPoint(selectedMep.id, { circuit: e.target.value })}
+                    placeholder="C-04"
+                    className="w-full rounded-md border border-[#E5E2DC] bg-[#F7F6F3] px-2 py-1 font-mono text-[11.5px] text-[#18181B]"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-[11px] font-medium text-[#57534E]">Spec</label>
+                  <input
+                    type="text"
+                    disabled={isLocked}
+                    value={selectedMep.spec ?? ''}
+                    onChange={(e) => updateMepPoint(selectedMep.id, { spec: e.target.value })}
+                    placeholder="16A GFCI"
+                    className="w-full rounded-md border border-[#E5E2DC] bg-[#F7F6F3] px-2 py-1 text-[11.5px] text-[#18181B]"
+                  />
+                </div>
+              </div>
+
+              {/* IEC 60 cm Wet-Zone Clearance Check */}
+              {wetConflicts.length > 0 ? (
+                <div className="flex items-start gap-2 rounded-lg border border-[#C83232]/30 bg-[#C83232]/8 p-2.5 text-[11.5px] text-[#C83232]">
+                  <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+                  <div>
+                    <div className="font-semibold">Wet-Zone Clearance Alert</div>
+                    <div>
+                      Only <span className="font-mono font-semibold">{Math.round(wetConflicts[0]!.distanceMm / 10)} cm</span> from wet point (IEC requires &gt; 60 cm).
+                    </div>
+                  </div>
+                </div>
+              ) : (
+                <div className="flex items-center gap-1.5 rounded-lg border border-[#1E7F5C]/25 bg-[#1E7F5C]/8 px-2.5 py-2 text-[11.5px] font-medium text-[#1E7F5C]">
+                  <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
+                  Wet-Zone Clearance OK (&gt; 60 cm)
+                </div>
+              )}
+
+              <div className="border-t border-[#E5E2DC] pt-3">
+                <button
+                  type="button"
+                  disabled={isLocked}
+                  onClick={() => deleteMepPoint(selectedMep.id)}
+                  className="flex w-full items-center justify-center gap-1.5 rounded-lg border border-[#C83232]/25 bg-[#C83232]/8 py-2 text-[12.5px] font-medium text-[#C83232] hover:bg-[#C83232]/15 disabled:opacity-45"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                  Delete MEP Point
+                </button>
+              </div>
+            </div>
+          );
+        })()}
 
         {selectedItem && (() => {
           const activeVariant = getActiveVariant(project);

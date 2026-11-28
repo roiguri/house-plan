@@ -154,12 +154,15 @@ function SingleOpeningMesh({
           <mesh position={[0, sillM + heightM * 0.5, 0]} onClick={selectHandler}>
             <boxGeometry args={[Math.max(0.1, widthM - frameThickness * 2), Math.max(0.1, heightM - frameThickness * 2), 0.016]} />
             <meshPhysicalMaterial
-              color={selected ? '#D7E8FB' : '#E7F1F8'}
+              color={selected ? '#D7E8FB' : '#EEF6FB'}
               transparent
-              opacity={0.38}
-              roughness={0.08}
-              metalness={0.05}
-              reflectivity={0.9}
+              opacity={0.42}
+              transmission={0.78}
+              ior={1.5}
+              thickness={0.02}
+              roughness={0.06}
+              metalness={0.02}
+              reflectivity={0.92}
               depthWrite={false}
             />
           </mesh>

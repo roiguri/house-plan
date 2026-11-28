@@ -124,6 +124,8 @@ export function SceneHtmlOverlay() {
   const showRoomAreas = useEditorStore((s) => s.display.showRoomAreas);
   const showClearances = useEditorStore((s) => s.display.showClearances);
   const activeTool = useEditorStore((s) => s.activeTool);
+  const activePaintMaterialId = useEditorStore((s) => s.activePaintMaterialId);
+  const mepPlacementKind = useEditorStore((s) => s.mepPlacementKind);
   const measureStart = useEditorStore((s) => s.measureStart);
   const measureEnd = useEditorStore((s) => s.measureEnd);
   const measureHover = useEditorStore((s) => s.measureHover);
@@ -246,7 +248,7 @@ export function SceneHtmlOverlay() {
             <ProjectedPin
               key={room.id}
               position={[room.centroid.x * MM_TO_M, roomLabelYM, room.centroid.z * MM_TO_M]}
-              interactive={activeTool === 'select'}
+              interactive={activeTool === 'select' && !activePaintMaterialId && !mepPlacementKind}
             >
               <button
                 type="button"

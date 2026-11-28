@@ -28,15 +28,15 @@
 - [x] Fastify `inject()` integration tests (`phase4.test.ts`) + optional live CC0 fetch smoke test
 
 ### Slice 3 — `apps/web` Hybrid PBR Materials Rail (`13.png`), Custom Tiles & Dropped Ceilings
-- [ ] Add docked **Materials** sidebar tab (`Procedural` / `CC0 Library` / `My Samples` swatches matching `13-studio-pbr-materials-custom-tile.png`) and **Custom Photo-to-Material** modal (`width × height cm`, grout width, roughness)
-- [ ] Enable 1-click painting of wall interior/exterior faces, room floors, **matched wall baseboards/skirting**, ceilings, and **partial dropped-ceiling soffits** over selected room sub-zones, plus realistic transmissive window glass
-- [ ] Add Structural Column / Boxed-In Corner Pillar primitive integrating cleanly with corner/wall snapping & clearance alerts
+- [x] Add docked **Materials** sidebar tab (`Procedural` / `CC0 Library` / `My Samples` swatches matching `13-studio-pbr-materials-custom-tile.png`) and **Custom Photo-to-Material** modal (`width × height cm`, grout width, roughness)
+- [x] Enable 1-click painting of wall interior/exterior faces, room floors, **matched wall baseboards/skirting**, ceilings, and **partial dropped-ceiling soffits** over selected room sub-zones, plus realistic transmissive window glass
+- [x] Add Structural Column / Boxed-In Corner Pillar primitive integrating cleanly with corner/wall snapping & clearance alerts
 
 ### Slice 4 — `apps/web` Lighting, 1st-Person Walkthrough (`14.png`), MEP Layer (`15.png`) & UX Ergonomics
-- [ ] Physical Sun/Sky controls (Compass North rotation, time-of-day slider, intensity) + working indoor light fixtures (recessed spots, pendants, sconces, LED strips with lumens & Kelvin) with ACES Filmic tone mapping
-- [ ] **Eye-Level 1st-Person Walkthrough** camera mode (`WASD` movement, drag/pointer-lock look, configurable eye height `mm` and FOV `°`)
-- [ ] Toggleable **Technical / MEP Layer** (`15-studio-mep-technical-layer.png`) for outlets, switches, AC units, and water/drain markers with exact `offsetMm` & `elevationMm` readouts and 2D/3D visibility toggle
-- [ ] Scheduled Phase 2 UX ergonomics: arrow-key furniture nudging (`↑/↓/←/→` with undo batching), view-angle cutaway walls toggle, and horizontal drag-resize handles on docked panels (Catalog, Inspector, BOM Drawer)
+- [x] Physical Sun/Sky controls (Compass North rotation, time-of-day slider, intensity) + working indoor light fixtures (recessed spots, pendants, sconces, LED strips with lumens & Kelvin) with ACES Filmic tone mapping
+- [x] **Eye-Level 1st-Person Walkthrough** camera mode (`WASD` movement, drag/pointer-lock look, configurable eye height `mm` and FOV `°`)
+- [x] Toggleable **Technical / MEP Layer** (`15-studio-mep-technical-layer.png`) for outlets, switches, AC units, and water/drain markers with exact `offsetMm` & `elevationMm` readouts and 2D/3D visibility toggle
+- [x] Scheduled Phase 2 UX ergonomics: arrow-key furniture nudging (`↑/↓/←/→` with undo batching), view-angle cutaway walls toggle, and horizontal drag-resize handles on docked panels (Catalog, Inspector, BOM Drawer)
 
 ---
 

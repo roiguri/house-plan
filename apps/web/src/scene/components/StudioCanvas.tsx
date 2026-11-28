@@ -11,6 +11,7 @@ import { OpeningsMesh } from './OpeningsMesh';
 import { StairsMesh } from './StairsMesh';
 import { PlacedItemsMesh } from './PlacedItemsMesh';
 import { Phase4ArchitectureMesh } from './Phase4ArchitectureMesh';
+import { Phase4LightingAndMepMesh, PhysicalSunRig } from './Phase4LightingAndMepMesh';
 import { CadOverlays3D } from './CadOverlays3D';
 import { InteractionLayer } from './InteractionLayer';
 import { ProjectionSync, SceneHtmlOverlay } from './SceneHtmlOverlay';
@@ -86,27 +87,11 @@ export function StudioCanvas() {
           }
         }}
       >
-        <color attach="background" args={['#F5F3EE']} />
-
-        {/* Bright architectural studio daylight lighting */}
-        <ambientLight intensity={0.85} color="#FFFDF9" />
-        <hemisphereLight args={['#FFFFFF', '#E5DFD3', 0.65]} />
-        <directionalLight
-          position={[14, 24, 11]}
-          intensity={1.35}
-          color="#FFFBF4"
-          castShadow
-          shadow-mapSize-width={2048}
-          shadow-mapSize-height={2048}
-          shadow-bias={-0.0004}
-          shadow-camera-left={-20}
-          shadow-camera-right={20}
-          shadow-camera-top={20}
-          shadow-camera-bottom={-20}
-          shadow-camera-near={1}
-          shadow-camera-far={70}
+        {/* Physical Sun/Sky & Environment Lighting Rig */}
+        <PhysicalSunRig
+          northAngleDeg={project.northAngleDeg}
+          sunSettings={project.sunSettings}
         />
-        <directionalLight position={[-12, 14, -10]} intensity={0.35} color="#EDF2FA" />
 
         <SceneCameraRig />
         <ProjectionSync />
@@ -165,6 +150,7 @@ export function StudioCanvas() {
         <OpeningsMesh floor={activeFloor} elevationMm={activeElevationMm} />
         <StairsMesh floor={activeFloor} elevationMm={activeElevationMm} />
         <Phase4ArchitectureMesh floor={activeFloor} elevationMm={activeElevationMm} />
+        <Phase4LightingAndMepMesh floor={activeFloor} elevationMm={activeElevationMm} />
         <PlacedItemsMesh floor={activeFloor} elevationMm={activeElevationMm} />
         <CadOverlays3D
           floor={activeFloor}

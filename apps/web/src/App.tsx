@@ -6,6 +6,7 @@ import { ProjectsDashboard } from './components/ProjectsDashboard';
 import { TopToolbar } from './components/TopToolbar';
 import { LeftSidebar } from './components/LeftSidebar';
 import { RightInspector } from './components/RightInspector';
+import { LightingStudyPanel, WalkthroughHud } from './components/LightingStudyPanel';
 import { BomDrawer } from './components/BomDrawer';
 import { CreateCatalogItemModal } from './components/CreateCatalogItemModal';
 import { CustomMaterialModal } from './components/CustomMaterialModal';
@@ -232,6 +233,7 @@ function StudioWorkspace() {
           <StudioCanvas />
           <EmptyCanvasOverlay />
           <CalibrationModal />
+          <WalkthroughHud />
           {!zenMode && <BottomHintBar />}
 
           {zenMode && (
@@ -247,6 +249,7 @@ function StudioWorkspace() {
         </main>
 
         {!zenMode && <RightInspector />}
+        {!zenMode && <LightingStudyPanel />}
         {!zenMode && <BomDrawer />}
       </div>
 

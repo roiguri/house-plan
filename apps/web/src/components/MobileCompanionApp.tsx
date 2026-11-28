@@ -19,6 +19,7 @@ import {
 } from '@house-plan/shared';
 import { apiClient } from '../api/client';
 import { useEditorStore } from '../store/useEditorStore';
+import { Mobile3DViewer } from './Mobile3DViewer';
 
 export function MobileCompanionApp() {
   const pushToast = useEditorStore((s) => s.pushToast);
@@ -36,6 +37,7 @@ export function MobileCompanionApp() {
 
   const [inbox, setInbox] = useState<MobileInboxItem[]>([]);
   const [projects, setProjects] = useState<ProjectSummary[]>([]);
+  const [viewingProjectId, setViewingProjectId] = useState<string | null>(null);
 
   const refreshData = async () => {
     try {
@@ -360,12 +362,13 @@ export function MobileCompanionApp() {
                     {formatArea(p.totalAreaMm2, p.unitSystem)}
                   </div>
                 </div>
-                <a
-                  href={`/?project=${encodeURIComponent(p.id)}`}
-                  className="rounded-lg bg-[#1C1917] px-3 py-1.5 text-[12px] font-medium text-white"
+                <button
+                  type="button"
+                  onClick={() => setViewingProjectId(p.id)}
+                  className="rounded-lg bg-[#1C1917] px-3 py-1.5 text-[12px] font-medium text-white hover:bg-[#333]"
                 >
-                  Open
-                </a>
+                  View 3D
+                </button>
               </div>
             ))}
           </div>
@@ -395,6 +398,12 @@ export function MobileCompanionApp() {
           <span>3D Projects</span>
         </button>
       </nav>
+      {viewingProjectId && (
+        <Mobile3DViewer
+          projectId={viewingProjectId}
+          onBack={() => setViewingProjectId(null)}
+        />
+      )}
     </div>
   );
 }

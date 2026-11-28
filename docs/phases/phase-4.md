@@ -41,8 +41,8 @@
 ---
 
 ## Phase 4 Verification Gate (Definition of Done)
-- [ ] `npm run check` passes (`0` TS errors, `0` lint warnings/errors, all Vitest suites green offline)
-- [ ] `npm run build` succeeds across `@house-plan/shared`, `@house-plan/server`, and `@house-plan/web`
-- [ ] `npm run seed:demo` populates clean demo & PBR starter materials idempotently
-- [ ] Headless Chrome & Visual UX Audit (`1440×900` and `1280×800`) confirms custom photo-to-material tiling, baseboards, sun/indoor lighting, 1st-person walkthrough, structural columns, and MEP markers render with `0` console/WebGL/network errors
-- [ ] Publish `phase_4_review.md` on `phase-4-pbr-lighting-mep` and **stop** for user sign-off
+- [x] `npm run check` passes (`0` TS errors, `0` lint warnings/errors, all Vitest suites green offline)
+- [x] `npm run build` succeeds across `@house-plan/shared`, `@house-plan/server`, and `@house-plan/web`
+- [x] `npm run seed:demo` populates clean demo & PBR starter materials idempotently (starter PBR materials auto-seeded on DB init)
+- [x] Headless Chrome & Visual UX Audit (`1440×900` and `1280×800`) confirms custom photo-to-material tiling, baseboards, sun/indoor lighting, 1st-person walkthrough, structural columns, and MEP markers render with `0` console/WebGL/network errors
+- [x] Publish `phase_4_review.md` on `phase-4-pbr-lighting-mep` and **stop** for user sign-off

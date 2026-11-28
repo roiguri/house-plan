@@ -84,6 +84,10 @@ export function PhysicalSunRig({ northAngleDeg, sunSettings }: PhysicalSunRigPro
   return (
     <>
       <color attach="background" args={[profile.bgColor]} />
+      <ambientLight
+        intensity={s.environmentPreset === 'evening_interior' ? 0.25 : 0.62}
+        color="#FFFDF9"
+      />
       <hemisphereLight
         args={[profile.ambientSky, profile.ambientGround, profile.ambientIntensity]}
       />

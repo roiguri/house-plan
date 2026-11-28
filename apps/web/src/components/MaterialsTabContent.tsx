@@ -70,8 +70,8 @@ export function MaterialsTabContent() {
         key={pack.id}
         className={`group relative flex flex-col rounded-lg border p-1.5 text-left transition cursor-pointer ${
           isActive
-            ? 'border-[var(--accent-primary)] bg-[var(--accent-soft)] ring-1 ring-[var(--accent-primary)]'
-            : 'border-[var(--border-subtle)] bg-white hover:border-[var(--border-strong)]'
+            ? 'border-[#2F5FD0] bg-[#EDF2FA] ring-1 ring-[#2F5FD0]'
+            : 'border-[#E5E2DC] bg-white hover:border-[#D4D0C7]'
         }`}
         onClick={() => setActivePaintMaterialId(isActive ? null : pack.id)}
       >
@@ -83,7 +83,7 @@ export function MaterialsTabContent() {
           }}
         >
           {isActive && (
-            <span className="absolute right-1 top-1 flex h-4 w-4 items-center justify-center rounded-full bg-[var(--accent-primary)] text-white">
+            <span className="absolute right-1 top-1 flex h-4 w-4 items-center justify-center rounded-full bg-[#2F5FD0] text-white">
               <Check className="h-2.5 w-2.5" />
             </span>
           )}
@@ -101,10 +101,10 @@ export function MaterialsTabContent() {
             </button>
           )}
         </div>
-        <div className="mt-1.5 truncate text-[11px] font-medium text-[var(--text-primary)]">
+        <div className="mt-1.5 truncate text-[11px] font-medium text-[#18181B]">
           {pack.name}
         </div>
-        <div className="flex items-center justify-between text-[10px] font-mono tabular-nums text-[var(--text-tertiary)]">
+        <div className="flex items-center justify-between text-[10px] font-mono tabular-nums text-[#8C877E]">
           <span>
             {(pack.tileWidthMm / 10).toFixed(0)}×{(pack.tileHeightMm / 10).toFixed(0)} cm
           </span>
@@ -117,19 +117,19 @@ export function MaterialsTabContent() {
   return (
     <div className="flex flex-col h-full">
       {/* Custom Photo CTA */}
-      <div className="p-2.5 border-b border-[var(--border-subtle)] space-y-2">
+      <div className="p-2.5 border-b border-[#E5E2DC] space-y-2">
         <button
           type="button"
           data-testid="open-custom-material-btn"
           onClick={() => setCustomMaterialModalOpen(true)}
-          className="flex w-full items-center justify-center gap-1.5 rounded-md bg-[var(--accent-primary)] px-2.5 py-1.5 text-[12px] font-medium text-white hover:bg-[var(--accent-hover)] transition"
+          className="flex w-full items-center justify-center gap-1.5 rounded-md bg-[#2F5FD0] px-2.5 py-1.5 text-[12px] font-medium text-white hover:bg-[#244EB2] transition"
         >
           <ImagePlus className="h-3.5 w-3.5" />
           + Custom Tile / Photo
         </button>
 
         {/* Sub-tabs */}
-        <div className="grid grid-cols-3 rounded-md bg-[var(--bg-surface-subtle)] p-0.5 text-[11px]">
+        <div className="grid grid-cols-3 rounded-md bg-[#EFECE6] p-0.5 text-[11px]">
           {(
             [
               ['library', 'Studio'],
@@ -143,8 +143,8 @@ export function MaterialsTabContent() {
               onClick={() => setSubTab(key)}
               className={`rounded py-1 font-medium transition ${
                 subTab === key
-                  ? 'bg-white text-[var(--text-primary)] shadow-xs'
-                  : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                  ? 'bg-white text-[#18181B] shadow-xs'
+                  : 'text-[#57534E] hover:text-[#18181B]'
               }`}
             >
               {label}
@@ -154,30 +154,30 @@ export function MaterialsTabContent() {
 
         {/* Search */}
         <div className="relative">
-          <Search className="pointer-events-none absolute left-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[var(--text-tertiary)]" />
+          <Search className="pointer-events-none absolute left-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#8C877E]" />
           <input
             type="text"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Filter materials..."
-            className="w-full rounded-md border border-[var(--border-default)] bg-white py-1 pl-7 pr-2 text-[11px] text-[var(--text-primary)]"
+            className="w-full rounded-md border border-[#E5E2DC] bg-white py-1 pl-7 pr-2 text-[11px] text-[#18181B]"
           />
         </div>
       </div>
 
       {/* Active Paint Banner */}
       {activePack && (
-        <div className="mx-2.5 mt-2 flex items-center justify-between rounded-md border border-[var(--accent-primary)]/30 bg-[var(--accent-soft)] px-2.5 py-1.5 text-[11px]">
+        <div className="mx-2.5 mt-2 flex items-center justify-between rounded-md border border-[#2F5FD0]/30 bg-[#EDF2FA] px-2.5 py-1.5 text-[11px]">
           <div className="flex items-center gap-1.5 min-w-0">
-            <Paintbrush className="h-3.5 w-3.5 shrink-0 text-[var(--accent-primary)]" />
-            <span className="truncate font-medium text-[var(--accent-primary)]">
+            <Paintbrush className="h-3.5 w-3.5 shrink-0 text-[#2F5FD0]" />
+            <span className="truncate font-medium text-[#2F5FD0]">
               Paint: {activePack.name}
             </span>
           </div>
           <button
             type="button"
             onClick={() => setActivePaintMaterialId(null)}
-            className="ml-1 rounded p-0.5 text-[var(--accent-primary)] hover:bg-white/60"
+            className="ml-1 rounded p-0.5 text-[#2F5FD0] hover:bg-white/60"
             title="Exit paint mode (Esc)"
           >
             <X className="h-3.5 w-3.5" />
@@ -195,17 +195,17 @@ export function MaterialsTabContent() {
               return (
                 <div
                   key={entry.cc0AssetId}
-                  className="flex items-center gap-2.5 rounded-lg border border-[var(--border-subtle)] bg-white p-2"
+                  className="flex items-center gap-2.5 rounded-lg border border-[#E5E2DC] bg-white p-2"
                 >
                   <div
                     className="h-10 w-10 shrink-0 rounded-md border border-black/10"
                     style={{ backgroundColor: entry.colorHex }}
                   />
                   <div className="min-w-0 flex-1">
-                    <div className="truncate text-[11px] font-medium text-[var(--text-primary)]">
+                    <div className="truncate text-[11px] font-medium text-[#18181B]">
                       {entry.name}
                     </div>
-                    <div className="font-mono text-[10px] tabular-nums text-[var(--text-tertiary)]">
+                    <div className="font-mono text-[10px] tabular-nums text-[#8C877E]">
                       {(entry.tileWidthMm / 10).toFixed(0)}×{(entry.tileHeightMm / 10).toFixed(0)} cm · CC0
                     </div>
                   </div>
@@ -213,7 +213,7 @@ export function MaterialsTabContent() {
                     <button
                       type="button"
                       onClick={() => setActivePaintMaterialId(cachedPack.id)}
-                      className="rounded border border-[var(--accent-primary)]/40 bg-[var(--accent-soft)] px-2 py-1 text-[10px] font-medium text-[var(--accent-primary)]"
+                      className="rounded border border-[#2F5FD0]/40 bg-[#EDF2FA] px-2 py-1 text-[10px] font-medium text-[#2F5FD0]"
                     >
                       Paint
                     </button>
@@ -229,7 +229,7 @@ export function MaterialsTabContent() {
                           setDownloadingId(null);
                         }
                       }}
-                      className="inline-flex items-center gap-1 rounded border border-[var(--border-default)] bg-[var(--bg-surface-subtle)] px-2 py-1 text-[10px] font-medium text-[var(--text-primary)] hover:border-[var(--accent-primary)] hover:text-[var(--accent-primary)] disabled:opacity-50"
+                      className="inline-flex items-center gap-1 rounded border border-[#E5E2DC] bg-[#F7F6F3] px-2 py-1 text-[10px] font-medium text-[#18181B] hover:border-[#2F5FD0] hover:text-[#2F5FD0] disabled:opacity-50"
                     >
                       <Download className="h-3 w-3" />
                       {isBusy ? '…' : 'Cache'}
@@ -240,7 +240,7 @@ export function MaterialsTabContent() {
             })}
           </div>
         ) : filteredMaterials.length === 0 ? (
-          <div className="rounded-lg border border-dashed border-[var(--border-default)] p-4 text-center text-[11px] text-[var(--text-secondary)]">
+          <div className="rounded-lg border border-dashed border-[#D4D0C7] p-4 text-center text-[11px] text-[#57534E]">
             {subTab === 'custom'
               ? 'No custom photo samples yet. Click "+ Custom Tile / Photo" above.'
               : 'No materials match your filter.'}

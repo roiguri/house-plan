@@ -2417,11 +2417,17 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     const project = get().project;
     if (!project) return null;
     const floor = getActiveFloorFromProject(project);
+    const center = floor.walls.length > 0
+      ? {
+          x: Math.round(floor.walls.reduce((s, w) => s + (w.start.x + w.end.x) * 0.5, 0) / floor.walls.length),
+          z: Math.round(floor.walls.reduce((s, w) => s + (w.start.z + w.end.z) * 0.5, 0) / floor.walls.length),
+        }
+      : { x: 0, z: 0 };
     const col: StructuralColumn = {
       id: makeId('col'),
       position: position
         ? { x: Math.round(position.x), z: Math.round(position.z) }
-        : { x: 2500, z: 2500 },
+        : { x: center.x - 1200, z: center.z - 800 },
       widthMm: 400,
       depthMm: 400,
       heightMm: floor.ceilingHeightMm,
@@ -2473,14 +2479,20 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     const project = get().project;
     if (!project) return null;
     const floor = getActiveFloorFromProject(project);
+    const center = floor.walls.length > 0
+      ? {
+          x: Math.round(floor.walls.reduce((s, w) => s + (w.start.x + w.end.x) * 0.5, 0) / floor.walls.length),
+          z: Math.round(floor.walls.reduce((s, w) => s + (w.start.z + w.end.z) * 0.5, 0) / floor.walls.length),
+        }
+      : { x: 0, z: 0 };
     const soffit: DroppedCeilingZone = {
       id: makeId('soffit'),
       name: 'AC / Kitchen Soffit',
       position: position
         ? { x: Math.round(position.x), z: Math.round(position.z) }
-        : { x: 2500, z: 1200 },
-      widthMm: 3200,
-      depthMm: 900,
+        : { x: center.x, z: center.z - 1200 },
+      widthMm: 2800,
+      depthMm: 800,
       ceilingHeightMm: Math.max(2100, floor.ceilingHeightMm - 350),
       materialId: 'mat-plaster-warm',
       locked: false,
@@ -2578,13 +2590,19 @@ export const useEditorStore = create<EditorState>((set, get) => ({
             : kind === 'led_strip'
               ? floor.ceilingHeightMm - 80
               : 1550;
+    const center = floor.walls.length > 0
+      ? {
+          x: Math.round(floor.walls.reduce((s, w) => s + (w.start.x + w.end.x) * 0.5, 0) / floor.walls.length),
+          z: Math.round(floor.walls.reduce((s, w) => s + (w.start.z + w.end.z) * 0.5, 0) / floor.walls.length),
+        }
+      : { x: 0, z: 0 };
     const light: LightFixture = {
       id: makeId('light'),
       kind,
       name: defaultName,
       position: position
         ? { x: Math.round(position.x), z: Math.round(position.z) }
-        : { x: 3000, z: 2500 },
+        : center,
       elevationMm: defaultElev,
       lumens: kind === 'pendant' ? 1200 : kind === 'recessed_spot' ? 900 : 650,
       kelvin: kind === 'pendant' ? 2700 : kind === 'recessed_spot' ? 3000 : 2700,

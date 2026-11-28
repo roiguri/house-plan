@@ -1242,15 +1242,47 @@ export function RightInspector() {
                   onChangeMm={(mm) => updatePlacedItem(selectedItem.id, { heightMm: mm })}
                 />
                 <LengthInput
-                  label="Elevation"
+                  label={selectedItem.mountType === 'wall' ? 'Height from Floor' : 'Elevation'}
                   valueMm={selectedItem.elevationMm}
                   unitSystem={unit}
                   minMm={0}
-                  maxMm={2700}
+                  maxMm={Math.max(2700, activeFloor.ceilingHeightMm - selectedItem.heightMm)}
                   stepMm={10}
                   disabled={isLocked}
                   onChangeMm={(mm) => updatePlacedItem(selectedItem.id, { elevationMm: mm })}
                 />
+                {selectedItem.mountType === 'wall' && !isLocked && (
+                  <div className="flex items-center justify-end gap-1">
+                    {[
+                      { label: '145 cm', mm: 1450 },
+                      { label: '160 cm', mm: 1600 },
+                      {
+                        label: 'Flush Top',
+                        mm: Math.max(0, activeFloor.ceilingHeightMm - selectedItem.heightMm),
+                      },
+                    ].map((preset) => (
+                      <button
+                        key={preset.label}
+                        type="button"
+                        onClick={() =>
+                          updatePlacedItem(selectedItem.id, {
+                            elevationMm: Math.min(
+                              Math.max(0, activeFloor.ceilingHeightMm - selectedItem.heightMm),
+                              preset.mm,
+                            ),
+                          })
+                        }
+                        className={`rounded border px-1.5 py-0.5 text-[10.5px] font-medium transition-colors ${
+                          selectedItem.elevationMm === preset.mm
+                            ? 'border-[#2F5FD0] bg-[#EDF2FA] text-[#2F5FD0]'
+                            : 'border-[#E5E2DC] bg-[#F7F6F3] text-[#57534E] hover:bg-[#EFECE6]'
+                        }`}
+                      >
+                        {preset.label}
+                      </button>
+                    ))}
+                  </div>
+                )}
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-[12px] font-medium text-[#57534E]">Rotation (°)</span>
                   <div className="flex items-center gap-1">

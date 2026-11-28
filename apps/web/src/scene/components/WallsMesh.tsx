@@ -308,17 +308,29 @@ function SingleWallMesh({
                 x: Math.round(e.point.x / MM_TO_M),
                 z: Math.round(e.point.z / MM_TO_M),
               };
+              const isWallMount = catItem.mountType === 'wall';
+              const maxElevMm = Math.max(0, activeFloor.ceilingHeightMm - catItem.heightMm);
+              const cursorElevMm = isWallMount
+                ? Math.max(
+                    0,
+                    Math.min(
+                      maxElevMm,
+                      Math.round((e.point.y / MM_TO_M - floorElevationMm - catItem.heightMm / 2) / 50) *
+                        50,
+                    ),
+                  )
+                : catItem.defaultElevationMm;
               const snapped = snapPlacedItem(
                 {
                   position: rawMm,
-                  elevationMm: catItem.defaultElevationMm,
+                  elevationMm: cursorElevMm,
                   rotationDeg: st.placingRotationDeg,
                   widthMm: catItem.widthMm,
                   depthMm: catItem.depthMm,
                   heightMm: catItem.heightMm,
                   mountType: catItem.mountType,
                 },
-                activeFloor.walls,
+                isWallMount ? [wall] : activeFloor.walls,
                 getFloorPlacedItems(st.project, activeFloor.id),
                 {
                   gridStepMm: st.display.gridSnapEnabled ? st.display.gridStepMm : 0,
@@ -328,9 +340,11 @@ function SingleWallMesh({
               );
               st.setPlacingPreview({
                 position: snapped.position,
-                elevationMm: snapped.elevationMm,
+                elevationMm: isWallMount ? cursorElevMm : snapped.elevationMm,
                 rotationDeg: snapped.rotationDeg,
-                snapLabel: snapped.snapLabel,
+                snapLabel: isWallMount
+                  ? `Wall · ↑ ${Math.round(cursorElevMm / 10)} cm`
+                  : snapped.snapLabel,
               });
               st.setActiveSnapGuides(snapped.guides);
               return;
@@ -358,17 +372,29 @@ function SingleWallMesh({
                 x: Math.round(e.point.x / MM_TO_M),
                 z: Math.round(e.point.z / MM_TO_M),
               };
+              const isWallMount = catItem.mountType === 'wall';
+              const maxElevMm = Math.max(0, activeFloor.ceilingHeightMm - catItem.heightMm);
+              const cursorElevMm = isWallMount
+                ? Math.max(
+                    0,
+                    Math.min(
+                      maxElevMm,
+                      Math.round((e.point.y / MM_TO_M - floorElevationMm - catItem.heightMm / 2) / 50) *
+                        50,
+                    ),
+                  )
+                : catItem.defaultElevationMm;
               const snapped = snapPlacedItem(
                 {
                   position: rawMm,
-                  elevationMm: catItem.defaultElevationMm,
+                  elevationMm: cursorElevMm,
                   rotationDeg: st.placingRotationDeg,
                   widthMm: catItem.widthMm,
                   depthMm: catItem.depthMm,
                   heightMm: catItem.heightMm,
                   mountType: catItem.mountType,
                 },
-                activeFloor.walls,
+                isWallMount ? [wall] : activeFloor.walls,
                 getFloorPlacedItems(st.project, activeFloor.id),
                 {
                   gridStepMm: st.display.gridSnapEnabled ? st.display.gridStepMm : 0,
@@ -377,7 +403,7 @@ function SingleWallMesh({
                 },
               );
               st.placeCatalogItem(st.placingCatalogItemId, snapped.position, {
-                elevationMm: snapped.elevationMm,
+                elevationMm: isWallMount ? cursorElevMm : snapped.elevationMm,
                 rotationDeg: snapped.rotationDeg,
               });
               publishLiveDrawBadge(null);

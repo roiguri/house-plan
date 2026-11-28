@@ -474,6 +474,58 @@ export function Mobile3DViewer({ projectId, onBack }: Mobile3DViewerProps) {
                       </button>
                     </div>
 
+                    {!selectedItem.locked && selectedItem.mountType === 'wall' && (
+                      <div className="flex items-center justify-between gap-2 rounded-lg bg-[#F7F6F3] px-2.5 py-1.5">
+                        <span className="font-mono text-[10.5px] font-medium tabular-nums text-[#57534E]">
+                          Height: <strong className="text-[#18181B]">{formatLength(selectedItem.elevationMm, unit)}</strong>
+                        </span>
+                        <div className="flex items-center gap-1">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              updatePlacedItem(selectedItem.id, {
+                                elevationMm: Math.max(0, selectedItem.elevationMm - 50),
+                              })
+                            }
+                            aria-label="Lower 5 cm"
+                            className="rounded-md border border-[#E5E2DC] bg-white px-2 py-1 text-[10.5px] font-semibold text-[#18181B]"
+                          >
+                            ↓ 5cm
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const maxElev = Math.max(
+                                0,
+                                (activeFloor?.ceilingHeightMm ?? 2700) - selectedItem.heightMm,
+                              );
+                              updatePlacedItem(selectedItem.id, {
+                                elevationMm: Math.min(maxElev, selectedItem.elevationMm + 50),
+                              });
+                            }}
+                            aria-label="Raise 5 cm"
+                            className="rounded-md border border-[#E5E2DC] bg-white px-2 py-1 text-[10.5px] font-semibold text-[#18181B]"
+                          >
+                            ↑ 5cm
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const maxElev = Math.max(
+                                0,
+                                (activeFloor?.ceilingHeightMm ?? 2700) - selectedItem.heightMm,
+                              );
+                              updatePlacedItem(selectedItem.id, { elevationMm: maxElev });
+                            }}
+                            aria-label="Flush to ceiling"
+                            className="rounded-md border border-[#E5E2DC] bg-white px-2 py-1 text-[10.5px] font-semibold text-[#2F5FD0]"
+                          >
+                            Top
+                          </button>
+                        </div>
+                      </div>
+                    )}
+
                     {!selectedItem.locked && (
                       <div className="flex items-center justify-between gap-2 rounded-lg bg-[#F7F6F3] px-2.5 py-1.5">
                         <span className="text-[10.5px] font-medium text-[#57534E]">Nudge 5 cm</span>

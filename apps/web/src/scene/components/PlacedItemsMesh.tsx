@@ -9,6 +9,7 @@ import {
   type Floor,
   type PlacedItem,
   type Point2DMm,
+  type Wall,
 } from '@house-plan/shared';
 import { useEditorStore } from '../../store/useEditorStore';
 import { buildFurnitureParts } from '../geometry/buildFurnitureGeometry';
@@ -26,6 +27,7 @@ interface SinglePlacedItemMeshProps {
   onPrepareDrag: (
     item: PlacedItem,
     grabOffsetMm: Point2DMm,
+    hitWorldYMm: number,
     startClientX: number,
     startClientY: number,
   ) => void;
@@ -424,6 +426,7 @@ function SinglePlacedItemMesh({
       return;
     }
     const hitXMm = Math.round(e.point.x / MM_TO_M);
+    const hitYMm = Math.round(e.point.y / MM_TO_M);
     const hitZMm = Math.round(e.point.z / MM_TO_M);
     onPrepareDrag(
       item,
@@ -431,6 +434,7 @@ function SinglePlacedItemMesh({
         x: item.position.x - hitXMm,
         z: item.position.z - hitZMm,
       },
+      hitYMm,
       e.clientX,
       e.clientY,
     );
@@ -593,6 +597,79 @@ function SinglePlacedItemMesh({
   );
 }
 
+interface HostWallLock {
+  wallId: string;
+  ax: number;
+  az: number;
+  dirX: number;
+  dirZ: number;
+  lenMm: number;
+  normalX: number;
+  normalZ: number;
+  thicknessMm: number;
+  planeOrigin: THREE.Vector3;
+  planeNormal: THREE.Vector3;
+}
+
+function findHostWallForItem(
+  pos: Point2DMm,
+  depthMm: number,
+  walls: Wall[],
+  floorElevationMm: number,
+  itemElevationMm: number,
+): HostWallLock | null {
+  let best: HostWallLock | null = null;
+  let bestScore = Infinity;
+
+  for (const wall of walls) {
+    const dx = wall.end.x - wall.start.x;
+    const dz = wall.end.z - wall.start.z;
+    const lenMm = Math.hypot(dx, dz);
+    if (lenMm < 50) continue;
+
+    const dirX = dx / lenMm;
+    const dirZ = dz / lenMm;
+    const perpX = -dirZ;
+    const perpZ = dirX;
+
+    const vx = pos.x - wall.start.x;
+    const vz = pos.z - wall.start.z;
+    const along = vx * dirX + vz * dirZ;
+    if (along < -300 || along > lenMm + 300) continue;
+
+    const signedDist = vx * perpX + vz * perpZ;
+    const absDist = Math.abs(signedDist);
+    const expectedOffset = wall.thicknessMm / 2 + depthMm / 2;
+    const delta = Math.abs(absDist - expectedOffset);
+    if (delta > 320) continue;
+
+    if (delta < bestScore) {
+      bestScore = delta;
+      const side = signedDist >= 0 ? 1 : -1;
+      const normalX = perpX * side;
+      const normalZ = perpZ * side;
+      best = {
+        wallId: wall.id,
+        ax: wall.start.x,
+        az: wall.start.z,
+        dirX,
+        dirZ,
+        lenMm,
+        normalX,
+        normalZ,
+        thicknessMm: wall.thicknessMm,
+        planeOrigin: new THREE.Vector3(
+          pos.x * MM_TO_M,
+          (floorElevationMm + itemElevationMm) * MM_TO_M,
+          pos.z * MM_TO_M,
+        ),
+        planeNormal: new THREE.Vector3(normalX, 0, normalZ),
+      };
+    }
+  }
+  return best;
+}
+
 interface PlacedItemsMeshProps {
   floor: Floor;
   elevationMm: number;
@@ -626,8 +703,10 @@ export function PlacedItemsMesh({ floor, elevationMm, ghost = false }: PlacedIte
   const dragSessionRef = useRef<{
     itemId: string;
     grabOffsetMm: Point2DMm;
+    grabOffsetYMm: number;
     initialRotationDeg: number;
     initialElevationMm: number;
+    hostWall: HostWallLock | null;
     startClientX: number;
     startClientY: number;
     active: boolean;
@@ -681,8 +760,80 @@ export function PlacedItemsMesh({ floor, elevationMm, ghost = false }: PlacedIte
       const activeItem = curItems.find((i) => i.id === session.itemId);
       if (!activeItem) return;
 
+      // Wall-mounted items in 3D view: slide along host wall + drag vertically to change height!
+      if (activeItem.mountType === 'wall' && session.hostWall) {
+        const camDir = new THREE.Vector3();
+        camera.getWorldDirection(camDir);
+        const isTopDown = Math.abs(camDir.y) > 0.85;
+        const hw = session.hostWall;
+
+        if (!isTopDown && Math.abs(raycaster.ray.direction.dot(hw.planeNormal)) > 0.12) {
+          const wallPlane = new THREE.Plane().setFromNormalAndCoplanarPoint(
+            hw.planeNormal,
+            hw.planeOrigin,
+          );
+          if (raycaster.ray.intersectPlane(wallPlane, hitPoint)) {
+            const rawX = hitPoint.x / MM_TO_M + session.grabOffsetMm.x;
+            const rawZ = hitPoint.z / MM_TO_M + session.grabOffsetMm.z;
+            let alongMm = (rawX - hw.ax) * hw.dirX + (rawZ - hw.az) * hw.dirZ;
+
+            // Stay locked to the host wall unless user drags well past its ends
+            const overhangMargin = Math.max(250, activeItem.widthMm * 0.45);
+            if (alongMm >= -overhangMargin && alongMm <= hw.lenMm + overhangMargin) {
+              if (!e.shiftKey && gridStep > 0) {
+                alongMm = Math.round(alongMm / gridStep) * gridStep;
+              }
+              alongMm = Math.max(0, Math.min(hw.lenMm, alongMm));
+
+              const offsetMm = hw.thicknessMm / 2 + activeItem.depthMm / 2;
+              const nextPos: Point2DMm = {
+                x: Math.round(hw.ax + hw.dirX * alongMm + hw.normalX * offsetMm),
+                z: Math.round(hw.az + hw.dirZ * alongMm + hw.normalZ * offsetMm),
+              };
+
+              const maxElevMm = Math.max(0, curFloor.ceilingHeightMm - activeItem.heightMm);
+              const rawElevMm = Math.round(hitPoint.y / MM_TO_M) - curElevMm + session.grabOffsetYMm;
+              let nextElevMm = rawElevMm;
+              let ceilingSnap = false;
+              if (!e.shiftKey) {
+                if (Math.abs(rawElevMm - maxElevMm) <= 60) {
+                  nextElevMm = maxElevMm;
+                  ceilingSnap = true;
+                } else if (rawElevMm <= 40) {
+                  nextElevMm = 0;
+                } else {
+                  const vStep = gridStep > 0 ? Math.min(gridStep, 50) : 10;
+                  nextElevMm = Math.round(rawElevMm / vStep) * vStep;
+                }
+              }
+              nextElevMm = Math.max(0, Math.min(maxElevMm, nextElevMm));
+
+              movePlacedItem(
+                activeItem.id,
+                nextPos,
+                nextElevMm,
+                session.initialRotationDeg,
+                false,
+              );
+              setActiveSnapGuides([]);
+              const elevCm = Math.round(nextElevMm / 10);
+              publishLiveDrawBadge({
+                worldPos: [
+                  nextPos.x * MM_TO_M,
+                  (curElevMm + nextElevMm + activeItem.heightMm + 160) * MM_TO_M,
+                  nextPos.z * MM_TO_M,
+                ],
+                text: ceilingSnap ? `Flush to ceiling · ↑ ${elevCm} cm` : `Height ↑ ${elevCm} cm`,
+                accentText: `↑ ${elevCm} cm`,
+              });
+              return;
+            }
+          }
+        }
+      }
+
       const planeY =
-        (curElevMm + (activeItem.mountType === 'surface' ? 0 : session.initialElevationMm)) * MM_TO_M;
+        (curElevMm + (activeItem.mountType === 'surface' ? 0 : activeItem.elevationMm)) * MM_TO_M;
       const plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -planeY);
       if (!raycaster.ray.intersectPlane(plane, hitPoint)) return;
 
@@ -695,7 +846,7 @@ export function PlacedItemsMesh({ floor, elevationMm, ghost = false }: PlacedIte
         {
           id: activeItem.id,
           position: rawPos,
-          elevationMm: activeItem.mountType === 'wall' ? session.initialElevationMm : activeItem.elevationMm,
+          elevationMm: activeItem.elevationMm,
           rotationDeg: session.initialRotationDeg,
           widthMm: activeItem.widthMm,
           depthMm: activeItem.depthMm,
@@ -710,6 +861,20 @@ export function PlacedItemsMesh({ floor, elevationMm, ghost = false }: PlacedIte
           ceilingHeightMm: curFloor.ceilingHeightMm,
         },
       );
+
+      if (activeItem.mountType === 'wall') {
+        const nextHost = findHostWallForItem(
+          snapped.position,
+          activeItem.depthMm,
+          curFloor.walls,
+          curElevMm,
+          snapped.elevationMm,
+        );
+        if (nextHost && nextHost.wallId !== session.hostWall?.wallId) {
+          session.hostWall = nextHost;
+          session.initialRotationDeg = snapped.rotationDeg;
+        }
+      }
 
       movePlacedItem(
         activeItem.id,
@@ -796,14 +961,26 @@ export function PlacedItemsMesh({ floor, elevationMm, ghost = false }: PlacedIte
           selected={!ghost && selection?.kind === 'item' && selection.id === item.id}
           ghost={ghost}
           onSelect={() => setSelection({ kind: 'item', id: item.id })}
-          onPrepareDrag={(target, grabOffsetMm, startClientX, startClientY) => {
+          onPrepareDrag={(target, grabOffsetMm, hitWorldYMm, startClientX, startClientY) => {
             if (!project) return;
             setDraggingHandle(true);
+            const hostWall =
+              target.mountType === 'wall'
+                ? findHostWallForItem(
+                    target.position,
+                    target.depthMm,
+                    floor.walls,
+                    elevationMm,
+                    target.elevationMm,
+                  )
+                : null;
             dragSessionRef.current = {
               itemId: target.id,
               grabOffsetMm,
+              grabOffsetYMm: target.elevationMm - (hitWorldYMm - elevationMm),
               initialRotationDeg: target.rotationDeg,
               initialElevationMm: target.elevationMm,
+              hostWall,
               startClientX,
               startClientY,
               active: false,

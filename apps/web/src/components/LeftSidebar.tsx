@@ -26,7 +26,7 @@ import {
   type CatalogCategory,
 } from '@house-plan/shared';
 import { useEditorStore } from '../store/useEditorStore';
-import { CatalogItemIcon } from './CatalogItemIcon';
+import { CatalogThumbnail } from './CatalogThumbnail';
 import { LengthInput } from './LengthInput';
 
 function ToggleRow({
@@ -314,8 +314,8 @@ export function LeftSidebar() {
                         onClick={() => startPlacingCatalogItem(item.id)}
                         className="flex flex-1 flex-col items-start text-left"
                       >
-                        <div className="mb-1.5 flex h-10 w-full items-center justify-center rounded-lg border border-[#E5E2DC]/70 bg-[#F7F6F3] text-[#57534E]">
-                          <CatalogItemIcon recipe={item.recipe} className="h-6 w-6" />
+                        <div className="mb-1.5 flex h-[68px] w-full items-center justify-center rounded-lg border border-[#E5E2DC]/70 bg-[#F7F6F3] p-1 text-[#57534E]">
+                          <CatalogThumbnail item={item} alt={item.name} />
                         </div>
                         <span className="line-clamp-1 w-full text-[11.5px] font-semibold text-[#18181B]">
                           {item.name}

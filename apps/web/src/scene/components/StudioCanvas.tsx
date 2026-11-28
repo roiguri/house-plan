@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useMemo, useRef } from 'react';
 import { Canvas } from '@react-three/fiber';
 import { Grid } from '@react-three/drei';
 import * as THREE from 'three';
@@ -23,6 +23,7 @@ export function StudioCanvas() {
   const activeTool = useEditorStore((s) => s.activeTool);
   const calibrationActive = useEditorStore((s) => s.calibration.active);
   const placingCatalogItemId = useEditorStore((s) => s.placingCatalogItemId);
+  const pointerDownPosRef = useRef<{ x: number; y: number } | null>(null);
 
   const sortedFloors = useMemo(() => {
     if (!project) return [];
@@ -55,6 +56,11 @@ export function StudioCanvas() {
     <div
       className="studio-stage-bg relative h-full w-full select-none"
       style={{ cursor: cursorStyle }}
+      onPointerDown={(e) => {
+        if (e.button === 0) {
+          pointerDownPosRef.current = { x: e.clientX, y: e.clientY };
+        }
+      }}
       onMouseDown={(e) => {
         if (e.button === 1) {
           // Suppress browser native autoscroll so middle-mouse-button pans smoothly.
@@ -72,7 +78,9 @@ export function StudioCanvas() {
           toneMappingExposure: 1.04,
         }}
         onPointerMissed={(e) => {
-          if (e.button === 0 && activeTool === 'select' && !calibrationActive) {
+          const down = pointerDownPosRef.current;
+          const dist = down ? Math.hypot(e.clientX - down.x, e.clientY - down.y) : 0;
+          if (e.button === 0 && dist <= 5 && activeTool === 'select' && !calibrationActive) {
             setSelection(null);
           }
         }}

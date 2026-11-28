@@ -12,7 +12,7 @@ import {
   getFloorPlacedItems,
 } from '@house-plan/shared';
 import { useEditorStore } from '../store/useEditorStore';
-import { CatalogItemIcon } from './CatalogItemIcon';
+import { CatalogThumbnail } from './CatalogThumbnail';
 
 export function BomDrawer() {
   const project = useEditorStore((s) => s.project);
@@ -136,80 +136,99 @@ export function BomDrawer() {
             Place items from the Catalog tab to build a live shopping schedule &amp; budget.
           </div>
         ) : (
-          bom.lines.map((line) => (
-            <div
-              key={line.key}
-              className={`rounded-xl border p-2.5 transition-colors ${
-                line.hasConflict
-                  ? 'border-[#C83232]/35 bg-[#C83232]/5 hover:border-[#C83232]'
-                  : 'border-[#E5E2DC] bg-[#FFFFFF] hover:border-[#2F5FD0]'
-              }`}
-            >
-              <div className="flex items-start gap-2.5">
-                <button
-                  type="button"
-                  onClick={() => {
-                    const firstId = line.itemIds[0];
-                    if (!firstId) return;
-                    const placed = activeVariant.items.find((i) => i.id === firstId);
-                    if (placed && placed.floorId !== normalized.activeFloorId) {
-                      setActiveFloor(placed.floorId);
-                    }
-                    setSelection({ kind: 'item', id: firstId });
-                  }}
-                  className="flex flex-1 items-start gap-2.5 text-left"
-                >
-                  <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[#E5E2DC] bg-[#F7F6F3] text-[#57534E]">
-                    <CatalogItemIcon recipe={line.category === 'appliances' && line.catalogItemId === 'cat-oven-range' ? 'oven_range' : activeVariant.items.find((i) => i.id === line.itemIds[0])?.recipe ?? 'generic_box'} className="h-5 w-5" />
-                  </div>
-                  <div className="min-w-0 flex-1">
-                    <div className="flex items-center gap-1.5">
-                      <span className="truncate text-[12.5px] font-semibold text-[#18181B]">
-                        {line.name}
-                      </span>
-                      {line.hasConflict && (
-                        <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-[#C83232]" />
-                      )}
-                    </div>
-                    <div className="font-mono-num text-[11px] text-[#57534E]">
-                      {formatLength(line.widthMm, normalized.unitSystem)} ×{' '}
-                      {formatLength(line.depthMm, normalized.unitSystem)} ×{' '}
-                      {formatLength(line.heightMm, normalized.unitSystem)}
-                    </div>
-                  </div>
-                </button>
-                {line.productUrl && (
-                  <a
-                    href={line.productUrl}
-                    target="_blank"
-                    rel="noreferrer"
-                    title="Open product link"
-                    className="rounded p-1 text-[#8C877E] hover:bg-[#F7F6F3] hover:text-[#2F5FD0]"
+          bom.lines.map((line) => {
+            const firstId = line.itemIds[0];
+            const sampleItem = firstId
+              ? activeVariant.items.find((i) => i.id === firstId)
+              : undefined;
+            const thumbSpec = sampleItem ?? {
+              recipe:
+                line.category === 'appliances' && line.catalogItemId === 'cat-oven-range'
+                  ? ('oven_range' as const)
+                  : ('generic_box' as const),
+              widthMm: line.widthMm,
+              depthMm: line.depthMm,
+              heightMm: line.heightMm,
+              primaryColor: '#E4DDD2',
+              accentColor: '#C7A27C',
+            };
+            return (
+              <div
+                key={line.key}
+                className={`rounded-xl border p-2.5 transition-colors ${
+                  line.hasConflict
+                    ? 'border-[#C83232]/35 bg-[#C83232]/5 hover:border-[#C83232]'
+                    : 'border-[#E5E2DC] bg-[#FFFFFF] hover:border-[#2F5FD0]'
+                }`}
+              >
+                <div className="flex items-start gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (!firstId) return;
+                      if (sampleItem && sampleItem.floorId !== normalized.activeFloorId) {
+                        setActiveFloor(sampleItem.floorId);
+                      }
+                      setSelection({ kind: 'item', id: firstId });
+                    }}
+                    className="flex flex-1 items-start gap-2.5 text-left"
                   >
-                    <ExternalLink className="h-3.5 w-3.5" />
-                  </a>
-                )}
-              </div>
-
-              <div className="mt-2 flex items-center justify-between border-t border-[#E5E2DC]/60 pt-1.5">
-                <div className="flex items-center gap-1.5">
-                  <span className="font-mono-num rounded border border-[#E5E2DC] bg-[#F7F6F3] px-1.5 py-0.5 text-[10.5px] font-semibold text-[#18181B]">
-                    ×{line.quantity}
-                  </span>
-                  {line.hasConflict && (
-                    <span className="rounded bg-[#C83232]/12 px-1.5 py-0.5 text-[10px] font-semibold text-[#C83232]">
-                      Conflict
-                    </span>
+                    <div className="flex h-9 w-11 shrink-0 items-center justify-center rounded-lg border border-[#E5E2DC] bg-[#F7F6F3] p-0.5 text-[#57534E]">
+                      <CatalogThumbnail
+                        item={thumbSpec}
+                        alt={line.name}
+                        iconClassName="h-5 w-5"
+                      />
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-1.5">
+                        <span className="truncate text-[12.5px] font-semibold text-[#18181B]">
+                          {line.name}
+                        </span>
+                        {line.hasConflict && (
+                          <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-[#C83232]" />
+                        )}
+                      </div>
+                      <div className="font-mono-num text-[11px] text-[#57534E]">
+                        {formatLength(line.widthMm, normalized.unitSystem)} ×{' '}
+                        {formatLength(line.depthMm, normalized.unitSystem)} ×{' '}
+                        {formatLength(line.heightMm, normalized.unitSystem)}
+                      </div>
+                    </div>
+                  </button>
+                  {line.productUrl && (
+                    <a
+                      href={line.productUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                      title="Open product link"
+                      className="rounded p-1 text-[#8C877E] hover:bg-[#F7F6F3] hover:text-[#2F5FD0]"
+                    >
+                      <ExternalLink className="h-3.5 w-3.5" />
+                    </a>
                   )}
                 </div>
-                <span className="font-mono-num text-[12.5px] font-semibold text-[#18181B]">
-                  {line.totalPriceCents !== null
-                    ? formatPriceCents(line.totalPriceCents, line.currency)
-                    : '—'}
-                </span>
+
+                <div className="mt-2 flex items-center justify-between border-t border-[#E5E2DC]/60 pt-1.5">
+                  <div className="flex items-center gap-1.5">
+                    <span className="font-mono-num rounded border border-[#E5E2DC] bg-[#F7F6F3] px-1.5 py-0.5 text-[10.5px] font-semibold text-[#18181B]">
+                      ×{line.quantity}
+                    </span>
+                    {line.hasConflict && (
+                      <span className="rounded bg-[#C83232]/12 px-1.5 py-0.5 text-[10px] font-semibold text-[#C83232]">
+                        Conflict
+                      </span>
+                    )}
+                  </div>
+                  <span className="font-mono-num text-[12.5px] font-semibold text-[#18181B]">
+                    {line.totalPriceCents !== null
+                      ? formatPriceCents(line.totalPriceCents, line.currency)
+                      : '—'}
+                  </span>
+                </div>
               </div>
-            </div>
-          ))
+            );
+          })
         )}
       </div>
 

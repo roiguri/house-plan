@@ -318,31 +318,64 @@ async function main() {
     await page.getByRole('button', { name: 'Exit Zen (Tab)' }).click();
     await page.locator('header').waitFor({ timeout: 5_000 });
 
-    // 9. Phase 2 — Catalog Rail, Quick Create Modal, Placed Item Inspector & Live Gap Callouts
+    // 9. Phase 2 — Catalog Rail (3D Thumbnails), Quick Create Modal, Direct Canvas Click-to-Select & Gap Callouts
     await page.getByRole('button', { name: 'Catalog', exact: true }).click();
     await page.getByText('Nordic 3-Seat Sofa').first().waitFor({ timeout: 5_000 });
+    await page.waitForFunction(
+      () => document.querySelectorAll('img[src^="data:image/png"]').length >= 10,
+      null,
+      { timeout: 10_000 },
+    );
 
     await page.getByRole('button', { name: 'Create Item', exact: true }).click();
     await page.getByRole('dialog', { name: 'Create Catalog Item' }).waitFor({ timeout: 5_000 });
     await page.getByRole('button', { name: 'Cancel', exact: true }).click();
 
-    await page.getByRole('button', { name: 'Toggle Shopping BOM' }).click();
-    await page.locator('aside[aria-label="Shopping & Budget BOM"]').waitFor({ timeout: 5_000 });
-    await page.locator('aside[aria-label="Shopping & Budget BOM"]').getByText('Nordic 3-Seat Sofa').click();
+    // Direct canvas click-to-select test: ensure Option A is active, switch to Plan, click directly on Nordic 3-Seat Sofa
+    const variantBtnText = await page.getByRole('button', { name: 'Switch Layout Variant' }).innerText();
+    if (!variantBtnText.includes('Option A')) {
+      await page.getByRole('button', { name: 'Switch Layout Variant' }).click();
+      await page.getByRole('menu', { name: 'Layout Variants' }).waitFor({ timeout: 5_000 });
+      await page.getByRole('menu', { name: 'Layout Variants' }).getByText('Option A: L-Sofa').click();
+      await page.waitForTimeout(400);
+    }
 
+    await page.getByRole('button', { name: 'Plan', exact: true }).click();
+    await page.waitForTimeout(1600);
+    const planBox = await page.locator('canvas').boundingBox();
+    assert(planBox, 'Canvas bounding box unavailable for Plan click test');
+    const pxPerMeter = Math.max(24, Math.min(200, Math.min(planBox.width / 12.4, planBox.height / 10.4)));
+    const sofaClickX = planBox.x + planBox.width * 0.5 + -1.9 * pxPerMeter;
+    const sofaClickY = planBox.y + planBox.height * 0.5 + 3.35 * pxPerMeter;
+    await page.mouse.click(sofaClickX, sofaClickY);
     await page.locator('aside[aria-label="Nordic 3-Seat Sofa"]').waitFor({ timeout: 5_000 });
+    await page.waitForTimeout(350);
+    assert(
+      (await page.locator('aside[aria-label="Nordic 3-Seat Sofa"]').count()) === 1,
+      'Right Inspector closed unexpectedly after clicking furniture mesh',
+    );
+    // Second click on already-selected sofa with <5px movement must keep inspector open and not jitter position
+    await page.mouse.click(sofaClickX + 1, sofaClickY + 1);
+    await page.waitForTimeout(250);
+    assert(
+      (await page.locator('aside[aria-label="Nordic 3-Seat Sofa"]').count()) === 1,
+      'Clicking already-selected furniture cleared Right Inspector',
+    );
+
+    await page.getByRole('button', { name: '3D', exact: true }).click();
+    await page.waitForTimeout(750);
     const canvasAfterItemInspect = await page.locator('canvas').boundingBox();
     assert(
       canvasBefore && canvasAfterItemInspect && Math.abs(canvasAfterItemInspect.width - canvasBefore.width) <= 1,
       `Placed Item Inspector must overlay without resizing canvas (${canvasBefore?.width} -> ${canvasAfterItemInspect?.width})`,
     );
-    await page.waitForTimeout(550);
+    await page.waitForTimeout(350);
     const gapCalloutCount = await page.locator('button[title^="Click to set exact distance"]').count();
     assert(gapCalloutCount >= 1, 'Expected live editable distance callout pills for selected sofa');
     await page.screenshot({ path: path.join(outDir, 'audit-08-catalog-item-inspector.png') });
     await page.keyboard.press('Escape');
     await page.waitForTimeout(200);
-    console.log('9/11 Catalog Rail + Quick Create Modal + Item Inspector + Gap Callouts OK');
+    console.log('9/11 Catalog 3D Thumbnails + Canvas Click-to-Select + Inspector + Gap Callouts OK');
 
     // 10. Phase 2 — Layout Variant Switcher & Shopping/Budget BOM Drawer
     await page.getByRole('button', { name: 'Switch Layout Variant' }).click();

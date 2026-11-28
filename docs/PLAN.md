@@ -202,4 +202,5 @@ house-plan/
   5. **Human Acceptance Gate (Stop After Every Phase):** Agent publishes `phase_<N>_review.md` with exact verification results, one-command launch, and a 5–7 item hands-on checklist, stopping on the phase branch until user sign-off.
 - **Live External API Verification Policy:** Commit `.env.example` in Phase 1; keep Phases 1–2 zero-key. Prompt for real API keys right when Phase 3 begins (`GEMINI_API_KEY` + chosen Image-to-3D key, e.g., `FAL_KEY`) and run dedicated live tests (`npm run test:ai:live` + live UI upload), plus live CC0 PBR fetch tests in Phase 4, while routine `npm run check` remains fast and credit-free via contract mocks.
 - **Dev Ergonomics & Seed Fixture:** Single root `npm run dev` (shared TypeScript watch + Fastify + Vite proxy) and idempotent `npm run seed:demo` seeding `Demo — Two-Story Residence`.
+- **Tracked Post-Phase-2 UX Backlog ([STATUS.md](./STATUS.md)):** Arrow-key nudging for selected furniture (`↑/↓/←/→`), view-angle-dependent semi-transparent cutaway walls when exterior/interior walls obstruct the camera, and draggable resize handles on docked side panels (Catalog, Inspector, BOM Drawer).
 

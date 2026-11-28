@@ -21,7 +21,12 @@ interface SinglePlacedItemMeshProps {
   ghost: boolean;
   preview?: boolean;
   onSelect: () => void;
-  onStartDrag: (item: PlacedItem, grabOffsetMm: Point2DMm) => void;
+  onPrepareDrag: (
+    item: PlacedItem,
+    grabOffsetMm: Point2DMm,
+    startClientX: number,
+    startClientY: number,
+  ) => void;
   onMeasureHit: (worldPt: THREE.Vector3) => void;
   onMeasureHover: (worldPt: THREE.Vector3) => void;
 }
@@ -32,7 +37,7 @@ function SinglePlacedItemMesh({
   ghost,
   preview = false,
   onSelect,
-  onStartDrag,
+  onPrepareDrag,
   onMeasureHit,
   onMeasureHover,
 }: SinglePlacedItemMeshProps) {
@@ -57,6 +62,7 @@ function SinglePlacedItemMesh({
   }, [parts]);
 
   const materials = useMemo(() => {
+    const selectionBlue = new THREE.Color('#DCE7FD');
     return parts.map((p) => {
       if (ghost) {
         return new THREE.MeshStandardMaterial({
@@ -78,8 +84,14 @@ function SinglePlacedItemMesh({
         });
       }
       const isTransparent = Boolean(p.transparent);
+      const baseColor = new THREE.Color(p.color);
+      if (selected) {
+        baseColor.lerp(selectionBlue, 0.26);
+      }
       return new THREE.MeshStandardMaterial({
-        color: p.color,
+        color: baseColor,
+        emissive: selected ? '#2F5FD0' : '#000000',
+        emissiveIntensity: selected ? 0.14 : 0,
         roughness: p.roughness,
         metalness: p.metalness,
         transparent: isTransparent,
@@ -94,6 +106,24 @@ function SinglePlacedItemMesh({
       materials.forEach((m) => m.dispose());
     };
   }, [materials]);
+
+  const bboxEdges = useMemo(() => {
+    const box = new THREE.BoxGeometry(
+      item.widthMm * MM_TO_M + 0.02,
+      item.heightMm * MM_TO_M + 0.02,
+      item.depthMm * MM_TO_M + 0.02,
+    );
+    box.translate(0, item.heightMm * 0.5 * MM_TO_M, 0);
+    const edges = new THREE.EdgesGeometry(box);
+    box.dispose();
+    return edges;
+  }, [item.widthMm, item.heightMm, item.depthMm]);
+
+  useEffect(() => {
+    return () => {
+      bboxEdges.dispose();
+    };
+  }, [bboxEdges]);
 
   const halfW = item.widthMm * 0.5 * MM_TO_M;
   const halfD = item.depthMm * 0.5 * MM_TO_M;
@@ -130,14 +160,31 @@ function SinglePlacedItemMesh({
     }
     if (activeTool !== 'select' || e.button !== 0) return;
     e.stopPropagation();
-    onSelect();
+    if (!selected) {
+      onSelect();
+      return;
+    }
     if (!item.locked) {
       const hitXMm = Math.round(e.point.x / MM_TO_M);
       const hitZMm = Math.round(e.point.z / MM_TO_M);
-      onStartDrag(item, {
-        x: item.position.x - hitXMm,
-        z: item.position.z - hitZMm,
-      });
+      onPrepareDrag(
+        item,
+        {
+          x: item.position.x - hitXMm,
+          z: item.position.z - hitZMm,
+        },
+        e.clientX,
+        e.clientY,
+      );
+    }
+  };
+
+  const handleClick = (e: ThreeEvent<MouseEvent>) => {
+    if (ghost || preview) return;
+    if (activeTool !== 'select' || e.button !== 0) return;
+    e.stopPropagation();
+    if (e.delta <= 5) {
+      onSelect();
     }
   };
 
@@ -146,6 +193,28 @@ function SinglePlacedItemMesh({
     e.stopPropagation();
     onMeasureHover(e.point);
   };
+
+  const handlePointerOver = (e: ThreeEvent<PointerEvent>) => {
+    if (ghost || preview || activeTool !== 'select') return;
+    e.stopPropagation();
+    if (document.body.style.cursor !== 'grabbing') {
+      document.body.style.cursor = selected && !item.locked ? 'grab' : 'pointer';
+    }
+  };
+
+  const handlePointerOut = () => {
+    if (document.body.style.cursor === 'pointer' || document.body.style.cursor === 'grab') {
+      document.body.style.cursor = '';
+    }
+  };
+
+  useEffect(() => {
+    return () => {
+      if (document.body.style.cursor === 'pointer' || document.body.style.cursor === 'grab') {
+        document.body.style.cursor = '';
+      }
+    };
+  }, []);
 
   return (
     <group
@@ -159,22 +228,30 @@ function SinglePlacedItemMesh({
           material={materials[idx]}
           castShadow={!ghost && !preview && !part.transparent}
           receiveShadow={!ghost && !preview}
+          onClick={handleClick}
           onPointerDown={handlePointerDown}
           onPointerMove={handlePointerMove}
+          onPointerOver={handlePointerOver}
+          onPointerOut={handlePointerOut}
         />
       ))}
 
       {(selected || preview) && !ghost && (
         <group>
+          {selected && !preview && (
+            <lineSegments geometry={bboxEdges} raycast={() => null}>
+              <lineBasicMaterial color="#2F5FD0" />
+            </lineSegments>
+          )}
           <Line
             points={footprintPts}
             color={preview ? '#1E7F5C' : '#2F5FD0'}
-            lineWidth={2.2}
+            lineWidth={2.4}
           />
           <Line
             points={frontChevronPts}
             color={preview ? '#1E7F5C' : '#2F5FD0'}
-            lineWidth={2}
+            lineWidth={2.2}
           />
         </group>
       )}
@@ -217,15 +294,20 @@ export function PlacedItemsMesh({ floor, elevationMm, ghost = false }: PlacedIte
     grabOffsetMm: Point2DMm;
     initialRotationDeg: number;
     initialElevationMm: number;
+    startClientX: number;
+    startClientY: number;
+    active: boolean;
   } | null>(null);
 
   const stateRef = useRef({
+    project,
     floor,
     items,
     gridStep: display.gridSnapEnabled ? display.gridStepMm : 0,
     elevationMm,
   });
   stateRef.current = {
+    project,
     floor,
     items,
     gridStep: display.gridSnapEnabled ? display.gridStepMm : 0,
@@ -242,6 +324,16 @@ export function PlacedItemsMesh({ floor, elevationMm, ghost = false }: PlacedIte
     const onPointerMove = (e: PointerEvent) => {
       const session = dragSessionRef.current;
       if (!session) return;
+      if (!session.active) {
+        if (Math.hypot(e.clientX - session.startClientX, e.clientY - session.startClientY) < 5) {
+          return;
+        }
+        session.active = true;
+        document.body.style.cursor = 'grabbing';
+        if (stateRef.current.project) {
+          pushUndoSnapshot(stateRef.current.project);
+        }
+      }
       const rect = gl.domElement.getBoundingClientRect();
       if (rect.width <= 0 || rect.height <= 0) return;
 
@@ -309,6 +401,9 @@ export function PlacedItemsMesh({ floor, elevationMm, ghost = false }: PlacedIte
     };
 
     const finishDrag = () => {
+      if (document.body.style.cursor === 'grabbing' || document.body.style.cursor === 'grab') {
+        document.body.style.cursor = '';
+      }
       dragSessionRef.current = null;
       setDraggingId(null);
       setDraggingHandle(false);
@@ -319,10 +414,13 @@ export function PlacedItemsMesh({ floor, elevationMm, ghost = false }: PlacedIte
     window.addEventListener('pointermove', onPointerMove);
     window.addEventListener('pointerup', finishDrag);
     return () => {
+      if (document.body.style.cursor === 'grabbing') {
+        document.body.style.cursor = '';
+      }
       window.removeEventListener('pointermove', onPointerMove);
       window.removeEventListener('pointerup', finishDrag);
     };
-  }, [draggingId, camera, gl.domElement, movePlacedItem, setDraggingHandle, setActiveSnapGuides]);
+  }, [draggingId, camera, gl.domElement, movePlacedItem, pushUndoSnapshot, setDraggingHandle, setActiveSnapGuides]);
 
   const placingPreviewItem = useMemo<PlacedItem | null>(() => {
     if (ghost || !placingCatalogItemId || !placingPreview) return null;
@@ -358,15 +456,17 @@ export function PlacedItemsMesh({ floor, elevationMm, ghost = false }: PlacedIte
           selected={!ghost && selection?.kind === 'item' && selection.id === item.id}
           ghost={ghost}
           onSelect={() => setSelection({ kind: 'item', id: item.id })}
-          onStartDrag={(target, grabOffsetMm) => {
+          onPrepareDrag={(target, grabOffsetMm, startClientX, startClientY) => {
             if (!project) return;
-            pushUndoSnapshot(project);
             setDraggingHandle(true);
             dragSessionRef.current = {
               itemId: target.id,
               grabOffsetMm,
               initialRotationDeg: target.rotationDeg,
               initialElevationMm: target.elevationMm,
+              startClientX,
+              startClientY,
+              active: false,
             };
             setDraggingId(target.id);
           }}
@@ -394,7 +494,7 @@ export function PlacedItemsMesh({ floor, elevationMm, ghost = false }: PlacedIte
           ghost={false}
           preview
           onSelect={() => {}}
-          onStartDrag={() => {}}
+          onPrepareDrag={() => {}}
           onMeasureHit={() => {}}
           onMeasureHover={() => {}}
         />

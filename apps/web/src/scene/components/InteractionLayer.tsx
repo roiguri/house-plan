@@ -451,6 +451,7 @@ export function InteractionLayer({ floor, elevationMm }: InteractionLayerProps) 
     }
 
     if (activeTool === 'select') {
+      if (e.delta > 5) return;
       setSelection(null);
       return;
     }

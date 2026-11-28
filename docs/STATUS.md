@@ -24,3 +24,10 @@
 - [x] **Slice 3:** `apps/web` BVH-verified parametric 3D furniture builders + interactive floor/surface/wall-mount placement, live clickable/editable distance callouts, real-time clearance warning overlays, and 3D tape-measure tool
 - [x] **Slice 4:** `apps/web` Left Sidebar `Catalog` tab, Quick Create Item modal, Top Bar Layout Variants switcher + `BOM` pill + `Measure` tool, Placed Item Inspector, Shopping/Budget BOM drawer (with CSV export & variant cost compare), and keyboard shortcuts/hints
 - [x] **Phase 2 Gate:** Full 4-layer audit (`npm run check`, `npm run build`, `npm run seed:demo`, headless Chrome audit across `1440×900` & `1280×800`) passed + `phase_2_review.md` published
+
+## Planned UX Enhancements (Post-Phase 2 Backlog)
+
+Tracked improvements requested during Phase 2 human testing to schedule in upcoming phases:
+1. **Arrow-key furniture nudging:** Nudge selected furniture using `ArrowUp` / `ArrowDown` / `ArrowLeft` / `ArrowRight` (with fine/coarse step modifiers and undo batching).
+2. **View-angle-dependent cutaway walls:** Dynamically fade/semi-transparently cutaway walls that stand between the camera and interior rooms so the interior remains clearly visible from any orbit angle.
+3. **Draggable side-panel resize handles:** Allow horizontal drag-resizing of docked panels (Catalog Sidebar, Right Inspector, and BOM Drawer) for easier catalog search and inspection.

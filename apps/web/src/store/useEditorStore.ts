@@ -19,6 +19,7 @@ import {
   type BlueprintUnderlay,
   type CatalogItem,
   type CreateCatalogItemInput,
+  type CreateMaterialPackInput,
   type DroppedCeilingZone,
   type Floor,
   type LayoutVariant,
@@ -425,6 +426,7 @@ export interface EditorState {
 
   // Phase 4: PBR Materials, Columns, Dropped Ceilings, Sun/Lights, Walkthrough, MEP & Ergonomics
   loadMaterials: () => Promise<void>;
+  createProceduralMaterial: (input: CreateMaterialPackInput, activatePaint?: boolean) => Promise<MaterialPack | null>;
   createCustomPhotoMaterial: (formData: FormData, activatePaint?: boolean) => Promise<MaterialPack | null>;
   downloadCc0Material: (cc0Id: string) => Promise<MaterialPack | null>;
   deleteMaterial: (id: string) => Promise<void>;
@@ -2303,6 +2305,26 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     } catch (err) {
       set({ materialsLoading: false });
       get().pushToast('error', err instanceof Error ? err.message : 'Failed to load materials.');
+    }
+  },
+
+  async createProceduralMaterial(input, activatePaint = true) {
+    try {
+      const created = await apiClient.createMaterial(input);
+      set((s) => ({
+        materials: [created, ...s.materials.filter((m) => m.id !== created.id)],
+        activePaintMaterialId: activatePaint ? created.id : s.activePaintMaterialId,
+      }));
+      get().pushToast(
+        'success',
+        activatePaint
+          ? `Created "${created.name}" — click any floor or wall to paint.`
+          : `Saved "${created.name}" to library.`,
+      );
+      return created;
+    } catch (err) {
+      get().pushToast('error', err instanceof Error ? err.message : 'Could not create material.');
+      return null;
     }
   },
 

@@ -803,11 +803,35 @@ export function LeftSidebar() {
           checked={display.ghostFloorBelow}
           onChange={(v) => setDisplayOption('ghostFloorBelow', v)}
         />
-        <ToggleRow
-          label="Cutaway Walls"
-          checked={display.cutawayWalls}
-          onChange={(v) => setDisplayOption('cutawayWalls', v)}
-        />
+        <div
+          className="flex items-center justify-between py-0.5"
+          title="3D foreground walls between camera and focus room: Solid, Semi-Transparent Fade (with click-through), or Cutaway"
+        >
+          <span className="text-[11.5px] font-medium text-[#18181B]">3D Walls</span>
+          <div className="grid grid-cols-3 gap-0.5 rounded-md bg-[#EFECE6] p-0.5">
+            {(
+              [
+                ['solid', 'Solid'],
+                ['fade', 'Fade'],
+                ['cut', 'Cut'],
+              ] as const
+            ).map(([mode, label]) => (
+              <button
+                key={mode}
+                type="button"
+                data-testid={`wall-visibility-${mode}`}
+                onClick={() => setDisplayOption('wallVisibility', mode)}
+                className={`rounded px-1.5 py-0.5 text-[10.5px] font-medium transition-colors ${
+                  display.wallVisibility === mode
+                    ? 'bg-[#FFFFFF] text-[#18181B] shadow-xs'
+                    : 'text-[#57534E] hover:text-[#18181B]'
+                }`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        </div>
         <ToggleRow
           label="Door Swings"
           checked={display.showDoorSwings}

@@ -1,4 +1,6 @@
-import { useMemo } from 'react';
+import { useMemo, useRef } from 'react';
+import * as THREE from 'three';
+import { useFrame } from '@react-three/fiber';
 import { Line } from '@react-three/drei';
 import {
   wallDirection,
@@ -6,6 +8,7 @@ import {
   type Opening,
   type Wall,
 } from '@house-plan/shared';
+import { activeOrbitTargetM, isWallForegroundOccluder } from '../wallOcclusion';
 import { useEditorStore } from '../../store/useEditorStore';
 
 const MM_TO_M = 0.001;
@@ -76,8 +79,70 @@ function SingleOpeningMesh({
     return pts;
   }, [opening.kind, showSwings, hingeX, hingeZ, leafSpan, doorPivotRotY, opening.hingeSide]);
 
+  const wallVisibility = useEditorStore((s) => s.display.wallVisibility);
+  const cameraMode = useEditorStore((s) => s.cameraMode);
+  const openingGroupRef = useRef<THREE.Group>(null);
+  const opacityRef = useRef(1);
+  const isFadedRef = useRef(false);
+
+  useFrame((state) => {
+    const grp = openingGroupRef.current;
+    if (!grp) return;
+
+    const shouldEvaluate = !selected && cameraMode === 'orbit' && wallVisibility !== 'solid';
+    const isOccluder =
+      shouldEvaluate &&
+      isWallForegroundOccluder(
+        wall,
+        state.camera.position.x,
+        state.camera.position.z,
+        activeOrbitTargetM.x,
+        activeOrbitTargetM.z,
+      );
+
+    const targetScaleY = isOccluder && wallVisibility === 'cut' ? 0.36 : 1;
+    if (Math.abs(grp.scale.y - targetScaleY) > 0.002) {
+      grp.scale.y = THREE.MathUtils.lerp(grp.scale.y, targetScaleY, 0.18);
+    } else {
+      grp.scale.y = targetScaleY;
+    }
+
+    const targetOpacity = isOccluder && wallVisibility === 'fade' ? 0.16 : 1;
+    const nextOpacity =
+      Math.abs(opacityRef.current - targetOpacity) > 0.005
+        ? THREE.MathUtils.lerp(opacityRef.current, targetOpacity, 0.2)
+        : targetOpacity;
+    opacityRef.current = nextOpacity;
+    isFadedRef.current = nextOpacity < 0.5;
+
+    const isTranslucent = nextOpacity < 0.99;
+    grp.traverse((child) => {
+      if (!(child instanceof THREE.Mesh)) return;
+      const mat = child.material;
+      if (!mat || Array.isArray(mat)) return;
+      // Leave invisible click target and transmissive glass untouched unless fading
+      if (mat instanceof THREE.MeshBasicMaterial && mat.opacity === 0) return;
+      if (mat instanceof THREE.MeshPhysicalMaterial) {
+        const glassOpacity = isTranslucent ? 0.1 : 0.42;
+        if (mat.opacity !== glassOpacity) {
+          mat.opacity = glassOpacity;
+          mat.needsUpdate = true;
+        }
+        return;
+      }
+      if (mat instanceof THREE.MeshStandardMaterial) {
+        if (mat.opacity !== nextOpacity || mat.transparent !== isTranslucent) {
+          mat.opacity = nextOpacity;
+          mat.transparent = isTranslucent;
+          mat.depthWrite = !isTranslucent;
+          mat.needsUpdate = true;
+        }
+      }
+    });
+  });
+
   const selectHandler = (e: { stopPropagation: () => void }) => {
-    if (activeTool !== 'select') return;
+    if (activeTool !== 'select' || isFadedRef.current) return;
     e.stopPropagation();
     onSelect();
   };
@@ -86,7 +151,7 @@ function SingleOpeningMesh({
   const trimColor = selected ? '#2F5FD0' : '#9B7A58';
 
   return (
-    <group position={[cxM, 0, czM]} rotation={[0, rotY, 0]}>
+    <group ref={openingGroupRef} position={[cxM, 0, czM]} rotation={[0, rotY, 0]}>
       {/* Perimeter casing (left jamb, right jamb, header) */}
       <mesh
         position={[-widthM * 0.5 + frameThickness * 0.5, sillM + heightM * 0.5, 0]}

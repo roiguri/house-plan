@@ -132,6 +132,8 @@ export interface CalibrationSession {
   autoDeskew: boolean;
 }
 
+export type WallVisibilityMode = 'solid' | 'fade' | 'cut';
+
 export interface DisplaySettings {
   ghostFloorBelow: boolean;
   showDoorSwings: boolean;
@@ -141,7 +143,7 @@ export interface DisplaySettings {
   gridStepMm: number;
   showClearances: boolean;
   showMepLayer: boolean;
-  cutawayWalls: boolean;
+  wallVisibility: WallVisibilityMode;
   showSunShadows: boolean;
 }
 
@@ -523,7 +525,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     gridStepMm: 50,
     showClearances: true,
     showMepLayer: false,
-    cutawayWalls: false,
+    wallVisibility: 'solid',
     showSunShadows: true,
   },
 

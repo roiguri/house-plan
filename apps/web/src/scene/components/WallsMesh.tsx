@@ -18,6 +18,7 @@ import {
 import { buildWallGeometry } from '../geometry/buildWallGeometry';
 import { buildRoomSlabGeometry, getCutoutCornersMm } from '../geometry/buildSlabGeometry';
 import { createPbrMaterialFromPack } from '../materials/pbrMaterialFactory';
+import { activeOrbitTargetM, isWallForegroundOccluder } from '../wallOcclusion';
 import { useEditorStore } from '../../store/useEditorStore';
 import { publishLiveDrawBadge } from './SceneHtmlOverlay';
 
@@ -139,37 +140,56 @@ function SingleWallMesh({
   const paintWallMaterial = useEditorStore((s) => s.paintWallMaterial);
   const mepPlacementKind = useEditorStore((s) => s.mepPlacementKind);
   const addMepPoint = useEditorStore((s) => s.addMepPoint);
-  const cutawayWalls = useEditorStore((s) => s.display.cutawayWalls);
+  const wallVisibility = useEditorStore((s) => s.display.wallVisibility);
   const cameraMode = useEditorStore((s) => s.cameraMode);
   const recordMeasurePoint = useEditorStore((s) => s.recordMeasurePoint);
   const setMeasureHover = useEditorStore((s) => s.setMeasureHover);
   const setHoveringSelectedObject = useEditorStore((s) => s.setHoveringSelectedObject);
 
   const wallGroupRef = useRef<THREE.Group>(null);
-  const wallMidX = ((wall.start.x + wall.end.x) * 0.5) * MM_TO_M;
-  const wallMidZ = ((wall.start.z + wall.end.z) * 0.5) * MM_TO_M;
+  const opacityRef = useRef(1);
+  const isFadedRef = useRef(false);
 
-  // View-angle cutaway walls in orbit mode
+  // View-angle wall transparency (Fade) or dollhouse cutaway (Cut) in 3D Orbit mode
   useFrame((state) => {
     const grp = wallGroupRef.current;
     if (!grp) return;
-    if (ghost || !cutawayWalls || cameraMode !== 'orbit') {
-      if (Math.abs(grp.scale.y - 1) > 0.002) {
-        grp.scale.y = THREE.MathUtils.lerp(grp.scale.y, 1, 0.18);
-      } else {
-        grp.scale.y = 1;
-      }
-      return;
+
+    const shouldEvaluate = !ghost && !selected && cameraMode === 'orbit' && wallVisibility !== 'solid';
+    const targetX = activeOrbitTargetM.x || floorCenterM[0];
+    const targetZ = activeOrbitTargetM.z || floorCenterM[1];
+    const isOccluder =
+      shouldEvaluate &&
+      isWallForegroundOccluder(wall, state.camera.position.x, state.camera.position.z, targetX, targetZ);
+
+    // 1. Cutaway height scale
+    const targetScaleY = isOccluder && wallVisibility === 'cut' ? 0.36 : 1;
+    if (Math.abs(grp.scale.y - targetScaleY) > 0.002) {
+      grp.scale.y = THREE.MathUtils.lerp(grp.scale.y, targetScaleY, 0.18);
+    } else {
+      grp.scale.y = targetScaleY;
     }
-    const camX = state.camera.position.x;
-    const camZ = state.camera.position.z;
-    const toCamX = camX - floorCenterM[0];
-    const toCamZ = camZ - floorCenterM[1];
-    const toWallX = wallMidX - floorCenterM[0];
-    const toWallZ = wallMidZ - floorCenterM[1];
-    const dot = toCamX * toWallX + toCamZ * toWallZ;
-    const targetScaleY = dot > 0.4 ? 0.36 : 1;
-    grp.scale.y = THREE.MathUtils.lerp(grp.scale.y, targetScaleY, 0.16);
+
+    // 2. Semi-transparent foreground wall fade
+    if (!ghost) {
+      const targetOpacity = isOccluder && wallVisibility === 'fade' ? 0.16 : 1;
+      const nextOpacity =
+        Math.abs(opacityRef.current - targetOpacity) > 0.005
+          ? THREE.MathUtils.lerp(opacityRef.current, targetOpacity, 0.2)
+          : targetOpacity;
+      opacityRef.current = nextOpacity;
+      isFadedRef.current = nextOpacity < 0.5;
+
+      const isTranslucent = nextOpacity < 0.99;
+      for (const mat of materials) {
+        if (mat.opacity !== nextOpacity || mat.transparent !== isTranslucent) {
+          mat.opacity = nextOpacity;
+          mat.transparent = isTranslucent;
+          mat.depthWrite = !isTranslucent;
+          mat.needsUpdate = true;
+        }
+      }
+    }
   });
 
   const hoveredRef = useRef(false);
@@ -312,19 +332,29 @@ function SingleWallMesh({
             return;
           }
           if (activeTool !== 'select') return;
+          // Click-through faded foreground walls so user can select furniture inside the room
+          if (isFadedRef.current) return;
           e.stopPropagation();
           if (e.delta <= 5) {
             onSelect();
           }
         }}
       />
-      {(selected || ghost) && (
+      {(selected || ghost || (wallVisibility === 'fade' && cameraMode === 'orbit')) && (
         <Line
           points={outlinePts}
-          color={ghost ? '#5B8FB9' : isLockedSelection ? '#B45309' : '#2F5FD0'}
-          lineWidth={ghost ? 2.0 : 2.25}
-          transparent={ghost}
-          opacity={ghost ? 0.88 : 1}
+          color={
+            ghost
+              ? '#5B8FB9'
+              : selected
+                ? isLockedSelection
+                  ? '#B45309'
+                  : '#2F5FD0'
+                : '#8C877E'
+          }
+          lineWidth={ghost ? 2.0 : selected ? 2.25 : 1.0}
+          transparent={ghost || !selected}
+          opacity={ghost ? 0.88 : selected ? 1 : 0.38}
         />
       )}
     </group>

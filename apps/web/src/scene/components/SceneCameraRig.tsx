@@ -9,6 +9,7 @@ import {
   type Floor,
 } from '@house-plan/shared';
 import { useEditorStore } from '../../store/useEditorStore';
+import { activeOrbitTargetM } from '../wallOcclusion';
 
 const MM_TO_M = 0.001;
 
@@ -299,6 +300,11 @@ export function SceneCameraRig() {
       const lookZ = cam.position.z - Math.cos(yaw) * Math.cos(pitch);
       cam.lookAt(lookX, lookY, lookZ);
       return;
+    }
+
+    if (controlsRef.current) {
+      activeOrbitTargetM.x = controlsRef.current.target.x;
+      activeOrbitTargetM.z = controlsRef.current.target.z;
     }
 
     const tr = transitionRef.current;

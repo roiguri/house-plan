@@ -1,10 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import {
+  PHOTO_FACED_RECIPES,
   applyUnitSquareToQuadHomography,
   bboxFromGeminiBox2D,
   bboxFromQuadNorm,
   isFullImageQuad,
   orderQuadCornersTLTRBRBL,
+  prefersPhotoMappedMode,
   quadFromBBoxNorm,
   quadFromGeminiQuad2D,
   solveUnitSquareToQuadHomography,
@@ -92,5 +94,14 @@ describe('imageMath — multi-item localization & perspective homography', () =>
         { x: 0, y: 1 },
       ]),
     ).toBe(true);
+  });
+
+  it('recommends photo_mapped mode for flat surfaces and rectilinear front-facing cabinets/appliances', () => {
+    expect(PHOTO_FACED_RECIPES.size).toBeGreaterThanOrEqual(17);
+    expect(prefersPhotoMappedMode('bookshelf')).toBe(true);
+    expect(prefersPhotoMappedMode('fridge')).toBe(true);
+    expect(prefersPhotoMappedMode('rug')).toBe(true);
+    expect(prefersPhotoMappedMode('chair')).toBe(false);
+    expect(prefersPhotoMappedMode('plant')).toBe(false);
   });
 });

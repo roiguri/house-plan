@@ -4,6 +4,7 @@ import {
   getCatalogThumbnailCacheKey,
   renderCatalogThumbnail,
   renderGlbThumbnailAsync,
+  renderPhotoMappedThumbnailAsync,
   type CatalogThumbnailSpec,
 } from '../scene/geometry/renderCatalogThumbnail';
 import { CatalogItemIcon } from './CatalogItemIcon';
@@ -26,7 +27,10 @@ export function CatalogThumbnail({
 
   useEffect(() => {
     let cancelled = false;
-    if (item.renderMode === 'photo_mapped' && item.photoTextureUrl) {
+    const isPlanarSurface =
+      item.recipe === 'rug' || item.recipe === 'wall_art' || item.recipe === 'mirror';
+
+    if (item.renderMode === 'photo_mapped' && item.photoTextureUrl && isPlanarSurface) {
       setSrc(item.photoTextureUrl);
       return;
     }
@@ -34,7 +38,13 @@ export function CatalogThumbnail({
     const syncThumb = renderCatalogThumbnail(item);
     setSrc(syncThumb);
 
-    if (item.renderMode === 'mesh_glb' && item.modelAsset) {
+    if (item.renderMode === 'photo_mapped' && item.photoTextureUrl) {
+      void renderPhotoMappedThumbnailAsync(item).then((photoThumb) => {
+        if (!cancelled && photoThumb) {
+          setSrc(photoThumb);
+        }
+      });
+    } else if (item.renderMode === 'mesh_glb' && item.modelAsset) {
       void renderGlbThumbnailAsync(item).then((glbThumb) => {
         if (!cancelled && glbThumb) {
           setSrc(glbThumb);

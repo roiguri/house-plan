@@ -657,7 +657,7 @@ async function main() {
     await page.getByRole('button', { name: 'Floors', exact: true }).click();
     console.log('11/11 3D Measure Tool + Cleanup OK');
 
-    // 12. Phase 3 — Quick Item Studio (Multi-Item Scene + Smart Hybrid AI Clean + 4-Corner Dewarp + Save & Next)
+    // 12. Phase 3 — Quick Item Studio (Preliminary Step-1 Mark + Photo-Textured 3D + Step-2 Focused Extract + AI Clean + Save & Next)
     await page.getByRole('button', { name: 'Catalog', exact: true }).click();
     await page.getByRole('button', { name: 'Create Item', exact: true }).click();
     const studioModal = page.getByRole('dialog', { name: 'Create Catalog Item' });
@@ -672,46 +672,59 @@ async function main() {
         mimeType: 'image/png',
         buffer: ROOM_SCENE_PNG_BUFFER,
       });
-    await studioModal.getByText(/Detected \d+ items — click to isolate/).waitFor({ timeout: aiTimeout });
 
-    // Select a rug item if another item became primary
+    // Step 1 ('mark'): item detection only — no premature AI Clean or quad extract yet
+    await studioModal.getByText(/Detected \d+ item/).waitFor({ timeout: aiTimeout });
+    await studioModal.getByRole('button', { name: 'Extract Selected Item' }).waitFor({ timeout: 5_000 });
+    await studioModal.getByTestId('bbox-handle-0').waitFor({ timeout: 5_000 });
+    assert(
+      (await studioModal.getByRole('button', { name: 'Exact 4-Corner Crop' }).count()) === 0,
+      'Step 1 Mark stage should not show Step 2 quad dewarp controls before Extract Selected Item',
+    );
+    assert(
+      (await studioModal.getByRole('button', { name: /AI Clean Extract ✓/ }).count()) === 0,
+      'Step 1 Mark stage must not auto-trigger AI Clean Extract before user extracts item',
+    );
+
+    const rugChipMark = studioModal.getByRole('button', { name: /rug/i }).first();
+    if ((await rugChipMark.count()) > 0) {
+      await rugChipMark.click();
+    }
+    await studioModal.getByRole('button', { name: 'Photo-Textured 3D', exact: true }).click();
+    await studioModal.getByRole('button', { name: 'Extract Selected Item' }).click();
+
+    // Step 2 ('review'): Exact 4-Corner Crop is active by default (never auto-runs AI Clean)
+    await studioModal.getByText('Vision Analysis').waitFor({ timeout: aiTimeout });
     if ((await studioModal.getByRole('button', { name: 'Exact 4-Corner Crop' }).count()) === 0) {
-      const rugChip = studioModal.getByRole('button', { name: /rug/i }).first();
-      if ((await rugChip.count()) > 0) {
-        await rugChip.click();
-      } else {
-        await studioModal.locator('select').nth(1).selectOption('rug');
-      }
+      await studioModal.getByRole('button', { name: 'Photo-Textured 3D', exact: true }).click();
     }
     await studioModal.getByRole('button', { name: 'Exact 4-Corner Crop' }).waitFor({ timeout: 5_000 });
-
-    // Ensure AI Clean Extract completes (auto-triggered for occluded photo_mapped items, or click manually)
-    const aiDoneBtn = studioModal.getByRole('button', { name: /AI Clean Extract ✓/ });
-    if ((await aiDoneBtn.count()) === 0) {
-      const triggerBtn = studioModal.getByRole('button', { name: /AI Clean Extract|Re-run AI Clean/ }).first();
-      if ((await triggerBtn.count()) > 0 && (await triggerBtn.isEnabled())) {
-        await triggerBtn.click();
-      }
-      await aiDoneBtn.waitFor({ timeout: aiTimeout });
-    }
-
-    // Verify Exact 4-Corner Dewarp interactive handles
-    await studioModal.getByRole('button', { name: 'Exact 4-Corner Crop' }).click();
+    assert(
+      (await studioModal.getByRole('button', { name: /AI Clean Extract ✓/ }).count()) === 0,
+      'Exact 4-Corner Crop must be default without auto-running AI Clean Extract',
+    );
     await studioModal.getByTestId('quad-handle-0').waitFor({ timeout: 3_000 });
     assert(
       (await studioModal.locator('[data-testid^="quad-handle-"]').count()) === 4,
-      'Expected 4 draggable quad corner handles for photo_mapped rug extraction',
+      'Expected 4 draggable quad corner handles for photo_mapped extraction',
     );
 
-    // Switch back to AI Clean Extract for screenshot & save
-    await aiDoneBtn.click();
-    await studioModal.getByText('AI De-Occluded Texture').waitFor({ timeout: 3_000 });
+    // Optional 1-click AI Clean / Straighten button removes occlusion cleanly
+    await studioModal.getByRole('button', { name: /AI Clean \/ Straighten/ }).first().click();
+    await studioModal.getByRole('button', { name: /AI Clean Extract ✓/ }).waitFor({ timeout: aiTimeout });
+    await studioModal.getByText('AI De-Occluded Texture').waitFor({ timeout: 5_000 });
     await page.waitForTimeout(450);
     await page.screenshot({ path: path.join(outDir, 'audit-10-quick-item-studio.png') });
 
     const firstSavedName = await studioModal.getByPlaceholder(/Oak Sideboard/).inputValue();
     await studioModal.getByRole('button', { name: 'Save & Next Item' }).click();
     await studioModal.getByText('1 saved').waitFor({ timeout: 8_000 });
+    await studioModal.getByRole('button', { name: 'Extract Selected Item' }).waitFor({ timeout: 5_000 });
+
+    // Extract item #2 as 3D Shape Only + HD 3D Mesh upgrade
+    await studioModal.getByRole('button', { name: '3D Shape Only', exact: true }).click();
+    await studioModal.getByRole('button', { name: 'Extract Selected Item' }).click();
+    await studioModal.getByText('Vision Analysis').waitFor({ timeout: aiTimeout });
 
     const secondSavedName = await studioModal.getByPlaceholder(/Oak Sideboard/).inputValue();
     const meshToggle = studioModal.getByLabel(/Upgrade to HD 3D Mesh/);
@@ -735,7 +748,7 @@ async function main() {
       }
     }
 
-    // 12b. Single photo upload + manual recipe switch to rug sets 2 cm height
+    // 12b. Single photo upload -> Step 1 Extract -> manual recipe switch to rug sets 2 cm height
     await page.getByRole('button', { name: 'Create Item', exact: true }).click();
     await studioModal.waitFor({ timeout: 5_000 });
     await studioModal
@@ -745,6 +758,8 @@ async function main() {
         mimeType: 'image/png',
         buffer: ROOM_SCENE_PNG_BUFFER,
       });
+    await studioModal.getByRole('button', { name: 'Extract Selected Item' }).waitFor({ timeout: aiTimeout });
+    await studioModal.getByRole('button', { name: 'Extract Selected Item' }).click();
     await studioModal.getByText('Vision Analysis').waitFor({ timeout: aiTimeout });
     if (!aiStatus?.geminiConfigured) {
       await studioModal.getByText(/Offline mode \(no GEMINI_API_KEY\)/).waitFor({ timeout: 3_000 });
@@ -752,7 +767,7 @@ async function main() {
     await studioModal.locator('select').nth(1).selectOption('rug');
     await studioModal.getByText(/× 2 cm/).waitFor({ timeout: 3_000 });
     await studioModal.getByRole('button', { name: 'Cancel', exact: true }).click();
-    console.log('12/15 Quick Item Studio Multi-Item + Smart Hybrid Clean Extract + 4-Corner Dewarp OK');
+    console.log('12/15 Quick Item Studio 2-Step Mark & Review + Photo-Textured 3D + 4-Corner Dewarp + AI Clean OK');
 
     // 13. Phase 3 — 3D Mesh (.glb) Upload & Orientation Turntable
     await page.getByRole('button', { name: 'Create Item', exact: true }).click();

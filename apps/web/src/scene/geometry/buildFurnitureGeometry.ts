@@ -275,6 +275,35 @@ export function buildCompoundFurnitureParts(
   return built;
 }
 
+function buildPhotoFacedBoxParts(
+  wM: number,
+  dM: number,
+  hM: number,
+  primary: string,
+): FurniturePart[] {
+  const parts: FurniturePart[] = [];
+  const faceD = Math.min(0.016, Math.max(0.012, dM * 0.08));
+  const bodyD = Math.max(0.015, dM - faceD);
+  // Carcass/frame spanning [-dM/2 .. dM/2 - faceD]
+  addRoundedPart(parts, wM, hM, bodyD, 0, hM * 0.5, -faceD * 0.5, primary, 0.72, 0.04, 0.006);
+  // Crisp front elevation photo plane at +Z
+  addPart(
+    parts,
+    Math.max(0.04, wM - 0.012),
+    Math.max(0.04, hM - 0.012),
+    faceD,
+    0,
+    hM * 0.5,
+    dM * 0.5 - faceD * 0.5,
+    '#FFFFFF',
+    0.78,
+    0.02,
+    undefined,
+    true,
+  );
+  return parts;
+}
+
 export function buildFurnitureParts(item: FurnitureGeometryInput): FurniturePart[] {
   if (item.renderMode === 'compound' && item.compoundParts && item.compoundParts.length > 0) {
     return buildCompoundFurnitureParts(item, item.compoundParts);
@@ -285,6 +314,16 @@ export function buildFurnitureParts(item: FurnitureGeometryInput): FurniturePart
   const hM = Math.max(0.015, item.heightMm * MM_TO_M);
   const primary = item.primaryColor || '#E4DDD2';
   const accent = item.accentColor || '#C7A27C';
+
+  if (
+    item.renderMode === 'photo_mapped' &&
+    item.recipe !== 'rug' &&
+    item.recipe !== 'wall_art' &&
+    item.recipe !== 'mirror'
+  ) {
+    return buildPhotoFacedBoxParts(wM, dM, hM, primary);
+  }
+
   const parts: FurniturePart[] = [];
 
   switch (item.recipe) {

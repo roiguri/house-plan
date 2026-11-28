@@ -106,4 +106,35 @@ describe('buildFurnitureGeometry (all 29 parametric & compound recipes BVH contr
     }
     expect(box.min.y).toBeCloseTo(0, 3);
   });
+
+  it('builds grounded, BVH-valid photo-faced 3D blocks for rectilinear photo_mapped items', () => {
+    for (const [recipe, dims] of [
+      ['bookshelf', { widthMm: 500, depthMm: 350, heightMm: 1450 }],
+      ['fridge', { widthMm: 700, depthMm: 700, heightMm: 1850 }],
+    ] as const) {
+      const parts = buildFurnitureParts({
+        recipe,
+        renderMode: 'photo_mapped',
+        ...dims,
+        primaryColor: '#B88A5A',
+        accentColor: '#8B6239',
+      });
+      expect(parts.length).toBe(2);
+      expect(parts.filter((p) => p.isPhotoSurface).length).toBe(1);
+
+      const box = new THREE.Box3();
+      for (const part of parts) {
+        assertPartValidWithBvh(part.geometry);
+        part.geometry.computeBoundingBox();
+        box.union(part.geometry.boundingBox!);
+        part.geometry.dispose();
+      }
+      const size = new THREE.Vector3();
+      box.getSize(size);
+      expect(box.min.y).toBeGreaterThanOrEqual(-0.002);
+      expect(Math.abs(size.x - dims.widthMm * 0.001)).toBeLessThanOrEqual(0.015);
+      expect(Math.abs(size.y - dims.heightMm * 0.001)).toBeLessThanOrEqual(0.015);
+      expect(Math.abs(size.z - dims.depthMm * 0.001)).toBeLessThanOrEqual(0.015);
+    }
+  });
 });

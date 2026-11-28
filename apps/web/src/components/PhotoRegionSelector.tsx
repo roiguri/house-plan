@@ -5,6 +5,7 @@ import {
   Crop,
   Loader2,
   Maximize2,
+  PlusSquare,
   RotateCcw,
   Sparkles,
 } from 'lucide-react';
@@ -12,15 +13,28 @@ import {
   clamp01,
   type NormalizedBBox2D,
   type NormalizedQuad2D,
-  type VisionItemProposal,
 } from '@house-plan/shared';
 
+export interface RegionSelectableItem {
+  label: string;
+  bboxNorm?: NormalizedBBox2D;
+  surfaceQuadNorm?: NormalizedQuad2D;
+  isOccluded?: boolean;
+  occlusionNote?: string;
+}
+
 interface PhotoRegionSelectorProps {
+  stage: 'mark' | 'review';
   photoUrl: string;
-  items: VisionItemProposal[];
+  items: RegionSelectableItem[];
   selectedIndex: number;
+  isCustomSelected?: boolean;
   savedIndices: ReadonlySet<number>;
   onSelectItem: (index: number) => void;
+  // Step 1 ('mark') props
+  markedBBox?: NormalizedBBox2D;
+  onChangeMarkedBBox?: (bbox: NormalizedBBox2D, isCustom: boolean) => void;
+  // Step 2 ('review') props
   showQuadHandles: boolean;
   activeQuad: NormalizedQuad2D | null;
   activeBBox?: NormalizedBBox2D;
@@ -41,11 +55,15 @@ interface PhotoRegionSelectorProps {
 const CORNER_LABELS = ['TL', 'TR', 'BR', 'BL'] as const;
 
 export function PhotoRegionSelector({
+  stage,
   photoUrl,
   items,
   selectedIndex,
+  isCustomSelected = false,
   savedIndices,
   onSelectItem,
+  markedBBox,
+  onChangeMarkedBBox,
   showQuadHandles,
   activeQuad,
   activeBBox,
@@ -63,25 +81,58 @@ export function PhotoRegionSelector({
   onSelectExtractionMode,
 }: PhotoRegionSelectorProps) {
   const frameRef = useRef<HTMLDivElement | null>(null);
-  const [draggingCorner, setDraggingCorner] = useState<number | null>(null);
+  const [draggingQuadCorner, setDraggingQuadCorner] = useState<number | null>(null);
+  const [draggingBBoxCorner, setDraggingBBoxCorner] = useState<number | null>(null);
+  const [customDrawMode, setCustomDrawMode] = useState(false);
+  const [drawStart, setDrawStart] = useState<{ x: number; y: number } | null>(null);
 
-  const updateCornerFromPointer = (cornerIdx: number, clientX: number, clientY: number) => {
+  const clientToNorm = (clientX: number, clientY: number) => {
     const el = frameRef.current;
-    if (!el || !activeQuad) return;
+    if (!el) return null;
     const rect = el.getBoundingClientRect();
-    if (rect.width <= 1 || rect.height <= 1) return;
-    const nx = clamp01((clientX - rect.left) / rect.width);
-    const ny = clamp01((clientY - rect.top) / rect.height);
+    if (rect.width <= 1 || rect.height <= 1) return null;
+    return {
+      x: clamp01((clientX - rect.left) / rect.width),
+      y: clamp01((clientY - rect.top) / rect.height),
+    };
+  };
+
+  const updateQuadCornerFromPointer = (cornerIdx: number, clientX: number, clientY: number) => {
+    const pt = clientToNorm(clientX, clientY);
+    if (!pt || !activeQuad) return;
     const next: NormalizedQuad2D = [
-      cornerIdx === 0 ? { x: nx, y: ny } : activeQuad[0],
-      cornerIdx === 1 ? { x: nx, y: ny } : activeQuad[1],
-      cornerIdx === 2 ? { x: nx, y: ny } : activeQuad[2],
-      cornerIdx === 3 ? { x: nx, y: ny } : activeQuad[3],
+      cornerIdx === 0 ? pt : activeQuad[0],
+      cornerIdx === 1 ? pt : activeQuad[1],
+      cornerIdx === 2 ? pt : activeQuad[2],
+      cornerIdx === 3 ? pt : activeQuad[3],
     ];
     onChangeQuad(next);
   };
 
-  const interactiveQuadActive = showQuadHandles && extractionMode === 'quad';
+  const updateBBoxCornerFromPointer = (cornerIdx: number, clientX: number, clientY: number) => {
+    const pt = clientToNorm(clientX, clientY);
+    if (!pt || !markedBBox || !onChangeMarkedBBox) return;
+    const minSpan = 0.04;
+    let { xMin, yMin, xMax, yMax } = markedBBox;
+    if (cornerIdx === 0) {
+      xMin = Math.min(pt.x, xMax - minSpan);
+      yMin = Math.min(pt.y, yMax - minSpan);
+    } else if (cornerIdx === 1) {
+      xMax = Math.max(pt.x, xMin + minSpan);
+      yMin = Math.min(pt.y, yMax - minSpan);
+    } else if (cornerIdx === 2) {
+      xMax = Math.max(pt.x, xMin + minSpan);
+      yMax = Math.max(pt.y, yMin + minSpan);
+    } else {
+      xMin = Math.min(pt.x, xMax - minSpan);
+      yMax = Math.max(pt.y, yMin + minSpan);
+    }
+    onChangeMarkedBBox({ xMin, yMin, xMax, yMax }, true);
+  };
+
+  const isMarkStage = stage === 'mark';
+  const displayBBox = isMarkStage ? markedBBox : activeBBox;
+  const interactiveQuadActive = !isMarkStage && showQuadHandles && extractionMode === 'quad';
 
   const quadSvgPoints = activeQuad
     ? activeQuad.map((p) => `${(p.x * 100).toFixed(2)},${(p.y * 100).toFixed(2)}`).join(' ')
@@ -93,29 +144,45 @@ export function PhotoRegionSelector({
         .join(' L')} Z`
     : null;
 
-  const bboxMaskPath = activeBBox
-    ? `M0,0 H100 V100 H0 Z M${(activeBBox.xMin * 100).toFixed(2)},${(activeBBox.yMin * 100).toFixed(2)} H${(activeBBox.xMax * 100).toFixed(2)} V${(activeBBox.yMax * 100).toFixed(2)} H${(activeBBox.xMin * 100).toFixed(2)} Z`
+  const bboxMaskPath = displayBBox
+    ? `M0,0 H100 V100 H0 Z M${(displayBBox.xMin * 100).toFixed(2)},${(displayBBox.yMin * 100).toFixed(2)} H${(displayBBox.xMax * 100).toFixed(2)} V${(displayBBox.yMax * 100).toFixed(2)} H${(displayBBox.xMin * 100).toFixed(2)} Z`
+    : null;
+
+  const bboxCorners = displayBBox
+    ? [
+        { x: displayBBox.xMin, y: displayBBox.yMin },
+        { x: displayBBox.xMax, y: displayBBox.yMin },
+        { x: displayBBox.xMax, y: displayBBox.yMax },
+        { x: displayBBox.xMin, y: displayBBox.yMax },
+      ]
     : null;
 
   return (
     <div className="space-y-2">
-      {items.length > 1 && (
+      {(items.length > 0 || isMarkStage) && (
         <div className="space-y-1">
           <div className="flex items-center justify-between text-[10.5px] font-semibold tracking-[0.05em] text-[#57534E] uppercase">
-            <span>Detected {items.length} items — click to isolate</span>
+            <span>
+              {isMarkStage
+                ? `Detected ${items.length} item${items.length === 1 ? '' : 's'} — click or drag box`
+                : `Detected ${items.length} item${items.length === 1 ? '' : 's'}`}
+            </span>
             {savedIndices.size > 0 && (
               <span className="text-[#1E7F5C]">{savedIndices.size} saved</span>
             )}
           </div>
           <div className="flex flex-wrap gap-1">
             {items.map((item, idx) => {
-              const isSelected = idx === selectedIndex;
+              const isSelected = !isCustomSelected && idx === selectedIndex;
               const isSaved = savedIndices.has(idx);
               return (
                 <button
-                  key={`${item.name}-${idx}`}
+                  key={`${item.label}-${idx}`}
                   type="button"
-                  onClick={() => onSelectItem(idx)}
+                  onClick={() => {
+                    setCustomDrawMode(false);
+                    onSelectItem(idx);
+                  }}
                   className={`inline-flex max-w-full items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-medium transition-colors ${
                     isSelected
                       ? 'border-[#1C1917] bg-[#1C1917] text-white'
@@ -126,11 +193,26 @@ export function PhotoRegionSelector({
                 >
                   {isSaved && <Check className="h-3 w-3 shrink-0" />}
                   <span className="truncate">
-                    {idx + 1}. {item.name}
+                    {idx + 1}. {item.label}
                   </span>
                 </button>
               );
             })}
+
+            {isMarkStage && onChangeMarkedBBox && (
+              <button
+                type="button"
+                onClick={() => setCustomDrawMode((prev) => !prev)}
+                className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-medium transition-colors ${
+                  customDrawMode || isCustomSelected
+                    ? 'border-[#1E7F5C] bg-[#1E7F5C] text-white'
+                    : 'border-[#E5E2DC] bg-[#FFFFFF] text-[#57534E] hover:border-[#1E7F5C] hover:text-[#18181B]'
+                }`}
+              >
+                <PlusSquare className="h-3 w-3" />
+                {customDrawMode ? 'Drag Box on Photo…' : '+ Custom Box'}
+              </button>
+            )}
           </div>
         </div>
       )}
@@ -139,13 +221,44 @@ export function PhotoRegionSelector({
       <div className="flex justify-center rounded-lg border border-[#E5E2DC] bg-[#EFECE6]/55 p-1.5">
         <div
           ref={frameRef}
-          className="relative inline-block overflow-hidden rounded border border-[#D4D0C7] bg-[#FFFFFF]"
+          onPointerDown={(e) => {
+            if (!isMarkStage || !customDrawMode || !onChangeMarkedBBox) return;
+            const pt = clientToNorm(e.clientX, e.clientY);
+            if (!pt) return;
+            e.preventDefault();
+            (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+            setDrawStart(pt);
+          }}
+          onPointerMove={(e) => {
+            if (!drawStart || !onChangeMarkedBBox) return;
+            const pt = clientToNorm(e.clientX, e.clientY);
+            if (!pt) return;
+            const xMin = Math.min(drawStart.x, pt.x);
+            const yMin = Math.min(drawStart.y, pt.y);
+            const xMax = Math.max(drawStart.x, pt.x);
+            const yMax = Math.max(drawStart.y, pt.y);
+            if (xMax - xMin >= 0.03 && yMax - yMin >= 0.03) {
+              onChangeMarkedBBox({ xMin, yMin, xMax, yMax }, true);
+            }
+          }}
+          onPointerUp={(e) => {
+            if (drawStart) {
+              (e.currentTarget as HTMLElement).releasePointerCapture(e.pointerId);
+              setDrawStart(null);
+              setCustomDrawMode(false);
+            }
+          }}
+          className={`relative inline-block overflow-hidden rounded border border-[#D4D0C7] bg-[#FFFFFF] ${
+            isMarkStage && customDrawMode ? 'cursor-crosshair' : ''
+          }`}
         >
           <img
             src={photoUrl}
             alt="Uploaded photo region selector"
             draggable={false}
-            className="block max-h-52 w-auto select-none object-contain"
+            className={`block w-auto select-none object-contain ${
+              isMarkStage ? 'max-h-72' : 'max-h-56'
+            }`}
           />
 
           <svg
@@ -161,9 +274,9 @@ export function PhotoRegionSelector({
               )
             )}
 
-            {/* Other detected items (clickable dashed outlines) */}
+            {/* Unselected detected items */}
             {items.map((item, idx) => {
-              if (idx === selectedIndex || !item.bboxNorm) return null;
+              if ((!isCustomSelected && idx === selectedIndex) || !item.bboxNorm) return null;
               const b = item.bboxNorm;
               return (
                 <rect
@@ -174,12 +287,17 @@ export function PhotoRegionSelector({
                   height={Math.max(2, (b.yMax - b.yMin) * 100)}
                   fill="rgba(255,255,255,0.06)"
                   stroke="#FFFFFF"
-                  strokeOpacity={0.8}
+                  strokeOpacity={0.85}
                   strokeWidth={1.2}
                   strokeDasharray="3 2"
                   vectorEffect="non-scaling-stroke"
-                  className="pointer-events-auto cursor-pointer hover:stroke-[#2F5FD0]"
+                  className={
+                    customDrawMode
+                      ? 'pointer-events-none'
+                      : 'pointer-events-auto cursor-pointer hover:stroke-[#2F5FD0]'
+                  }
                   onClick={(e) => {
+                    if (customDrawMode) return;
                     e.stopPropagation();
                     onSelectItem(idx);
                   }}
@@ -197,12 +315,12 @@ export function PhotoRegionSelector({
                 vectorEffect="non-scaling-stroke"
               />
             ) : (
-              activeBBox && (
+              displayBBox && (
                 <rect
-                  x={activeBBox.xMin * 100}
-                  y={activeBBox.yMin * 100}
-                  width={Math.max(2, (activeBBox.xMax - activeBBox.xMin) * 100)}
-                  height={Math.max(2, (activeBBox.yMax - activeBBox.yMin) * 100)}
+                  x={displayBBox.xMin * 100}
+                  y={displayBBox.yMin * 100}
+                  width={Math.max(2, (displayBBox.xMax - displayBBox.xMin) * 100)}
+                  height={Math.max(2, (displayBBox.yMax - displayBBox.yMin) * 100)}
                   fill="none"
                   stroke="#1E7F5C"
                   strokeWidth={2}
@@ -214,25 +332,65 @@ export function PhotoRegionSelector({
 
           {/* Clickable badge pills for unselected items */}
           {items.map((item, idx) => {
-            if (idx === selectedIndex || !item.bboxNorm) return null;
+            if ((!isCustomSelected && idx === selectedIndex) || !item.bboxNorm) return null;
             return (
               <button
                 key={`pill-${idx}`}
                 type="button"
-                onClick={() => onSelectItem(idx)}
+                onClick={() => {
+                  setCustomDrawMode(false);
+                  onSelectItem(idx);
+                }}
                 style={{
                   left: `${item.bboxNorm.xMin * 100}%`,
                   top: `${item.bboxNorm.yMin * 100}%`,
                 }}
-                title={`Select ${item.name}`}
-                className="absolute z-10 rounded bg-[#18181B]/80 px-1.5 py-0.2 text-[9.5px] font-semibold text-white shadow-xs hover:bg-[#2F5FD0]"
+                title={`Select ${item.label}`}
+                className="absolute z-10 rounded bg-[#18181B]/85 px-1.5 py-0.2 text-[9.5px] font-semibold text-white shadow-xs hover:bg-[#2F5FD0]"
               >
                 {idx + 1}
               </button>
             );
           })}
 
-          {/* 4 draggable handles when extracting a flat photo-mapped surface */}
+          {/* Step 1 ('mark'): 4 draggable bounding-box handles */}
+          {isMarkStage &&
+            !customDrawMode &&
+            onChangeMarkedBBox &&
+            bboxCorners?.map((pt, i) => (
+              <button
+                key={`bbox-${CORNER_LABELS[i]}`}
+                type="button"
+                data-testid={`bbox-handle-${i}`}
+                aria-label={`Adjust box corner ${CORNER_LABELS[i]}`}
+                onPointerDown={(e) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+                  setDraggingBBoxCorner(i);
+                }}
+                onPointerMove={(e) => {
+                  if (draggingBBoxCorner !== i) return;
+                  e.preventDefault();
+                  updateBBoxCornerFromPointer(i, e.clientX, e.clientY);
+                }}
+                onPointerUp={(e) => {
+                  if (draggingBBoxCorner === i) {
+                    (e.currentTarget as HTMLElement).releasePointerCapture(e.pointerId);
+                    setDraggingBBoxCorner(null);
+                  }
+                }}
+                style={{
+                  left: `${pt.x * 100}%`,
+                  top: `${pt.y * 100}%`,
+                }}
+                className={`absolute z-20 flex h-4 w-4 -translate-x-1/2 -translate-y-1/2 cursor-grab items-center justify-center rounded-full border-2 border-[#FFFFFF] shadow-sm transition-transform active:scale-110 active:cursor-grabbing ${
+                  draggingBBoxCorner === i ? 'scale-115 bg-[#2F5FD0]' : 'bg-[#1E7F5C]'
+                }`}
+              />
+            ))}
+
+          {/* Step 2 ('review'): 4 draggable perspective quad handles for photo_mapped texture */}
           {interactiveQuadActive &&
             activeQuad?.map((pt, i) => (
               <button
@@ -244,17 +402,17 @@ export function PhotoRegionSelector({
                   e.preventDefault();
                   e.stopPropagation();
                   (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
-                  setDraggingCorner(i);
+                  setDraggingQuadCorner(i);
                 }}
                 onPointerMove={(e) => {
-                  if (draggingCorner !== i) return;
+                  if (draggingQuadCorner !== i) return;
                   e.preventDefault();
-                  updateCornerFromPointer(i, e.clientX, e.clientY);
+                  updateQuadCornerFromPointer(i, e.clientX, e.clientY);
                 }}
                 onPointerUp={(e) => {
-                  if (draggingCorner === i) {
+                  if (draggingQuadCorner === i) {
                     (e.currentTarget as HTMLElement).releasePointerCapture(e.pointerId);
-                    setDraggingCorner(null);
+                    setDraggingQuadCorner(null);
                   }
                 }}
                 style={{
@@ -262,15 +420,15 @@ export function PhotoRegionSelector({
                   top: `${pt.y * 100}%`,
                 }}
                 className={`absolute z-20 flex h-4.5 w-4.5 -translate-x-1/2 -translate-y-1/2 cursor-grab items-center justify-center rounded-full border-2 border-[#FFFFFF] shadow-sm transition-transform active:scale-110 active:cursor-grabbing ${
-                  draggingCorner === i ? 'scale-115 bg-[#1E7F5C]' : 'bg-[#2F5FD0]'
+                  draggingQuadCorner === i ? 'scale-115 bg-[#1E7F5C]' : 'bg-[#2F5FD0]'
                 }`}
               />
             ))}
         </div>
       </div>
 
-      {/* Smart Hybrid Occlusion Banner + AI Clean / 4-Corner Toggle */}
-      {(isOccluded || showQuadHandles || hasAiCleanResult || canRunAiClean) && (
+      {/* Step 2 ('review') Obstruction Banner + Exact 4-Corner / AI Clean / Straighten Bar */}
+      {!isMarkStage && (isOccluded || showQuadHandles || hasAiCleanResult || canRunAiClean) && (
         <div className="space-y-1.5 rounded-lg border border-[#E5E2DC] bg-[#FFFFFF] px-2.5 py-2">
           {isOccluded && (
             <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-[#F59E0B]/40 bg-[#FEF3C7]/60 px-2 py-1 text-[11px] text-[#92400E]">
@@ -295,7 +453,7 @@ export function PhotoRegionSelector({
                   ? 'Cleaning...'
                   : hasAiCleanResult
                     ? 'Re-run AI Clean'
-                    : 'AI Clean Extract'}
+                    : 'AI Clean / Straighten'}
               </button>
             </div>
           )}
@@ -351,7 +509,7 @@ export function PhotoRegionSelector({
                     {cleaningImage
                       ? 'Cleaning...'
                       : showQuadHandles
-                        ? 'AI Clean Extract'
+                        ? 'AI Clean / Straighten'
                         : 'AI Studio Cutout'}
                   </button>
                 )

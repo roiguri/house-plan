@@ -9,6 +9,7 @@ import {
   CatalogItemSchema,
   CleanExtractModeSchema,
   NormalizedBBox2DSchema,
+  NormalizedQuad2DSchema,
   convertAutoTraceToFloorDraft,
   type AssetJob,
   type CatalogItem,
@@ -17,6 +18,7 @@ import {
 import {
   autoTraceDraftWalls,
   cleanExtractItemImage,
+  detectSceneItemsFromPhoto,
   extractFurnitureFromPhoto,
   extractSceneItemsFromPhoto,
   getAiProvidersStatus,
@@ -29,6 +31,10 @@ const VisionItemRequestSchema = z.object({
   mimeType: z.string().min(1).optional(),
   hintText: z.string().max(300).optional(),
   originalFileName: z.string().max(200).optional(),
+  bboxNorm: NormalizedBBox2DSchema.optional(),
+  surfaceQuadNorm: NormalizedQuad2DSchema.optional(),
+  selectedLabel: z.string().max(160).optional(),
+  preferredMode: z.enum(['photo_mapped', 'shape_3d']).optional(),
 });
 
 const CleanExtractRequestSchema = z.object({
@@ -160,11 +166,41 @@ export function registerAiRoutes(
         photoUrl: parsed.data.photoUrl,
         hintText: parsed.data.hintText,
         originalFileName: parsed.data.originalFileName,
+        bboxNorm: parsed.data.bboxNorm,
+        surfaceQuadNorm: parsed.data.surfaceQuadNorm,
+        selectedLabel: parsed.data.selectedLabel,
+        preferredMode: parsed.data.preferredMode,
       });
       return proposal;
     } catch (err) {
       return reply.code(502).send({
         error: err instanceof Error ? err.message : 'Vision item extraction failed.',
+      });
+    }
+  });
+
+  app.post('/api/ai/detect-scene', async (req, reply) => {
+    const parsed = VisionItemRequestSchema.safeParse(req.body);
+    if (!parsed.success) {
+      return reply.code(400).send({
+        error: 'Invalid scene detection payload',
+        details: parsed.error.flatten(),
+      });
+    }
+
+    const { imageBuffer, mimeType } = await resolveVisionImagePayload(assetsDir, parsed.data);
+
+    try {
+      const detected = await detectSceneItemsFromPhoto({
+        imageBuffer,
+        mimeType,
+        hintText: parsed.data.hintText,
+        originalFileName: parsed.data.originalFileName,
+      });
+      return detected;
+    } catch (err) {
+      return reply.code(502).send({
+        error: err instanceof Error ? err.message : 'Scene detection failed.',
       });
     }
   });

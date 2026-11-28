@@ -8,6 +8,7 @@ import {
   CleanExtractResultSchema,
   CompanionInfoSchema,
   MobileInboxItemSchema,
+  SceneDetectionResultSchema,
   VisionItemProposalSchema,
   VisionSceneProposalSchema,
   detectRooms,
@@ -173,6 +174,33 @@ describe('House Plan Phase 3 Server APIs — Assets, Vision AI, Async 3D Jobs, A
     const rugProp = VisionItemProposalSchema.parse(rugRes.json());
     expect(rugProp.recommendedMode).toBe('photo_mapped');
     expect(rugProp.photoTextureUrl).toBe(photoUrl);
+
+    const detectRes = await instance.app.inject({
+      method: 'POST',
+      url: '/api/ai/detect-scene',
+      payload: { photoUrl, hintText: 'Living room interior scene' },
+    });
+    expect(detectRes.statusCode).toBe(200);
+    const detectedScene = SceneDetectionResultSchema.parse(detectRes.json());
+    const detectedShelf = detectedScene.items.find((it) => it.recipe === 'bookshelf');
+    expect(detectedShelf).toBeDefined();
+    expect(detectedShelf?.recommendedMode).toBe('photo_mapped');
+
+    const focusedRes = await instance.app.inject({
+      method: 'POST',
+      url: '/api/ai/vision-item',
+      payload: {
+        photoUrl,
+        bboxNorm: detectedShelf!.bboxNorm,
+        selectedLabel: detectedShelf!.label,
+        preferredMode: 'photo_mapped',
+      },
+    });
+    expect(focusedRes.statusCode).toBe(200);
+    const focusedShelf = VisionItemProposalSchema.parse(focusedRes.json());
+    expect(focusedShelf.recommendedMode).toBe('photo_mapped');
+    expect(focusedShelf.photoTextureUrl).toBe(photoUrl);
+    expect(focusedShelf.recipe).toBe('bookshelf');
 
     const sceneRes = await instance.app.inject({
       method: 'POST',

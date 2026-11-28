@@ -11,6 +11,30 @@ export interface HomographyMatrix {
   h: number;
 }
 
+export const PHOTO_FACED_RECIPES: ReadonlySet<string> = new Set([
+  'rug',
+  'wall_art',
+  'mirror',
+  'bookshelf',
+  'sideboard',
+  'wardrobe',
+  'tv_console',
+  'kitchen_base_cabinet',
+  'kitchen_wall_cabinet',
+  'kitchen_tall_cabinet',
+  'kitchen_island',
+  'fridge',
+  'oven_range',
+  'dishwasher',
+  'washer_dryer',
+  'vanity_sink',
+  'generic_box',
+]);
+
+export function prefersPhotoMappedMode(recipe: string): boolean {
+  return PHOTO_FACED_RECIPES.has(recipe);
+}
+
 export function clamp01(n: number): number {
   if (!Number.isFinite(n)) return 0;
   return Math.max(0, Math.min(1, n));

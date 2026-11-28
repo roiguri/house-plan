@@ -180,12 +180,79 @@ export function renderCatalogThumbnail(spec: CatalogThumbnailSpec): string | nul
     }
 
     const dataUrl = renderObject3DToDataUrl(renderer, group);
+    if (!(spec.renderMode === 'photo_mapped' && spec.photoTextureUrl)) {
+      thumbnailCache.set(key, dataUrl);
+    }
+    return dataUrl;
+  } catch {
+    webglUnavailable = true;
+    return null;
+  } finally {
+    parts.forEach((p) => p.geometry.dispose());
+    materials.forEach((m) => m.dispose());
+  }
+}
+
+export async function renderPhotoMappedThumbnailAsync(
+  spec: CatalogThumbnailSpec,
+): Promise<string | null> {
+  if (spec.renderMode !== 'photo_mapped' || !spec.photoTextureUrl) {
+    return renderCatalogThumbnail(spec);
+  }
+
+  const key = getCatalogThumbnailCacheKey(spec);
+  const cached = thumbnailCache.get(key);
+  if (cached) return cached;
+
+  const renderer = getSharedRenderer();
+  if (!renderer) return null;
+
+  let loadedImg: HTMLImageElement;
+  try {
+    loadedImg = await new Promise<HTMLImageElement>((resolve, reject) => {
+      const img = new Image();
+      img.crossOrigin = 'anonymous';
+      img.onload = () => resolve(img);
+      img.onerror = () => reject(new Error('Failed to load thumbnail photo texture.'));
+      img.src = spec.photoTextureUrl!;
+    });
+  } catch {
+    return renderCatalogThumbnail(spec);
+  }
+
+  const tex = new THREE.Texture(loadedImg);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+
+  const parts = buildFurnitureParts(spec);
+  const materials: THREE.MeshStandardMaterial[] = [];
+
+  try {
+    const group = new THREE.Group();
+    for (const part of parts) {
+      const isTransparent = Boolean(part.transparent);
+      const usePhoto = Boolean(part.isPhotoSurface);
+      const mat = new THREE.MeshStandardMaterial({
+        color: usePhoto ? '#FFFFFF' : part.color,
+        map: usePhoto ? tex : null,
+        roughness: part.roughness,
+        metalness: part.metalness,
+        transparent: isTransparent,
+        opacity: part.opacity ?? 1,
+        depthWrite: !isTransparent,
+      });
+      materials.push(mat);
+      group.add(new THREE.Mesh(part.geometry, mat));
+    }
+
+    const dataUrl = renderObject3DToDataUrl(renderer, group);
     thumbnailCache.set(key, dataUrl);
     return dataUrl;
   } catch {
     webglUnavailable = true;
     return null;
   } finally {
+    tex.dispose();
     parts.forEach((p) => p.geometry.dispose());
     materials.forEach((m) => m.dispose());
   }

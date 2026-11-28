@@ -12,8 +12,10 @@ import type {
   MeshBounds3D,
   MobileInboxItem,
   NormalizedBBox2D,
+  NormalizedQuad2D,
   Project,
   ProjectSummary,
+  SceneDetectionResult,
   UpdateCatalogItemInput,
   VisionItemProposal,
   VisionSceneProposal,
@@ -181,12 +183,30 @@ export const apiClient = {
     return requestJson<AiProvidersStatus>('/api/ai/status');
   },
 
+  detectVisionScene(payload: {
+    photoUrl?: string;
+    imageBase64?: string;
+    mimeType?: string;
+    hintText?: string;
+    originalFileName?: string;
+  }): Promise<SceneDetectionResult> {
+    return requestJson<SceneDetectionResult>('/api/ai/detect-scene', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+  },
+
   extractVisionItem(payload: {
     photoUrl?: string;
     imageBase64?: string;
     mimeType?: string;
     hintText?: string;
     originalFileName?: string;
+    bboxNorm?: NormalizedBBox2D;
+    surfaceQuadNorm?: NormalizedQuad2D;
+    selectedLabel?: string;
+    preferredMode?: 'photo_mapped' | 'shape_3d';
   }): Promise<VisionItemProposal> {
     return requestJson<VisionItemProposal>('/api/ai/vision-item', {
       method: 'POST',

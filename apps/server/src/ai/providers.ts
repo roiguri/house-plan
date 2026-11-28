@@ -4,10 +4,13 @@ import path from 'node:path';
 import {
   AutoTraceWallsProposalSchema,
   CleanExtractResultSchema,
+  DetectedSceneItemSchema,
+  SceneDetectionResultSchema,
   VisionItemProposalSchema,
   VisionSceneProposalSchema,
   bboxFromGeminiBox2D,
   bboxFromQuadNorm,
+  prefersPhotoMappedMode,
   quadFromBBoxNorm,
   quadFromGeminiQuad2D,
   type AiProvidersStatus,
@@ -15,9 +18,11 @@ import {
   type CleanExtractMode,
   type CleanExtractResult,
   type CompoundPart,
+  type DetectedSceneItem,
   type ModelAssetConfig,
   type NormalizedBBox2D,
   type NormalizedQuad2D,
+  type SceneDetectionResult,
   type VisionItemProposal,
   type VisionSceneProposal,
 } from '@house-plan/shared';
@@ -419,6 +424,38 @@ function buildMockProposal(input: {
         'Rectilinear cabinet joinery detected — generated sharp millimeter compound assembly with 45 cm door swing zone.',
       provider: 'mock',
       extractedInMs: 540,
+    });
+  }
+
+  if (
+    text.includes('shelf') ||
+    text.includes('tower') ||
+    text.includes('bookcase') ||
+    text.includes('bookshelf')
+  ) {
+    return VisionItemProposalSchema.parse({
+      name: 'Pine 4-Shelf Kitchen Tower',
+      category: 'storage',
+      recommendedMode: 'parametric',
+      recipe: 'bookshelf',
+      mountType: 'floor',
+      widthMm: 500,
+      depthMm: 350,
+      heightMm: 1450,
+      defaultElevationMm: 0,
+      primaryColor: '#B88A5A',
+      accentColor: '#8B6239',
+      materialSpec: 'Solid Knotty Pine · Open 4-Shelf Frame',
+      priceCents: 18_500,
+      currency: 'EUR',
+      clearanceZones: { frontMm: 400 },
+      compoundParts: [],
+      sourcePhotoUrl: input.photoUrl,
+      confidencePct: 95,
+      dimensionAnchorsFound: 2,
+      reasoning: 'Vertical 4-shelf wooden storage tower detected.',
+      provider: 'mock',
+      extractedInMs: 410,
     });
   }
 
@@ -962,6 +999,13 @@ export async function cleanExtractItemImage(input: {
         ? `Target orthographic aspect ratio ${(input.widthMm / Math.max(1, input.heightMm)).toFixed(2)}:1.`
         : '';
 
+  const orientationDesc =
+    input.recipe === 'rug'
+      ? 'crisp, flat 90-degree orthographic top-down floor rug texture'
+      : input.recipe === 'wall_art' || input.recipe === 'mirror'
+        ? 'crisp, flat 90-degree orthographic front-on artwork/mirror face'
+        : 'crisp, flat 90-degree orthographic front elevation of the furniture front face';
+
   const prompt =
     input.mode === 'flat_texture'
       ? [
@@ -969,9 +1013,11 @@ export async function cleanExtractItemImage(input: {
           input.occlusionNote
             ? `Obstruction to remove completely: ${input.occlusionNote}.`
             : '',
-          'Remove ALL overlapping furniture, tables, chairs, legs, shadows, floor wood/tile, and surrounding walls.',
-          'Faithfully inpaint any hidden areas matching the surrounding pattern, weave, colors, and borders.',
-          'Rectify perspective into a crisp, flat 90-degree orthographic top-down/front-on rectangular texture filling the full image frame edge-to-edge with zero margin.',
+          'Remove ALL surrounding room walls, floor wood/tile, and neighboring furniture outside this object.',
+          input.recipe === 'rug' || input.recipe === 'wall_art' || input.recipe === 'mirror'
+            ? 'Remove ALL overlapping furniture, tables, chairs, legs, shadows, and clutter, and faithfully inpaint any hidden areas matching the surrounding pattern, weave, colors, and borders.'
+            : 'Keep shelves, drawers, doors, and handles crisp inside the item while removing any foreground objects blocking the outer frame.',
+          `Rectify perspective into a ${orientationDesc} filling the full image frame edge-to-edge with zero margin.`,
           aspectHint,
         ]
           .filter(Boolean)
@@ -1008,15 +1054,332 @@ export async function cleanExtractItemImage(input: {
   });
 }
 
+export async function detectSceneItemsFromPhoto(input: {
+  imageBuffer?: Buffer;
+  mimeType?: string;
+  hintText?: string;
+  originalFileName?: string;
+}): Promise<SceneDetectionResult> {
+  const status = getAiProvidersStatus();
+  const startedAt = Date.now();
+  const text = `${input.hintText ?? ''} ${input.originalFileName ?? ''}`.toLowerCase();
+
+  if (!status.geminiConfigured || !input.imageBuffer) {
+    if (
+      (/\b(scene|multi|interior|room)\b/.test(text) || text.includes('multi-item')) &&
+      !text.includes('living room photo') &&
+      !text.includes('living-room-photo')
+    ) {
+      const rugQuad: NormalizedQuad2D = [
+        { x: 0.2, y: 0.58 },
+        { x: 0.8, y: 0.58 },
+        { x: 0.92, y: 0.9 },
+        { x: 0.08, y: 0.9 },
+      ];
+      const detected: DetectedSceneItem[] = [
+        DetectedSceneItemSchema.parse({
+          label: 'Woven Wool Area Rug',
+          category: 'decor',
+          recipe: 'rug',
+          recommendedMode: 'photo_mapped',
+          mountType: 'floor',
+          bboxNorm: bboxFromQuadNorm(rugQuad),
+          surfaceQuadNorm: rugQuad,
+          isOccluded: true,
+          occlusionNote: 'Coffee table sits on center of rug',
+        }),
+        DetectedSceneItemSchema.parse({
+          label: 'Pine 4-Shelf Kitchen Tower',
+          category: 'storage',
+          recipe: 'bookshelf',
+          recommendedMode: 'photo_mapped',
+          mountType: 'floor',
+          bboxNorm: { xMin: 0.36, yMin: 0.25, xMax: 0.68, yMax: 0.86 },
+          isOccluded: false,
+        }),
+        DetectedSceneItemSchema.parse({
+          label: 'Curved Boucle 3-Seat Sofa',
+          category: 'seating',
+          recipe: 'sofa',
+          recommendedMode: 'compound',
+          mountType: 'floor',
+          bboxNorm: { xMin: 0.16, yMin: 0.22, xMax: 0.84, yMax: 0.62 },
+          isOccluded: false,
+        }),
+      ];
+      const primaryIndex =
+        text.includes('shelf') || text.includes('tower')
+          ? 1
+          : text.includes('sofa')
+            ? 2
+            : 0;
+      return SceneDetectionResultSchema.parse({
+        items: detected,
+        primaryIndex,
+        sceneSummary:
+          'Detected 3 items: Woven Wool Area Rug, Pine 4-Shelf Kitchen Tower, and Curved Boucle 3-Seat Sofa.',
+        provider: 'mock',
+        detectedInMs: 180,
+      });
+    }
+
+    const single = withDefaultMockRegion(buildMockProposal(input));
+    return SceneDetectionResultSchema.parse({
+      items: [
+        {
+          label: single.name,
+          category: single.category,
+          recipe: single.recipe,
+          recommendedMode: prefersPhotoMappedMode(single.recipe)
+            ? 'photo_mapped'
+            : single.recommendedMode,
+          mountType: single.mountType,
+          bboxNorm: single.bboxNorm ?? { xMin: 0.1, yMin: 0.1, xMax: 0.9, yMax: 0.9 },
+          surfaceQuadNorm: single.surfaceQuadNorm,
+          isOccluded: single.isOccluded,
+          occlusionNote: single.occlusionNote,
+        },
+      ],
+      primaryIndex: 0,
+      sceneSummary: `Detected "${single.name}".`,
+      provider: 'mock',
+      detectedInMs: Math.max(1, single.extractedInMs),
+    });
+  }
+
+  const prompt = `Detect up to 10 distinct furniture, storage, appliance, or decor items in this photo so the user can mark which item to import.
+Keep it fast and localized — DO NOT generate dimensions, prices, or 3D parts here.
+Return strictly valid JSON:
+{
+  "sceneSummary": string,
+  "primaryIndex": integer,
+  "items": [
+    {
+      "label": string (short concise item title),
+      "category": "seating" | "tables" | "bedroom" | "storage" | "kitchen" | "bathroom" | "appliances" | "lighting" | "decor",
+      "recipe": "sofa" | "armchair" | "bed" | "dining_table" | "coffee_table" | "desk" | "chair" | "wardrobe" | "bookshelf" | "tv_console" | "kitchen_base_cabinet" | "kitchen_wall_cabinet" | "kitchen_tall_cabinet" | "kitchen_island" | "fridge" | "oven_range" | "dishwasher" | "washer_dryer" | "toilet" | "vanity_sink" | "bathtub" | "shower_enclosure" | "lamp" | "rug" | "wall_art" | "mirror" | "plant" | "sideboard" | "generic_box",
+      "mountType": "floor" | "surface" | "wall",
+      "box_2d": [ymin, xmin, ymax, xmax] (integers 0..1000 tightly bounding ONLY this item),
+      "quad_2d": [[y_tl, x_tl], [y_tr, x_tr], [y_br, x_br], [y_bl, x_bl]] | null (4 perspective corners clockwise TL->TR->BR->BL for rug, wall_art, mirror, or rectilinear cabinet/shelf front face),
+      "isOccluded": boolean,
+      "occlusionNote": string | null
+    }
+  ]
+}
+User hint: ${input.hintText ?? 'none'}.`;
+
+  const raw = await callGeminiJson(prompt, {
+    buffer: input.imageBuffer,
+    mimeType: input.mimeType ?? 'image/png',
+  });
+  const elapsed = Math.max(1, Date.now() - startedAt);
+  const cleanedRoot = stripNullProperties(raw);
+  const rootObj =
+    cleanedRoot && typeof cleanedRoot === 'object'
+      ? (cleanedRoot as Record<string, unknown>)
+      : {};
+  const rawList = Array.isArray(rootObj.items) ? rootObj.items : [cleanedRoot];
+
+  const items: DetectedSceneItem[] = [];
+  for (const entry of rawList.slice(0, 12)) {
+    const cleaned = stripNullProperties(entry);
+    if (!cleaned || typeof cleaned !== 'object') continue;
+    const obj = cleaned as Record<string, unknown>;
+    const surfaceQuadNorm = quadFromGeminiQuad2D(obj.quad_2d);
+    const bboxNorm =
+      bboxFromGeminiBox2D(obj.box_2d) ??
+      (surfaceQuadNorm ? bboxFromQuadNorm(surfaceQuadNorm) : undefined);
+    if (!bboxNorm) continue;
+
+    const candidateRecipe = typeof obj.recipe === 'string' ? obj.recipe : 'generic_box';
+    const recommendedMode = prefersPhotoMappedMode(candidateRecipe)
+      ? 'photo_mapped'
+      : 'compound';
+
+    const parsed = DetectedSceneItemSchema.safeParse({
+      label: typeof obj.label === 'string' && obj.label.trim() ? obj.label.trim() : 'Detected Item',
+      category: obj.category ?? 'decor',
+      recipe: candidateRecipe,
+      recommendedMode,
+      mountType: obj.mountType ?? 'floor',
+      bboxNorm,
+      surfaceQuadNorm,
+      isOccluded: Boolean(obj.isOccluded),
+      occlusionNote:
+        typeof obj.occlusionNote === 'string' && obj.occlusionNote.trim()
+          ? obj.occlusionNote.trim().slice(0, 240)
+          : undefined,
+    });
+    if (parsed.success) {
+      items.push(parsed.data);
+    }
+  }
+
+  if (items.length === 0) {
+    throw new Error('Gemini could not localize furniture items in this photo.');
+  }
+
+  const rawPrimary =
+    typeof rootObj.primaryIndex === 'number' && Number.isFinite(rootObj.primaryIndex)
+      ? Math.round(rootObj.primaryIndex)
+      : 0;
+  const primaryIndex = Math.max(0, Math.min(items.length - 1, rawPrimary));
+  const sceneSummary =
+    typeof rootObj.sceneSummary === 'string' && rootObj.sceneSummary.trim()
+      ? rootObj.sceneSummary.trim().slice(0, 400)
+      : `Detected ${items.length} item${items.length === 1 ? '' : 's'} in photo.`;
+
+  return SceneDetectionResultSchema.parse({
+    items,
+    primaryIndex,
+    sceneSummary,
+    provider: 'gemini',
+    detectedInMs: elapsed,
+  });
+}
+
 export async function extractFurnitureFromPhoto(input: {
   imageBuffer?: Buffer;
   mimeType?: string;
   photoUrl?: string;
   hintText?: string;
   originalFileName?: string;
+  bboxNorm?: NormalizedBBox2D;
+  surfaceQuadNorm?: NormalizedQuad2D;
+  selectedLabel?: string;
+  preferredMode?: 'photo_mapped' | 'shape_3d';
 }): Promise<VisionItemProposal> {
-  const scene = await extractSceneItemsFromPhoto(input);
-  return scene.items[scene.primaryIndex] ?? scene.items[0]!;
+  if (!input.bboxNorm && !input.selectedLabel && !input.preferredMode) {
+    const scene = await extractSceneItemsFromPhoto(input);
+    return scene.items[scene.primaryIndex] ?? scene.items[0]!;
+  }
+
+  const status = getAiProvidersStatus();
+  const startedAt = Date.now();
+  const effectiveHint = [input.selectedLabel, input.hintText].filter(Boolean).join(' · ');
+
+  if (!status.geminiConfigured || !input.imageBuffer) {
+    const prop = buildMockProposal({
+      photoUrl: input.photoUrl,
+      hintText: effectiveHint || undefined,
+      originalFileName: input.originalFileName,
+    });
+    const bboxNorm = input.bboxNorm ?? prop.bboxNorm;
+    const baseQuad =
+      input.surfaceQuadNorm ??
+      prop.surfaceQuadNorm ??
+      (bboxNorm ? quadFromBBoxNorm(bboxNorm) : undefined);
+
+    const forcePhoto =
+      input.preferredMode === 'photo_mapped' ||
+      (!input.preferredMode && prefersPhotoMappedMode(prop.recipe));
+
+    if (forcePhoto) {
+      return VisionItemProposalSchema.parse({
+        ...prop,
+        name: input.selectedLabel || prop.name,
+        recommendedMode: 'photo_mapped',
+        compoundParts: [],
+        photoTextureUrl: input.photoUrl,
+        sourcePhotoUrl: input.photoUrl,
+        bboxNorm,
+        surfaceQuadNorm: baseQuad,
+      });
+    }
+
+    return VisionItemProposalSchema.parse({
+      ...prop,
+      name: input.selectedLabel || prop.name,
+      recommendedMode: prop.compoundParts.length > 0 ? 'compound' : 'parametric',
+      photoTextureUrl: undefined,
+      sourcePhotoUrl: input.photoUrl,
+      bboxNorm,
+      surfaceQuadNorm: baseQuad,
+    });
+  }
+
+  const boxCoords = input.bboxNorm
+    ? `[${Math.round(input.bboxNorm.yMin * 1000)}, ${Math.round(input.bboxNorm.xMin * 1000)}, ${Math.round(input.bboxNorm.yMax * 1000)}, ${Math.round(input.bboxNorm.xMax * 1000)}]`
+    : 'full frame';
+
+  const modeGuidance =
+    input.preferredMode === 'photo_mapped'
+      ? `The user chose PHOTO-TEXTURED 3D:
+- Set "recommendedMode": "photo_mapped" and "compoundParts": [].
+- Estimate true real-world integer millimeter widthMm, depthMm, heightMm for this object.
+- Set primaryColor to the outer frame / side finish hex color (e.g. pine wood or painted metal carcass).
+- Provide quad_2d (4 clockwise [y, x] corners on 0..1000 grid) tightly tracing the outer edges of the object's front elevation face (or flat floor surface if it is a rug).`
+      : `The user chose 3D SHAPE ONLY:
+- Set "recommendedMode": "parametric" for standard recipes (bookshelf, sideboard, wardrobe, fridge, oven_range, dining_table, chair, bed, sofa, plant, wall_art, mirror) OR "compound" with complete detailed sub-parts.
+- CRITICAL if using "compound" for open shelving/bookcases/carts: you MUST include ALL visible horizontal shelves (3-6 shelf planks at evenly spaced cyFrac!), vertical side uprights, plinth/legs, and backing — NEVER emit only an empty outer box with missing shelves.
+- Provide accurate integer millimeter widthMm, depthMm, heightMm and front clearance.`;
+
+  const prompt = `Analyze ONLY the single marked item in this photo inside box_2d=${boxCoords}${input.selectedLabel ? ` (labeled "${input.selectedLabel}")` : ''}.
+Ignore everything outside box_2d. Return strictly valid JSON matching this schema:
+{
+  "name": string,
+  "category": "seating" | "tables" | "bedroom" | "storage" | "kitchen" | "bathroom" | "appliances" | "lighting" | "decor",
+  "recommendedMode": "parametric" | "compound" | "photo_mapped",
+  "recipe": "sofa" | "armchair" | "bed" | "dining_table" | "coffee_table" | "desk" | "chair" | "wardrobe" | "bookshelf" | "tv_console" | "kitchen_base_cabinet" | "kitchen_wall_cabinet" | "kitchen_tall_cabinet" | "kitchen_island" | "fridge" | "oven_range" | "dishwasher" | "washer_dryer" | "toilet" | "vanity_sink" | "bathtub" | "shower_enclosure" | "lamp" | "rug" | "wall_art" | "mirror" | "plant" | "sideboard" | "generic_box",
+  "mountType": "floor" | "surface" | "wall",
+  "widthMm": integer,
+  "depthMm": integer,
+  "heightMm": integer,
+  "defaultElevationMm": integer,
+  "primaryColor": "#RRGGBB",
+  "accentColor": "#RRGGBB",
+  "materialSpec": string,
+  "priceCents": integer | null,
+  "currency": "EUR" | "USD" | "GBP" | "ILS",
+  "clearanceZones": { "frontMm"?: integer, "leftMm"?: integer, "rightMm"?: integer },
+  "compoundParts": [{ "label"?: string, "shape": "box"|"rounded_box"|"cylinder"|"tapered_cylinder"|"sphere", "widthFrac": 0.01..1.2, "heightFrac": 0.01..1.2, "depthFrac": 0.01..1.2, "cxFrac": -0.6..0.6, "cyFrac": 0..1.1, "czFrac": -0.6..0.6, "bevelMm"?: 0..80, "color": "#RRGGBB", "roughness": 0..1, "metalness": 0..1 }],
+  "box_2d": [ymin, xmin, ymax, xmax],
+  "quad_2d": [[y_tl, x_tl], [y_tr, x_tr], [y_br, x_br], [y_bl, x_bl]] | null,
+  "isOccluded": boolean,
+  "occlusionNote": string | null,
+  "confidencePct": 1..100,
+  "dimensionAnchorsFound": integer,
+  "reasoning": string
+}
+${modeGuidance}
+User hint: ${effectiveHint || 'none'}.`;
+
+  const raw = await callGeminiJson(prompt, {
+    buffer: input.imageBuffer,
+    mimeType: input.mimeType ?? 'image/png',
+  });
+  const elapsed = Math.max(1, Date.now() - startedAt);
+  const normalized = normalizeGeminiVisionItem(raw, input.photoUrl, elapsed);
+  if (!normalized) {
+    throw new Error('Gemini returned an invalid proposal for the marked region.');
+  }
+
+  const finalBBox = input.bboxNorm ?? normalized.bboxNorm;
+  const forcePhoto =
+    input.preferredMode === 'photo_mapped' ||
+    (!input.preferredMode && normalized.recommendedMode === 'photo_mapped');
+
+  if (forcePhoto) {
+    return VisionItemProposalSchema.parse({
+      ...normalized,
+      recommendedMode: 'photo_mapped',
+      compoundParts: [],
+      photoTextureUrl: input.photoUrl,
+      bboxNorm: finalBBox,
+      surfaceQuadNorm:
+        normalized.surfaceQuadNorm ??
+        input.surfaceQuadNorm ??
+        (finalBBox ? quadFromBBoxNorm(finalBBox) : undefined),
+    });
+  }
+
+  return VisionItemProposalSchema.parse({
+    ...normalized,
+    recommendedMode: normalized.compoundParts.length > 0 ? 'compound' : 'parametric',
+    photoTextureUrl: undefined,
+    bboxNorm: finalBBox,
+    surfaceQuadNorm: input.surfaceQuadNorm ?? normalized.surfaceQuadNorm,
+  });
 }
 
 export async function autoTraceDraftWalls(input: {

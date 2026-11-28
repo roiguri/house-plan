@@ -6,6 +6,7 @@ import '../config.js';
 import {
   autoTraceDraftWalls,
   cleanExtractItemImage,
+  detectSceneItemsFromPhoto,
   extractFurnitureFromPhoto,
   extractSceneItemsFromPhoto,
   getAiProvidersStatus,
@@ -104,6 +105,36 @@ async function main() {
     console.log('Gemini Vision Proposal:', itemProposal.name, itemProposal.widthMm, 'x', itemProposal.depthMm, 'x', itemProposal.heightMm);
 
     console.log('Testing live Gemini Multi-Item Scene Detection...');
+    const fastDetect = await detectSceneItemsFromPhoto({
+      imageBuffer: sampleBuf,
+      mimeType: 'image/png',
+      hintText: 'Living room rug and coffee table scene',
+    });
+    console.log(
+      'Gemini Step-1 Detect:',
+      fastDetect.items.map((it) => `${it.label} [${it.recipe} -> ${it.recommendedMode}]`),
+    );
+
+    const markedFirst = fastDetect.items[fastDetect.primaryIndex] ?? fastDetect.items[0]!;
+    const focusedProposal = await extractFurnitureFromPhoto({
+      imageBuffer: sampleBuf,
+      mimeType: 'image/png',
+      bboxNorm: markedFirst.bboxNorm,
+      surfaceQuadNorm: markedFirst.surfaceQuadNorm,
+      selectedLabel: markedFirst.label,
+      preferredMode: 'photo_mapped',
+    });
+    console.log(
+      'Gemini Step-2 Focused Extract:',
+      focusedProposal.name,
+      focusedProposal.recommendedMode,
+      focusedProposal.widthMm,
+      'x',
+      focusedProposal.depthMm,
+      'x',
+      focusedProposal.heightMm,
+    );
+
     const sceneProposal = await extractSceneItemsFromPhoto({
       imageBuffer: sampleBuf,
       mimeType: 'image/png',

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Canvas } from '@react-three/fiber';
 import { Line, OrbitControls } from '@react-three/drei';
 import {
+  ArrowLeft,
   Box,
   Check,
   ImagePlus,
@@ -21,14 +22,17 @@ import {
   computeNormalizedMeshTransform,
   formatLength,
   isFullImageQuad,
+  prefersPhotoMappedMode,
   quadFromBBoxNorm,
   type CatalogCategory,
   type CompoundPart,
   type CurrencyCode,
+  type DetectedSceneItem,
   type MeshBounds3D,
   type MeshScaleMode,
   type ModelAssetConfig,
   type MountType,
+  type NormalizedBBox2D,
   type NormalizedQuad2D,
   type ParametricRecipe,
   type RenderMode,
@@ -181,11 +185,19 @@ export function CreateCatalogItemModal() {
   const [uploadingModel, setUploadingModel] = useState(false);
   const [submitting, setSubmitting] = useState(false);
 
-  // Multi-item scene detection + hybrid extraction state
-  const [detectedItems, setDetectedItems] = useState<VisionItemProposal[]>([]);
+  // Multi-item 2-step Mark & Review extraction state
+  const [photoStage, setPhotoStage] = useState<'upload' | 'mark' | 'review'>('upload');
+  const [detecting, setDetecting] = useState(false);
+  const [detectedSceneItems, setDetectedSceneItems] = useState<DetectedSceneItem[]>([]);
   const [selectedItemIdx, setSelectedItemIdx] = useState(0);
   const selectedItemIdxRef = useRef(0);
   selectedItemIdxRef.current = selectedItemIdx;
+  const [isCustomMark, setIsCustomMark] = useState(false);
+  const [markedBBox, setMarkedBBox] = useState<NormalizedBBox2D | undefined>(undefined);
+  const [markedQuad, setMarkedQuad] = useState<NormalizedQuad2D | undefined>(undefined);
+  const [desiredStyle, setDesiredStyle] = useState<'photo_mapped' | 'shape_3d'>('photo_mapped');
+  const [activeProposal, setActiveProposal] = useState<VisionItemProposal | null>(null);
+  const [markCropPreviewUrl, setMarkCropPreviewUrl] = useState<string | null>(null);
   const [savedItemIndices, setSavedItemIndices] = useState<Set<number>>(() => new Set());
   const [sceneSummary, setSceneSummary] = useState<string | null>(null);
   const [activeQuad, setActiveQuad] = useState<NormalizedQuad2D | null>(null);
@@ -199,20 +211,23 @@ export function CreateCatalogItemModal() {
   const rectifiedBlobRef = useRef<Blob | null>(null);
   const loadedSourceImgRef = useRef<{ url: string; img: HTMLImageElement } | null>(null);
 
-  const defaultQuadForProposal = useCallback((prop?: VisionItemProposal): NormalizedQuad2D | null => {
-    if (!prop) return null;
-    if (prop.surfaceQuadNorm) return prop.surfaceQuadNorm;
-    if (prop.bboxNorm) return quadFromBBoxNorm(prop.bboxNorm);
-    if (prop.recommendedMode === 'photo_mapped') {
-      return [
-        { x: 0.08, y: 0.08 },
-        { x: 0.92, y: 0.08 },
-        { x: 0.92, y: 0.92 },
-        { x: 0.08, y: 0.92 },
-      ];
-    }
-    return null;
-  }, []);
+  const defaultQuadForProposal = useCallback(
+    (prop?: VisionItemProposal | null, fallbackBBox?: NormalizedBBox2D): NormalizedQuad2D | null => {
+      if (prop?.surfaceQuadNorm) return prop.surfaceQuadNorm;
+      if (prop?.bboxNorm) return quadFromBBoxNorm(prop.bboxNorm);
+      if (fallbackBBox) return quadFromBBoxNorm(fallbackBBox);
+      if (prop?.recommendedMode === 'photo_mapped') {
+        return [
+          { x: 0.08, y: 0.08 },
+          { x: 0.92, y: 0.08 },
+          { x: 0.92, y: 0.92 },
+          { x: 0.08, y: 0.92 },
+        ];
+      }
+      return null;
+    },
+    [],
+  );
 
   const applyProposalToForm = useCallback(
     (
@@ -247,7 +262,9 @@ export function CreateCatalogItemModal() {
           ? prop.photoTextureUrl ?? fallbackPhotoUrl
           : undefined,
       );
-      setActiveQuad(defaultQuadForProposal(prop));
+      setActiveProposal(prop);
+      setDesiredStyle(prop.recommendedMode === 'photo_mapped' ? 'photo_mapped' : 'shape_3d');
+      setActiveQuad(defaultQuadForProposal(prop, prop.bboxNorm));
       setRectifiedPreviewUrl(null);
       rectifiedBlobRef.current = null;
       setExtractionMode(hasCleanedOverride ? 'ai_clean' : 'quad');
@@ -276,6 +293,7 @@ export function CreateCatalogItemModal() {
 
     if (editingItem) {
       setTab(editingItem.renderMode === 'mesh_glb' && editingItem.modelAsset ? 'mesh3d' : 'dimensions');
+      setPhotoStage(editingItem.sourcePhotoUrl ? 'review' : 'upload');
       setName(editingItem.name);
       setCategory(editingItem.category);
       setRecipe(editingItem.recipe);
@@ -303,8 +321,14 @@ export function CreateCatalogItemModal() {
       setRawMeshBounds(null);
       setProposalMeta(null);
       setUpgradeTo3dMesh(false);
-      setDetectedItems([]);
+      setDetectedSceneItems([]);
       setSelectedItemIdx(0);
+      setIsCustomMark(false);
+      setMarkedBBox(undefined);
+      setMarkedQuad(undefined);
+      setDesiredStyle(editingItem.renderMode === 'photo_mapped' ? 'photo_mapped' : 'shape_3d');
+      setActiveProposal(null);
+      setMarkCropPreviewUrl(null);
       setSavedItemIndices(new Set());
       setSceneSummary(null);
       setActiveQuad(null);
@@ -319,16 +343,43 @@ export function CreateCatalogItemModal() {
       setSourcePhotoUrl(prefill.photoUrl);
       setHintText(prefill.label ?? '');
       if (prefill.proposal) {
-        setDetectedItems([prefill.proposal]);
+        const bbox =
+          prefill.proposal.bboxNorm ??
+          (prefill.proposal.surfaceQuadNorm
+            ? bboxFromQuadNorm(prefill.proposal.surfaceQuadNorm)
+            : { xMin: 0.08, yMin: 0.08, xMax: 0.92, yMax: 0.92 });
+        setDetectedSceneItems([
+          {
+            label: prefill.proposal.name,
+            category: prefill.proposal.category,
+            recipe: prefill.proposal.recipe,
+            recommendedMode: prefill.proposal.recommendedMode,
+            mountType: prefill.proposal.mountType,
+            bboxNorm: bbox,
+            surfaceQuadNorm: prefill.proposal.surfaceQuadNorm,
+            isOccluded: prefill.proposal.isOccluded,
+            occlusionNote: prefill.proposal.occlusionNote,
+          },
+        ]);
         setSelectedItemIdx(0);
+        setIsCustomMark(false);
+        setMarkedBBox(bbox);
+        setMarkedQuad(prefill.proposal.surfaceQuadNorm);
         setSavedItemIndices(new Set());
         setSceneSummary(null);
         setAiCleanedByIdx({});
         applyProposalToForm(prefill.proposal, prefill.photoUrl, false);
+        setPhotoStage('review');
       } else {
         setName(prefill.label ?? '');
-        setDetectedItems([]);
+        setDetectedSceneItems([]);
         setSelectedItemIdx(0);
+        setIsCustomMark(false);
+        setMarkedBBox({ xMin: 0.08, yMin: 0.08, xMax: 0.92, yMax: 0.92 });
+        setMarkedQuad(undefined);
+        setDesiredStyle('photo_mapped');
+        setActiveProposal(null);
+        setMarkCropPreviewUrl(null);
         setSavedItemIndices(new Set());
         setSceneSummary(null);
         setActiveQuad(null);
@@ -337,6 +388,7 @@ export function CreateCatalogItemModal() {
         setAiCleanError(null);
         setAiCleanedByIdx({});
         rectifiedBlobRef.current = null;
+        setPhotoStage('mark');
       }
       setCleaningImage(false);
       setModelAsset(undefined);
@@ -344,6 +396,8 @@ export function CreateCatalogItemModal() {
       setUpgradeTo3dMesh(false);
     } else {
       setTab('photo');
+      setPhotoStage('upload');
+      setDetecting(false);
       setName('');
       setCategory('seating');
       setRecipe('sofa');
@@ -370,8 +424,14 @@ export function CreateCatalogItemModal() {
       setModelAsset(undefined);
       setRawMeshBounds(null);
       setUpgradeTo3dMesh(false);
-      setDetectedItems([]);
+      setDetectedSceneItems([]);
       setSelectedItemIdx(0);
+      setIsCustomMark(false);
+      setMarkedBBox(undefined);
+      setMarkedQuad(undefined);
+      setDesiredStyle('photo_mapped');
+      setActiveProposal(null);
+      setMarkCropPreviewUrl(null);
       setSavedItemIndices(new Set());
       setSceneSummary(null);
       setActiveQuad(null);
@@ -385,8 +445,78 @@ export function CreateCatalogItemModal() {
   }, [open, editingItem, prefill, defaultQuadForProposal, applyProposalToForm]);
 
   useEffect(() => {
+    if (!open || editingItem || !prefill || prefill.proposal) return;
+    let cancelled = false;
+    setDetecting(true);
+    void apiClient
+      .detectVisionScene({
+        photoUrl: prefill.photoUrl,
+        hintText: prefill.label || undefined,
+      })
+      .then((scene) => {
+        if (cancelled) return;
+        const idx = Math.max(0, Math.min(scene.items.length - 1, scene.primaryIndex));
+        const chosen = scene.items[idx] ?? scene.items[0]!;
+        setDetectedSceneItems(scene.items);
+        setSelectedItemIdx(idx);
+        setIsCustomMark(false);
+        setMarkedBBox(chosen.bboxNorm);
+        setMarkedQuad(chosen.surfaceQuadNorm);
+        setDesiredStyle(prefersPhotoMappedMode(chosen.recipe) ? 'photo_mapped' : 'shape_3d');
+        setName(chosen.label);
+        setCategory(chosen.category);
+        setRecipe(chosen.recipe);
+        setMountType(chosen.mountType);
+        setSceneSummary(scene.sceneSummary);
+      })
+      .catch(() => {
+        // Keep manual default box cleanly
+      })
+      .finally(() => {
+        if (!cancelled) setDetecting(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [open, editingItem, prefill]);
+
+  useEffect(() => {
+    if (!open || photoStage !== 'mark' || !sourcePhotoUrl || !markedBBox) {
+      setMarkCropPreviewUrl(null);
+      return;
+    }
+
+    let cancelled = false;
+    const timer = window.setTimeout(async () => {
+      try {
+        let img =
+          loadedSourceImgRef.current?.url === sourcePhotoUrl
+            ? loadedSourceImgRef.current.img
+            : null;
+        if (!img) {
+          img = await loadHtmlImage(sourcePhotoUrl);
+          if (cancelled) return;
+          loadedSourceImgRef.current = { url: sourcePhotoUrl, img };
+        }
+        const cropped = await cropBBoxToPng(img, markedBBox, 0.02, 420);
+        if (!cancelled) {
+          setMarkCropPreviewUrl(cropped.dataUrl);
+        }
+      } catch {
+        if (!cancelled) setMarkCropPreviewUrl(null);
+      }
+    }, 75);
+
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [open, photoStage, sourcePhotoUrl, markedBBox]);
+
+  useEffect(() => {
     if (
       !open ||
+      photoStage !== 'review' ||
       renderMode !== 'photo_mapped' ||
       extractionMode !== 'quad' ||
       !sourcePhotoUrl ||
@@ -414,7 +544,7 @@ export function CreateCatalogItemModal() {
           recipe === 'rug'
             ? widthMm / Math.max(1, depthMm)
             : widthMm / Math.max(1, heightMm);
-        const result = await rectifyQuadToPng(img, activeQuad, targetAspect, 512);
+        const result = await rectifyQuadToPng(img, activeQuad, targetAspect, 640);
         if (cancelled) return;
         rectifiedBlobRef.current = result.blob;
         setRectifiedPreviewUrl(result.dataUrl);
@@ -430,7 +560,18 @@ export function CreateCatalogItemModal() {
       cancelled = true;
       window.clearTimeout(timer);
     };
-  }, [open, renderMode, extractionMode, sourcePhotoUrl, activeQuad, recipe, widthMm, depthMm, heightMm]);
+  }, [
+    open,
+    photoStage,
+    renderMode,
+    extractionMode,
+    sourcePhotoUrl,
+    activeQuad,
+    recipe,
+    widthMm,
+    depthMm,
+    heightMm,
+  ]);
 
   const meshWarnings = useMemo(() => {
     if (!modelAsset) return [];
@@ -494,93 +635,130 @@ export function CreateCatalogItemModal() {
     }
   };
 
-  const handleSelectDetectedItem = (idx: number) => {
-    const chosen = detectedItems[idx];
-    if (!chosen) return;
+  const applyDetectedSelection = (chosen: DetectedSceneItem, idx: number) => {
     setSelectedItemIdx(idx);
-    const cleaned = aiCleanedByIdx[idx];
-    applyProposalToForm(chosen, sourcePhotoUrl, Boolean(cleaned));
-    if (
-      !cleaned &&
-      chosen.recommendedMode === 'photo_mapped' &&
-      chosen.isOccluded &&
-      aiStatus?.geminiConfigured
-    ) {
-      void runAiCleanExtract(idx, chosen, sourcePhotoUrl);
-    }
+    setIsCustomMark(false);
+    setMarkedBBox(chosen.bboxNorm);
+    setMarkedQuad(chosen.surfaceQuadNorm);
+    setDesiredStyle(prefersPhotoMappedMode(chosen.recipe) ? 'photo_mapped' : 'shape_3d');
+    setName(chosen.label);
+    setCategory(chosen.category);
+    setRecipe(chosen.recipe);
+    setMountType(chosen.mountType);
   };
 
-  const applySceneResult = (
-    sceneItems: VisionItemProposal[],
+  const applyDetectionResult = (
+    sceneItems: DetectedSceneItem[],
     primaryIdx: number,
     summaryText: string,
-    photoUrl: string,
   ) => {
     const idx = Math.max(0, Math.min(sceneItems.length - 1, primaryIdx));
     const chosen = sceneItems[idx] ?? sceneItems[0]!;
-    setDetectedItems(sceneItems);
-    setSelectedItemIdx(idx);
+    setDetectedSceneItems(sceneItems);
     setSavedItemIndices(new Set());
     setSceneSummary(summaryText);
     setAiCleanedByIdx({});
-    applyProposalToForm(chosen, photoUrl, false);
-    if (
-      chosen.recommendedMode === 'photo_mapped' &&
-      chosen.isOccluded &&
-      aiStatus?.geminiConfigured
-    ) {
-      void runAiCleanExtract(idx, chosen, photoUrl);
-    }
+    setActiveProposal(null);
+    setProposalMeta(null);
+    applyDetectedSelection(chosen, idx);
+    setPhotoStage('mark');
     return chosen;
   };
 
   const handlePhotoUpload = async (file: Blob, filename: string, autoHint?: string) => {
-    setExtracting(true);
+    setDetecting(true);
     try {
       const uploaded = await apiClient.uploadPhoto(file, filename);
       setSourcePhotoUrl(uploaded.url);
-      const scene = await apiClient.extractVisionScene({
+      const scene = await apiClient.detectVisionScene({
         photoUrl: uploaded.url,
         hintText: autoHint ?? (hintText || undefined),
         originalFileName: filename,
       });
-      const chosen = applySceneResult(
-        scene.items,
-        scene.primaryIndex,
-        scene.sceneSummary,
-        uploaded.url,
-      );
+      const chosen = applyDetectionResult(scene.items, scene.primaryIndex, scene.sceneSummary);
       pushToast(
         'success',
         scene.items.length > 1
-          ? `Detected ${scene.items.length} items — isolated "${chosen.name}".`
-          : `Extracted "${chosen.name}" (${chosen.widthMm / 10}×${chosen.depthMm / 10}×${chosen.heightMm / 10} cm).`,
+          ? `Detected ${scene.items.length} items — mark one and click Extract Selected Item.`
+          : `Detected "${chosen.label}" — adjust box or click Extract Selected Item.`,
       );
     } catch (err) {
-      pushToast('error', err instanceof Error ? err.message : 'Photo extraction failed.');
+      pushToast('error', err instanceof Error ? err.message : 'Item detection failed.');
+    } finally {
+      setDetecting(false);
+    }
+  };
+
+  const handleExtractMarkedItem = async (overrideHint?: string) => {
+    if (!sourcePhotoUrl) return;
+    setExtracting(true);
+    try {
+      const targetIdx = isCustomMark ? -1 : selectedItemIdx;
+      const sceneItem = !isCustomMark ? detectedSceneItems[selectedItemIdx] : undefined;
+      const prop = await apiClient.extractVisionItem({
+        photoUrl: sourcePhotoUrl,
+        bboxNorm: markedBBox,
+        surfaceQuadNorm: markedQuad,
+        selectedLabel: isCustomMark
+          ? overrideHint || hintText.trim() || name.trim() || undefined
+          : sceneItem?.label,
+        preferredMode: desiredStyle,
+        hintText: overrideHint ?? (hintText.trim() || undefined),
+      });
+      applyProposalToForm(prop, sourcePhotoUrl, Boolean(aiCleanedByIdx[targetIdx]));
+      setPhotoStage('review');
+      pushToast(
+        'success',
+        `Extracted "${prop.name}" (${prop.widthMm / 10}×${prop.depthMm / 10}×${prop.heightMm / 10} cm).`,
+      );
+    } catch (err) {
+      pushToast('error', err instanceof Error ? err.message : 'Focused item extraction failed.');
     } finally {
       setExtracting(false);
     }
   };
 
-  const handleRescanPhoto = async () => {
-    setExtracting(true);
+  const handleRedetectScene = async () => {
+    if (!sourcePhotoUrl) return;
+    setDetecting(true);
     try {
-      const scene = await apiClient.extractVisionScene({
+      const scene = await apiClient.detectVisionScene({
         photoUrl: sourcePhotoUrl,
-        hintText: hintText.trim() || name,
+        hintText: hintText.trim() || name || undefined,
       });
-      if (sourcePhotoUrl) {
-        applySceneResult(scene.items, scene.primaryIndex, scene.sceneSummary, sourcePhotoUrl);
-      } else {
-        const chosen = scene.items[scene.primaryIndex] ?? scene.items[0]!;
-        applyProposalToForm(chosen, undefined, false);
-      }
+      applyDetectionResult(scene.items, scene.primaryIndex, scene.sceneSummary);
     } catch (err) {
-      pushToast('error', err instanceof Error ? err.message : 'Vision extraction failed.');
+      pushToast('error', err instanceof Error ? err.message : 'Scene detection failed.');
     } finally {
-      setExtracting(false);
+      setDetecting(false);
     }
+  };
+
+  const handleStyleSwitch = (nextStyle: 'photo_mapped' | 'shape_3d') => {
+    setDesiredStyle(nextStyle);
+    if (photoStage !== 'review') return;
+    if (nextStyle === 'photo_mapped') {
+      setRenderMode('photo_mapped');
+      setPhotoTextureUrl(sourcePhotoUrl);
+      setExtractionMode('quad');
+      const fallbackQuad =
+        activeProposal?.surfaceQuadNorm ??
+        markedQuad ??
+        (markedBBox ? quadFromBBoxNorm(markedBBox) : null) ??
+        quadFromBBoxNorm({ xMin: 0.08, yMin: 0.08, xMax: 0.92, yMax: 0.92 });
+      setActiveQuad(fallbackQuad);
+    } else {
+      setRenderMode(compoundParts && compoundParts.length > 0 ? 'compound' : 'parametric');
+      setPhotoTextureUrl(undefined);
+    }
+  };
+
+  const handleRescanPhoto = async () => {
+    if (photoStage === 'review') {
+      await handleExtractMarkedItem(hintText.trim() || name);
+      return;
+    }
+    await handleRedetectScene();
   };
 
   const handleModelFileUpload = async (file: File) => {
@@ -633,8 +811,10 @@ export function CreateCatalogItemModal() {
         ? Math.round(numericPrice * 100)
         : undefined;
 
-    const currentItem = detectedItems[selectedItemIdx];
-    const currentAiClean = aiCleanedByIdx[selectedItemIdx];
+    const currentSceneItem = !isCustomMark ? detectedSceneItems[selectedItemIdx] : undefined;
+    const currentBBox = activeProposal?.bboxNorm ?? markedBBox ?? currentSceneItem?.bboxNorm;
+    const aiKeyIdx = isCustomMark ? -1 : selectedItemIdx;
+    const currentAiClean = aiCleanedByIdx[aiKeyIdx];
     const hasCustomPhotoTex =
       Boolean(photoTextureUrl) ||
       Boolean(rectifiedPreviewUrl) ||
@@ -703,14 +883,14 @@ export function CreateCatalogItemModal() {
             let meshSourceUrl = sourcePhotoUrl;
             if (currentAiClean) {
               meshSourceUrl = currentAiClean.url;
-            } else if (currentItem?.bboxNorm) {
+            } else if (currentBBox) {
               try {
                 const img =
                   loadedSourceImgRef.current?.url === sourcePhotoUrl
                     ? loadedSourceImgRef.current.img
                     : await loadHtmlImage(sourcePhotoUrl);
                 loadedSourceImgRef.current = { url: sourcePhotoUrl, img };
-                const cropped = await cropBBoxToPng(img, currentItem.bboxNorm);
+                const cropped = await cropBBoxToPng(img, currentBBox);
                 const uploadedCrop = await apiClient.uploadPhoto(
                   cropped.blob,
                   `${recipe}-crop.png`,
@@ -734,20 +914,24 @@ export function CreateCatalogItemModal() {
           }
 
           const nextSaved = new Set(savedItemIndices);
-          if (detectedItems.length > 0) {
+          if (!isCustomMark && detectedSceneItems.length > 0) {
             nextSaved.add(selectedItemIdx);
             setSavedItemIndices(nextSaved);
           }
 
-          const nextUnsavedIdx = detectedItems.findIndex(
+          const nextUnsavedIdx = detectedSceneItems.findIndex(
             (_, idx) => idx !== selectedItemIdx && !nextSaved.has(idx),
           );
 
           if (submitAction === 'save_next' && nextUnsavedIdx >= 0) {
-            handleSelectDetectedItem(nextUnsavedIdx);
+            const nextItem = detectedSceneItems[nextUnsavedIdx]!;
+            applyDetectedSelection(nextItem, nextUnsavedIdx);
+            setActiveProposal(null);
+            setProposalMeta(null);
+            setPhotoStage('mark');
             pushToast(
               'success',
-              `Saved "${created.name}" to catalog. Switched to item ${nextUnsavedIdx + 1}.`,
+              `Saved "${created.name}" to catalog. Mark & extract item ${nextUnsavedIdx + 1}.`,
             );
           } else {
             closeCreateCatalogModal();
@@ -764,8 +948,9 @@ export function CreateCatalogItemModal() {
     }
   };
 
-  const selectedDetectedItem = detectedItems[selectedItemIdx];
-  const activeAiClean = aiCleanedByIdx[selectedItemIdx];
+  const selectedSceneItem = !isCustomMark ? detectedSceneItems[selectedItemIdx] : undefined;
+  const aiKeyIdx = isCustomMark ? -1 : selectedItemIdx;
+  const activeAiClean = aiCleanedByIdx[aiKeyIdx];
   const effectivePhotoTextureUrl =
     renderMode === 'photo_mapped'
       ? extractionMode === 'ai_clean' && activeAiClean
@@ -773,7 +958,7 @@ export function CreateCatalogItemModal() {
         : rectifiedPreviewUrl ?? photoTextureUrl
       : photoTextureUrl;
 
-  const nextUnsavedItemIdx = detectedItems.findIndex(
+  const nextUnsavedItemIdx = detectedSceneItems.findIndex(
     (_, idx) => idx !== selectedItemIdx && !savedItemIndices.has(idx),
   );
 
@@ -898,23 +1083,43 @@ export function CreateCatalogItemModal() {
                 <div className="space-y-2.5 rounded-xl border border-[#E5E2DC] bg-[#F7F6F3]/65 p-3">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <span className="text-[11px] font-semibold tracking-[0.06em] text-[#57534E] uppercase">
-                      Source Photo / Spec Sheet
+                      {photoStage === 'mark'
+                        ? 'Step 1 · Mark Item & Choose 3D Style'
+                        : photoStage === 'review'
+                          ? 'Step 2 · Focused Review & Crop'
+                          : 'Source Photo / Spec Sheet'}
                     </span>
-                    {sceneSummary && (
-                      <span className="truncate text-[10.5px] font-medium text-[#57534E]">
-                        {sceneSummary}
-                      </span>
+                    {photoStage === 'review' && sourcePhotoUrl ? (
+                      <button
+                        type="button"
+                        onClick={() => setPhotoStage('mark')}
+                        className="inline-flex items-center gap-1 rounded border border-[#E5E2DC] bg-[#FFFFFF] px-2 py-0.5 text-[10.5px] font-medium text-[#2F5FD0] hover:border-[#2F5FD0]"
+                      >
+                        <ArrowLeft className="h-3 w-3" /> Mark Another Item
+                      </button>
+                    ) : (
+                      sceneSummary && (
+                        <span className="truncate text-[10.5px] font-medium text-[#57534E]">
+                          {sceneSummary}
+                        </span>
+                      )
                     )}
                   </div>
 
                   <div className="flex items-center gap-3">
                     <label className="flex flex-1 cursor-pointer items-center justify-center gap-2 rounded-lg border border-dashed border-[#D4D0C7] bg-[#FFFFFF] px-3 py-2 text-[12px] font-medium text-[#18181B] transition-colors hover:border-[#2F5FD0]">
-                      {extracting ? (
+                      {detecting || extracting ? (
                         <Loader2 className="h-4 w-4 animate-spin text-[#2F5FD0]" />
                       ) : (
                         <ImagePlus className="h-4 w-4 text-[#57534E]" />
                       )}
-                      <span>{sourcePhotoUrl ? 'Replace Photo / Screenshot' : 'Upload Store or Phone Photo'}</span>
+                      <span>
+                        {detecting
+                          ? 'Detecting items…'
+                          : sourcePhotoUrl
+                            ? 'Replace Photo / Screenshot'
+                            : 'Upload Store or Phone Photo'}
+                      </span>
                       <input
                         type="file"
                         accept="image/png,image/jpeg,image/webp"
@@ -938,25 +1143,50 @@ export function CreateCatalogItemModal() {
                     />
                     <button
                       type="button"
-                      disabled={extracting}
+                      disabled={detecting || extracting || !sourcePhotoUrl}
                       onClick={() => void handleRescanPhoto()}
-                      className="shrink-0 rounded-lg border border-[#E5E2DC] bg-[#FFFFFF] px-2.5 py-1 text-[11.5px] font-medium text-[#2F5FD0] hover:border-[#2F5FD0]"
+                      className="shrink-0 rounded-lg border border-[#E5E2DC] bg-[#FFFFFF] px-2.5 py-1 text-[11.5px] font-medium text-[#2F5FD0] hover:border-[#2F5FD0] disabled:opacity-45"
                     >
-                      {extracting ? 'Scanning…' : 'Scan'}
+                      {detecting
+                        ? 'Detecting…'
+                        : extracting
+                          ? 'Scanning…'
+                          : photoStage === 'mark'
+                            ? 'Re-detect'
+                            : 'Scan'}
                     </button>
                   </div>
 
                   {sourcePhotoUrl && (
                     <PhotoRegionSelector
+                      stage={photoStage === 'mark' ? 'mark' : 'review'}
                       photoUrl={sourcePhotoUrl}
-                      items={detectedItems}
+                      items={detectedSceneItems}
                       selectedIndex={selectedItemIdx}
+                      isCustomSelected={isCustomMark}
                       savedIndices={savedItemIndices}
-                      onSelectItem={handleSelectDetectedItem}
+                      onSelectItem={(idx) => {
+                        const chosen = detectedSceneItems[idx];
+                        if (chosen) {
+                          applyDetectedSelection(chosen, idx);
+                          if (photoStage === 'review') {
+                            setActiveProposal(null);
+                            setProposalMeta(null);
+                            setPhotoStage('mark');
+                          }
+                        }
+                      }}
+                      markedBBox={markedBBox}
+                      onChangeMarkedBBox={(bbox, isCustom) => {
+                        setMarkedBBox(bbox);
+                        setIsCustomMark(isCustom);
+                        setMarkedQuad(undefined);
+                      }}
                       showQuadHandles={renderMode === 'photo_mapped'}
                       activeQuad={activeQuad}
                       activeBBox={
-                        selectedDetectedItem?.bboxNorm ??
+                        activeProposal?.bboxNorm ??
+                        markedBBox ??
                         (activeQuad ? bboxFromQuadNorm(activeQuad) : undefined)
                       }
                       onChangeQuad={(next) => {
@@ -965,7 +1195,7 @@ export function CreateCatalogItemModal() {
                       }}
                       onResetQuad={() => {
                         setActiveQuad(
-                          defaultQuadForProposal(selectedDetectedItem) ??
+                          defaultQuadForProposal(activeProposal, markedBBox) ??
                             quadFromBBoxNorm({ xMin: 0.08, yMin: 0.08, xMax: 0.92, yMax: 0.92 }),
                         );
                         setExtractionMode('quad');
@@ -979,15 +1209,18 @@ export function CreateCatalogItemModal() {
                         ]);
                         setExtractionMode('quad');
                       }}
-                      isOccluded={selectedDetectedItem?.isOccluded}
-                      occlusionNote={selectedDetectedItem?.occlusionNote}
+                      isOccluded={activeProposal?.isOccluded ?? selectedSceneItem?.isOccluded}
+                      occlusionNote={activeProposal?.occlusionNote ?? selectedSceneItem?.occlusionNote}
                       extractionMode={extractionMode}
                       cleaningImage={cleaningImage}
                       hasAiCleanResult={Boolean(activeAiClean)}
                       canRunAiClean={Boolean(sourcePhotoUrl)}
                       aiCleanError={aiCleanError}
                       onTriggerAiClean={() => {
-                        const fallbackItem: VisionItemProposal = selectedDetectedItem ?? {
+                        const targetBBox = activeProposal?.bboxNorm ?? markedBBox;
+                        const targetOcclusion =
+                          activeProposal?.occlusionNote ?? selectedSceneItem?.occlusionNote;
+                        const fallbackItem: VisionItemProposal = activeProposal ?? {
                           name: name.trim() || 'Extracted Furniture',
                           category,
                           recommendedMode: renderMode === 'photo_mapped' ? 'photo_mapped' : 'parametric',
@@ -1002,17 +1235,67 @@ export function CreateCatalogItemModal() {
                           currency,
                           clearanceZones: {},
                           compoundParts: [],
-                          isOccluded: false,
+                          bboxNorm: targetBBox,
+                          isOccluded: Boolean(selectedSceneItem?.isOccluded),
+                          occlusionNote: targetOcclusion,
                           confidencePct: 85,
                           dimensionAnchorsFound: 0,
                           reasoning: '',
                           provider: 'mock',
                           extractedInMs: 1,
                         };
-                        void runAiCleanExtract(selectedItemIdx, fallbackItem, sourcePhotoUrl);
+                        void runAiCleanExtract(aiKeyIdx, fallbackItem, sourcePhotoUrl);
                       }}
                       onSelectExtractionMode={setExtractionMode}
                     />
+                  )}
+
+                  {sourcePhotoUrl && (
+                    <div className="space-y-2 rounded-lg border border-[#E5E2DC] bg-[#FFFFFF] p-2.5">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="text-[11px] font-semibold text-[#57534E]">3D Style</span>
+                        <div className="inline-flex rounded-lg bg-[#EFECE6] p-0.5">
+                          <button
+                            type="button"
+                            onClick={() => handleStyleSwitch('photo_mapped')}
+                            className={`rounded-md px-2.5 py-1 text-[11px] font-medium transition-colors ${
+                              desiredStyle === 'photo_mapped'
+                                ? 'bg-[#FFFFFF] text-[#18181B] shadow-xs'
+                                : 'text-[#57534E] hover:text-[#18181B]'
+                            }`}
+                          >
+                            Photo-Textured 3D
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleStyleSwitch('shape_3d')}
+                            className={`rounded-md px-2.5 py-1 text-[11px] font-medium transition-colors ${
+                              desiredStyle === 'shape_3d'
+                                ? 'bg-[#FFFFFF] text-[#18181B] shadow-xs'
+                                : 'text-[#57534E] hover:text-[#18181B]'
+                            }`}
+                          >
+                            3D Shape Only
+                          </button>
+                        </div>
+                      </div>
+
+                      {photoStage === 'mark' && (
+                        <button
+                          type="button"
+                          disabled={extracting || detecting || !markedBBox}
+                          onClick={() => void handleExtractMarkedItem()}
+                          className="flex w-full items-center justify-center gap-2 rounded-lg bg-[#1C1917] px-3 py-2 text-[12px] font-semibold text-white transition-colors hover:bg-[#2F5FD0] disabled:opacity-50"
+                        >
+                          {extracting ? (
+                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                          ) : (
+                            <Sparkles className="h-3.5 w-3.5 text-[#FBBF24]" />
+                          )}
+                          {extracting ? 'Extracting Selected Item…' : 'Extract Selected Item'}
+                        </button>
+                      )}
+                    </div>
                   )}
 
                   {aiStatus && !aiStatus.geminiConfigured && (
@@ -1148,23 +1431,27 @@ export function CreateCatalogItemModal() {
                       const next = e.target.value as ParametricRecipe;
                       setRecipe(next);
                       if (
-                        (next === 'rug' || next === 'wall_art' || next === 'mirror') &&
+                        (next === 'rug' ||
+                          next === 'wall_art' ||
+                          next === 'mirror' ||
+                          desiredStyle === 'photo_mapped') &&
                         sourcePhotoUrl
                       ) {
                         setRenderMode('photo_mapped');
+                        setDesiredStyle('photo_mapped');
                         setPhotoTextureUrl(sourcePhotoUrl);
                         setExtractionMode('quad');
                         setActiveQuad(
                           (prev) =>
                             prev ??
-                            defaultQuadForProposal(selectedDetectedItem) ??
+                            defaultQuadForProposal(activeProposal, markedBBox) ??
                             quadFromBBoxNorm({ xMin: 0.08, yMin: 0.08, xMax: 0.92, yMax: 0.92 }),
                         );
                         if (next === 'rug') {
                           setHeightMm(20);
                           setMountType('floor');
                           setFrontClearanceMm(0);
-                        } else {
+                        } else if (next === 'wall_art' || next === 'mirror') {
                           setMountType('wall');
                           setDefaultElevationMm(1200);
                           setFrontClearanceMm(0);
@@ -1359,7 +1646,9 @@ export function CreateCatalogItemModal() {
                 <span className="text-[11px] font-semibold tracking-[0.06em] text-[#57534E] uppercase">
                   {tab === 'mesh3d' && modelAsset
                     ? 'Orientation Turntable'
-                    : 'Instant 3D Parametric Preview'}
+                    : tab === 'photo' && photoStage === 'mark'
+                      ? 'Marked Region Preview'
+                      : 'Instant 3D Parametric Preview'}
                 </span>
                 <span className="font-mono-num shrink-0 whitespace-nowrap rounded bg-[#F7F6F3] px-2 py-0.5 text-[10.5px] font-medium text-[#2F5FD0]">
                   {formatLength(widthMm, unitSystem)} × {formatLength(depthMm, unitSystem)} ×{' '}
@@ -1375,17 +1664,34 @@ export function CreateCatalogItemModal() {
                     depthMm={depthMm}
                     heightMm={heightMm}
                   />
+                ) : tab === 'photo' && photoStage === 'mark' && markCropPreviewUrl ? (
+                  <div className="flex h-full w-full items-center justify-center p-4">
+                    <img
+                      src={markCropPreviewUrl}
+                      alt={name || 'Marked region'}
+                      className="max-h-full max-w-full rounded object-contain shadow-xs"
+                    />
+                  </div>
                 ) : (
                   <div className="flex h-full w-full items-center justify-center p-4">
                     <CatalogThumbnail item={previewSpec} alt={name} className="h-full w-full" />
                   </div>
                 )}
-                {renderMode === 'photo_mapped' && extractionMode === 'ai_clean' && activeAiClean && (
+                {photoStage === 'mark' && tab === 'photo' && markCropPreviewUrl && (
                   <span className="absolute top-2 left-2 rounded-full border border-[#1E7F5C]/30 bg-[#FFFFFF]/92 px-2 py-0.5 text-[10px] font-semibold text-[#1E7F5C] shadow-xs">
-                    AI De-Occluded Texture
+                    Marked Crop
                   </span>
                 )}
-                {renderMode === 'photo_mapped' &&
+                {photoStage !== 'mark' &&
+                  renderMode === 'photo_mapped' &&
+                  extractionMode === 'ai_clean' &&
+                  activeAiClean && (
+                    <span className="absolute top-2 left-2 rounded-full border border-[#1E7F5C]/30 bg-[#FFFFFF]/92 px-2 py-0.5 text-[10px] font-semibold text-[#1E7F5C] shadow-xs">
+                      AI De-Occluded Texture
+                    </span>
+                  )}
+                {photoStage !== 'mark' &&
+                  renderMode === 'photo_mapped' &&
                   extractionMode === 'quad' &&
                   rectifiedPreviewUrl && (
                     <span className="absolute top-2 left-2 rounded-full border border-[#2F5FD0]/30 bg-[#FFFFFF]/92 px-2 py-0.5 text-[10px] font-semibold text-[#2F5FD0] shadow-xs">
@@ -1393,6 +1699,15 @@ export function CreateCatalogItemModal() {
                     </span>
                   )}
               </div>
+
+              {tab === 'photo' && photoStage === 'mark' && (
+                <div className="rounded-xl border border-[#E5E2DC] bg-[#FFFFFF] p-3 text-[11.5px] leading-relaxed text-[#57534E]">
+                  Mark or adjust the box on the photo, choose{' '}
+                  <strong className="text-[#18181B]">Photo-Textured 3D</strong> or{' '}
+                  <strong className="text-[#18181B]">3D Shape Only</strong>, then click{' '}
+                  <strong className="text-[#18181B]">Extract Selected Item</strong>.
+                </div>
+              )}
 
               {tab === 'mesh3d' && modelAsset && (
                 <div className="grid grid-cols-4 gap-1.5">
@@ -1460,7 +1775,11 @@ export function CreateCatalogItemModal() {
                 </div>
               )}
 
-              {!editingItem && sourcePhotoUrl && renderMode !== 'photo_mapped' && renderMode !== 'mesh_glb' && (
+              {!editingItem &&
+                photoStage === 'review' &&
+                sourcePhotoUrl &&
+                renderMode !== 'photo_mapped' &&
+                renderMode !== 'mesh_glb' && (
                 <label className="flex cursor-pointer items-start gap-2.5 rounded-xl border border-[#E5E2DC] bg-[#F7F6F3]/80 p-3 text-[12px] hover:border-[#2F5FD0]">
                   <input
                     type="checkbox"

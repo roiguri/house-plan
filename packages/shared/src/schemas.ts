@@ -666,6 +666,28 @@ export const VisionSceneProposalSchema = z.object({
 });
 export type VisionSceneProposal = z.infer<typeof VisionSceneProposalSchema>;
 
+export const DetectedSceneItemSchema = z.object({
+  label: z.string().trim().min(1).max(120),
+  category: CatalogCategorySchema,
+  recipe: ParametricRecipeSchema,
+  recommendedMode: RenderModeSchema,
+  mountType: MountTypeSchema,
+  bboxNorm: NormalizedBBox2DSchema,
+  surfaceQuadNorm: NormalizedQuad2DSchema.optional(),
+  isOccluded: z.boolean().default(false),
+  occlusionNote: z.string().max(240).optional(),
+});
+export type DetectedSceneItem = z.infer<typeof DetectedSceneItemSchema>;
+
+export const SceneDetectionResultSchema = z.object({
+  items: z.array(DetectedSceneItemSchema).min(1).max(12),
+  primaryIndex: z.number().int().nonnegative().default(0),
+  sceneSummary: z.string().max(400),
+  provider: z.enum(['gemini', 'mock']),
+  detectedInMs: z.number().int().nonnegative(),
+});
+export type SceneDetectionResult = z.infer<typeof SceneDetectionResultSchema>;
+
 export const CleanExtractModeSchema = z.enum(['flat_texture', 'studio_cutout']);
 export type CleanExtractMode = z.infer<typeof CleanExtractModeSchema>;
 

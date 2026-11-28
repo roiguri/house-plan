@@ -1,4 +1,4 @@
-import type { MepPoint, Point2DMm, StructuralColumn, Wall } from '../schemas.js';
+import type { MepPoint, Opening, Point2DMm, StructuralColumn, Wall } from '../schemas.js';
 
 export function computeWorldUvRepeat(spanMm: number, tileSizeMm: number): number {
   const safeSpan = Math.max(1, Math.abs(spanMm));
@@ -134,16 +134,90 @@ function closestPointOnSegment2D(
   return { x: ax + t * abx, z: az + t * abz };
 }
 
+interface SolidWallSegment {
+  ax: number;
+  az: number;
+  bx: number;
+  bz: number;
+  thicknessMm: number;
+}
+
+function buildSolidWallCollisionSegments(
+  walls: Wall[],
+  openings: Opening[],
+): SolidWallSegment[] {
+  const result: SolidWallSegment[] = [];
+  for (const wall of walls) {
+    const wx = wall.end.x - wall.start.x;
+    const wz = wall.end.z - wall.start.z;
+    const len = Math.hypot(wx, wz);
+    if (len < 1) continue;
+    const ux = wx / len;
+    const uz = wz / len;
+
+    const passable = openings
+      .filter(
+        (op) =>
+          op.wallId === wall.id &&
+          (op.kind === 'door' || op.kind === 'archway') &&
+          op.sillHeightMm <= 300,
+      )
+      .map((op): [number, number] => [
+        Math.max(0, op.offsetAlongWallMm),
+        Math.min(len, op.offsetAlongWallMm + op.widthMm),
+      ])
+      .filter(([s, e]) => e > s)
+      .sort((a, b) => a[0] - b[0]);
+
+    if (passable.length === 0) {
+      result.push({
+        ax: wall.start.x,
+        az: wall.start.z,
+        bx: wall.end.x,
+        bz: wall.end.z,
+        thicknessMm: wall.thicknessMm,
+      });
+      continue;
+    }
+
+    let cursor = 0;
+    for (const [gapStart, gapEnd] of passable) {
+      if (gapStart > cursor + 10) {
+        result.push({
+          ax: wall.start.x + ux * cursor,
+          az: wall.start.z + uz * cursor,
+          bx: wall.start.x + ux * gapStart,
+          bz: wall.start.z + uz * gapStart,
+          thicknessMm: wall.thicknessMm,
+        });
+      }
+      cursor = Math.max(cursor, gapEnd);
+    }
+    if (len > cursor + 10) {
+      result.push({
+        ax: wall.start.x + ux * cursor,
+        az: wall.start.z + uz * cursor,
+        bx: wall.end.x,
+        bz: wall.end.z,
+        thicknessMm: wall.thicknessMm,
+      });
+    }
+  }
+  return result;
+}
+
 /**
- * Clamps a 1st-person walkthrough step smoothly against solid wall thicknesses
- * so the camera slides along walls rather than clipping through them.
+ * Clamps a 1st-person walkthrough step smoothly against solid wall segments
+ * while allowing movement through floor-level doors and archways.
  */
 export function computeWalkthroughStep(
   pos: Point2DMm,
   delta: Point2DMm,
   walls: Wall[],
   radiusMm = 220,
+  openings: Opening[] = [],
 ): Point2DMm {
+  const solidSegments = buildSolidWallCollisionSegments(walls, openings);
   const distTotal = Math.hypot(delta.x, delta.z);
   const subSteps = Math.max(1, Math.ceil(distTotal / 80));
   const stepX = delta.x / subSteps;
@@ -157,16 +231,9 @@ export function computeWalkthroughStep(
     nz += stepZ;
 
     for (let pass = 0; pass < 2; pass++) {
-      for (const wall of walls) {
-        const minClear = radiusMm + wall.thicknessMm * 0.5;
-        const closest = closestPointOnSegment2D(
-          nx,
-          nz,
-          wall.start.x,
-          wall.start.z,
-          wall.end.x,
-          wall.end.z,
-        );
+      for (const seg of solidSegments) {
+        const minClear = radiusMm + seg.thicknessMm * 0.5;
+        const closest = closestPointOnSegment2D(nx, nz, seg.ax, seg.az, seg.bx, seg.bz);
         const dx = nx - closest.x;
         const dz = nz - closest.z;
         const dist = Math.hypot(dx, dz);
@@ -176,8 +243,8 @@ export function computeWalkthroughStep(
             nx += (dx / dist) * push;
             nz += (dz / dist) * push;
           } else {
-            const wx = wall.end.x - wall.start.x;
-            const wz = wall.end.z - wall.start.z;
+            const wx = seg.bx - seg.ax;
+            const wz = seg.bz - seg.az;
             const wLen = Math.hypot(wx, wz) || 1;
             nx += (-wz / wLen) * minClear;
             nz += (wx / wLen) * minClear;

@@ -287,7 +287,8 @@ export function SceneCameraRig() {
           { x: Math.round(cam.position.x / MM_TO_M), z: Math.round(cam.position.z / MM_TO_M) },
           { x: Math.round((rawDx / mag) * stepMm), z: Math.round((rawDz / mag) * stepMm) },
           curFloor.walls,
-          220,
+          200,
+          curFloor.openings,
         );
         cam.position.x = nextPt.x * MM_TO_M;
         cam.position.z = nextPt.z * MM_TO_M;

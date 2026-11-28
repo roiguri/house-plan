@@ -82,6 +82,29 @@ describe('phase4Math — PBR tiling, sun study, walkthrough & MEP clearance', ()
     const next = computeWalkthroughStep({ x: 2000, z: 500 }, { x: 300, z: -600 }, [wall], 220);
     expect(next.z).toBeGreaterThanOrEqual(320); // 220 radius + 100 half-wall thickness
     expect(next.x).toBe(2300); // slides smoothly along wall X
+
+    // Passing through a 900 mm door centered at x = 2000 succeeds cleanly into the adjacent room
+    const throughDoor = computeWalkthroughStep(
+      { x: 2000, z: 500 },
+      { x: 0, z: -1000 },
+      [wall],
+      220,
+      [
+        {
+          id: 'd1',
+          wallId: 'w1',
+          kind: 'door',
+          offsetAlongWallMm: 1550,
+          widthMm: 900,
+          heightMm: 2100,
+          sillHeightMm: 0,
+          hingeSide: 'left',
+          swingDirection: 'inward',
+          swingAngleDeg: 90,
+        },
+      ],
+    );
+    expect(throughDoor.z).toBe(-500);
   });
 
   it('ships starter PBR materials, CC0 catalog entries, and column obstacles', () => {

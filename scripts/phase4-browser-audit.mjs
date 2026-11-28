@@ -36,9 +36,7 @@ function findLocalChromiumPath() {
 
 const WEB_URL = process.env.WEB_URL ?? 'http://127.0.0.1:5175';
 const API_URL = process.env.API_URL ?? 'http://127.0.0.1:3001';
-const OUT_DIR =
-  process.env.AUDIT_OUT_DIR ??
-  '/home/roiguri/.gemini/antigravity/brain/b7806eb4-c886-47d8-8edc-54e1efd53008';
+const OUT_DIR = process.env.AUDIT_OUT_DIR ?? 'data/audit';
 
 // Tiny valid 1x1 warm limestone PNG buffer
 const TINY_PNG = Buffer.from(

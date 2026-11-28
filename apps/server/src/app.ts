@@ -9,6 +9,7 @@ import { registerAiRoutes } from './routes/ai.js';
 import { registerAssetRoutes } from './routes/assets.js';
 import { registerCatalogRoutes, seedStarterCatalog } from './routes/catalog.js';
 import { registerCompanionRoutes } from './routes/companion.js';
+import { registerMaterialRoutes, seedStarterMaterials } from './routes/materials.js';
 import { registerProjectRoutes } from './routes/projects.js';
 
 export interface BuildServerOptions {
@@ -31,6 +32,7 @@ export async function buildServer(options: BuildServerOptions = {}): Promise<App
   ensureAssetDirs(assetsDir);
   const db = openDatabase(dbPath);
   seedStarterCatalog(db);
+  seedStarterMaterials(db);
 
   const app = Fastify({
     logger: options.logger ?? false,
@@ -51,6 +53,7 @@ export async function buildServer(options: BuildServerOptions = {}): Promise<App
 
   registerProjectRoutes(app, db, assetsDir);
   registerCatalogRoutes(app, db);
+  registerMaterialRoutes(app, db, assetsDir);
   registerAssetRoutes(app, assetsDir);
   registerAiRoutes(app, db, assetsDir);
   registerCompanionRoutes(app, db, assetsDir);

@@ -7,5 +7,7 @@ export * from './geometry/placementMath.js';
 export * from './geometry/clearanceMath.js';
 export * from './geometry/assetMath.js';
 export * from './geometry/imageMath.js';
+export * from './geometry/phase4Math.js';
 export * from './catalog/starterCatalog.js';
+export * from './catalog/starterMaterials.js';
 export * from './catalog/bomMath.js';

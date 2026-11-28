@@ -19,13 +19,13 @@
 ## Vertical Slice Checklist
 
 ### Slice 1 — `packages/shared` PBR Materials, Custom Tiles, Lighting, Soffits & MEP Contracts
-- [ ] Extend `schemas.ts` with `MaterialPackSchema` (procedural / CC0 / custom tile/wood photo, real repeat `widthMm`/`heightMm`, grout width/color, roughness, metalness), `SurfaceFinishAssignmentSchema` (per-wall interior/exterior, room floor, baseboard, ceiling/soffit zone), `DroppedCeilingZoneSchema`, `LightFixtureSchema` (type, lumens, Kelvin, beam angle, enabled), `SunSettingsSchema` (compass azimuth `northAngleDeg`, solar time, cloud/intensity), `MepPointSchema` (`outlet`, `switch`, `ac_indoor`, `ac_outdoor`, `water_supply`, `drain` with wall offset & elevation `mm`), and structural pillar/column primitive schema
-- [ ] Pure `packages/shared` helpers: world-space UV repeat math, sun azimuth/elevation directional vector solver from compass & time-of-day, baseboard perimeter strip solver, walkthrough collision/step clamp helpers, and deterministic Vitest tests
+- [x] Extend `schemas.ts` with `MaterialPackSchema` (procedural / CC0 / custom tile/wood photo, real repeat `widthMm`/`heightMm`, grout width/color, roughness, metalness), `SurfaceFinishAssignmentSchema` (per-wall interior/exterior, room floor, baseboard, ceiling/soffit zone), `DroppedCeilingZoneSchema`, `LightFixtureSchema` (type, lumens, Kelvin, beam angle, enabled), `SunSettingsSchema` (compass azimuth `northAngleDeg`, solar time, cloud/intensity), `MepPointSchema` (`outlet`, `switch`, `ac_indoor`, `ac_outdoor`, `water_supply`, `drain` with wall offset & elevation `mm`), and structural pillar/column primitive schema
+- [x] Pure `packages/shared` helpers: world-space UV repeat math, sun azimuth/elevation directional vector solver from compass & time-of-day, baseboard perimeter strip solver, walkthrough collision/step clamp helpers, and deterministic Vitest tests
 
 ### Slice 2 — `apps/server` Material Cache, CC0 Fetch Proxy & Migration v4
-- [ ] SQLite migration v4 (`materials` table + `data/assets/materials/` disk store) with seeded built-in procedural PBR presets (oak planks, travertine/porcelain tiles, matte limewash plaster, brushed brass/anodized steel)
-- [ ] Routes: `/api/materials` CRUD, `POST /api/materials/custom-photo` (upload real stone/tile/wood photo with `mm` repeat + grout generation), and `/api/materials/cc0/search` + `/api/materials/cc0/download` caching AmbientCG / Poly Haven packs locally with deterministic offline mock fallback
-- [ ] Fastify `inject()` integration tests (`phase4.test.ts`) + optional live CC0 fetch smoke test
+- [x] SQLite migration v4 (`materials` table + `data/assets/materials/` disk store) with seeded built-in procedural PBR presets (oak planks, travertine/porcelain tiles, matte limewash plaster, brushed brass/anodized steel)
+- [x] Routes: `/api/materials` CRUD, `POST /api/materials/custom-photo` (upload real stone/tile/wood photo with `mm` repeat + grout generation), and `/api/materials/cc0/search` + `/api/materials/cc0/download` caching AmbientCG / Poly Haven packs locally with deterministic offline mock fallback
+- [x] Fastify `inject()` integration tests (`phase4.test.ts`) + optional live CC0 fetch smoke test
 
 ### Slice 3 — `apps/web` Hybrid PBR Materials Rail (`13.png`), Custom Tiles & Dropped Ceilings
 - [ ] Add docked **Materials** sidebar tab (`Procedural` / `CC0 Library` / `My Samples` swatches matching `13-studio-pbr-materials-custom-tile.png`) and **Custom Photo-to-Material** modal (`width × height cm`, grout width, roughness)

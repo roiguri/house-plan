@@ -90,8 +90,153 @@ export const RoomOverrideSchema = z.object({
   id: z.string().min(1),
   name: z.string().min(1),
   anchor: Point2DMmSchema,
+  floorMaterialId: z.string().min(1).optional(),
+  ceilingMaterialId: z.string().min(1).optional(),
+  baseboardMaterialId: z.string().min(1).optional(),
+  baseboardHeightMm: z.number().int().min(0).max(300).optional(),
 });
 export type RoomOverride = z.infer<typeof RoomOverrideSchema>;
+
+export const MaterialCategorySchema = z.enum([
+  'wood',
+  'tile',
+  'stone',
+  'plaster',
+  'paint',
+  'fabric',
+  'metal',
+  'glass',
+]);
+export type MaterialCategory = z.infer<typeof MaterialCategorySchema>;
+
+export const MaterialSourceSchema = z.enum(['procedural', 'cc0', 'custom_photo']);
+export type MaterialSource = z.infer<typeof MaterialSourceSchema>;
+
+export const MaterialPackSchema = z.object({
+  id: z.string().min(1),
+  name: z.string().trim().min(1).max(120),
+  category: MaterialCategorySchema,
+  source: MaterialSourceSchema,
+  colorHex: z.string().min(4).max(32),
+  accentHex: z.string().min(4).max(32).optional(),
+  roughness: z.number().min(0).max(1).default(0.65),
+  metalness: z.number().min(0).max(1).default(0.04),
+  tileWidthMm: PositiveIntMmSchema.default(600),
+  tileHeightMm: PositiveIntMmSchema.default(600),
+  groutWidthMm: z.number().int().min(0).max(30).default(0),
+  groutColorHex: z.string().min(4).max(32).default('#D8D3C9'),
+  diffuseUrl: z.string().max(500).optional(),
+  normalUrl: z.string().max(500).optional(),
+  roughnessUrl: z.string().max(500).optional(),
+  cc0AssetId: z.string().max(120).optional(),
+  isBuiltIn: z.boolean().default(false),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+});
+export type MaterialPack = z.infer<typeof MaterialPackSchema>;
+
+export const CreateMaterialPackInputSchema = z.object({
+  name: z.string().trim().min(1).max(120),
+  category: MaterialCategorySchema,
+  source: MaterialSourceSchema.default('procedural'),
+  colorHex: z.string().min(4).max(32).default('#E4DDD2'),
+  accentHex: z.string().min(4).max(32).optional(),
+  roughness: z.number().min(0).max(1).default(0.65),
+  metalness: z.number().min(0).max(1).default(0.04),
+  tileWidthMm: PositiveIntMmSchema.default(600),
+  tileHeightMm: PositiveIntMmSchema.default(600),
+  groutWidthMm: z.number().int().min(0).max(30).default(0),
+  groutColorHex: z.string().min(4).max(32).default('#D8D3C9'),
+  diffuseUrl: z.string().max(500).optional(),
+  normalUrl: z.string().max(500).optional(),
+  roughnessUrl: z.string().max(500).optional(),
+  cc0AssetId: z.string().max(120).optional(),
+});
+export type CreateMaterialPackInput = z.infer<typeof CreateMaterialPackInputSchema>;
+
+export const DroppedCeilingZoneSchema = z.object({
+  id: z.string().min(1),
+  name: z.string().trim().min(1).max(80),
+  position: Point2DMmSchema,
+  widthMm: PositiveIntMmSchema,
+  depthMm: PositiveIntMmSchema,
+  ceilingHeightMm: PositiveIntMmSchema,
+  materialId: z.string().min(1).optional(),
+  locked: z.boolean().optional(),
+});
+export type DroppedCeilingZone = z.infer<typeof DroppedCeilingZoneSchema>;
+
+export const StructuralColumnSchema = z.object({
+  id: z.string().min(1),
+  position: Point2DMmSchema,
+  widthMm: PositiveIntMmSchema,
+  depthMm: PositiveIntMmSchema,
+  heightMm: PositiveIntMmSchema,
+  rotationDeg: z.number().finite().default(0),
+  materialId: z.string().min(1).optional(),
+  label: z.string().max(60).optional(),
+  locked: z.boolean().optional(),
+});
+export type StructuralColumn = z.infer<typeof StructuralColumnSchema>;
+
+export const LightFixtureKindSchema = z.enum([
+  'recessed_spot',
+  'pendant',
+  'wall_sconce',
+  'led_strip',
+  'floor_lamp',
+]);
+export type LightFixtureKind = z.infer<typeof LightFixtureKindSchema>;
+
+export const LightFixtureSchema = z.object({
+  id: z.string().min(1),
+  name: z.string().trim().min(1).max(80),
+  kind: LightFixtureKindSchema,
+  position: Point2DMmSchema,
+  elevationMm: z.number().int().nonnegative(),
+  lumens: z.number().int().min(50).max(15000).default(800),
+  kelvin: z.number().int().min(1800).max(6500).default(3000),
+  beamAngleDeg: z.number().min(15).max(180).default(75),
+  enabled: z.boolean().default(true),
+  locked: z.boolean().optional(),
+});
+export type LightFixture = z.infer<typeof LightFixtureSchema>;
+
+export const SunSettingsSchema = z.object({
+  timeOfDayHours: z.number().min(5).max(21).default(14.5),
+  intensity: z.number().min(0.1).max(3).default(1.35),
+  environmentPreset: z
+    .enum(['clear_daylight', 'golden_hour', 'soft_overcast', 'evening_interior'])
+    .default('clear_daylight'),
+  shadowsEnabled: z.boolean().default(true),
+});
+export type SunSettings = z.infer<typeof SunSettingsSchema>;
+
+export const MepPointKindSchema = z.enum([
+  'outlet',
+  'switch',
+  'ceiling_light',
+  'ac_indoor',
+  'ac_outdoor',
+  'water_supply',
+  'drain',
+]);
+export type MepPointKind = z.infer<typeof MepPointKindSchema>;
+
+export const MepPointSchema = z.object({
+  id: z.string().min(1),
+  kind: MepPointKindSchema,
+  label: z.string().trim().min(1).max(80),
+  hostWallId: z.string().min(1).optional(),
+  wallSide: z.enum(['left', 'right']).optional(),
+  offsetAlongWallMm: z.number().int().nonnegative().optional(),
+  position: Point2DMmSchema,
+  elevationMm: z.number().int().nonnegative(),
+  circuit: z.string().max(60).optional(),
+  spec: z.string().max(120).optional(),
+  locked: z.boolean().optional(),
+});
+export type MepPoint = z.infer<typeof MepPointSchema>;
 
 export const FloorSchema = z.object({
   id: z.string().min(1),
@@ -105,6 +250,10 @@ export const FloorSchema = z.object({
   stairs: z.array(StairSchema),
   slabCutouts: z.array(SlabCutoutSchema),
   roomOverrides: z.array(RoomOverrideSchema),
+  droppedCeilings: z.array(DroppedCeilingZoneSchema).optional(),
+  columns: z.array(StructuralColumnSchema).optional(),
+  lights: z.array(LightFixtureSchema).optional(),
+  mepPoints: z.array(MepPointSchema).optional(),
 });
 export type Floor = z.infer<typeof FloorSchema>;
 
@@ -343,6 +492,7 @@ export const ProjectSchema = z.object({
   defaultExteriorWallThicknessMm: PositiveIntMmSchema,
   slabThicknessMm: PositiveIntMmSchema,
   northAngleDeg: z.number().finite(),
+  sunSettings: SunSettingsSchema.optional(),
   activeFloorId: z.string().min(1),
   floors: z.array(FloorSchema).min(1),
   activeVariantId: z.string().min(1).optional(),

@@ -19,8 +19,14 @@ import {
   type BlueprintUnderlay,
   type CatalogItem,
   type CreateCatalogItemInput,
+  type DroppedCeilingZone,
   type Floor,
   type LayoutVariant,
+  type LightFixture,
+  type LightFixtureKind,
+  type MaterialPack,
+  type MepPoint,
+  type MepPointKind,
   type MobileInboxItem,
   type Opening,
   type OpeningKind,
@@ -28,9 +34,12 @@ import {
   type Point2DMm,
   type Point3DMm,
   type Project,
+  type RoomOverride,
   type SlabCutout,
   type SnapGuideSegment,
   type Stair,
+  type StructuralColumn,
+  type SunSettings,
   type UnitSystem,
   type UpdateCatalogItemInput,
   type VisionItemProposal,
@@ -49,8 +58,8 @@ export type ToolId =
   | 'stair'
   | 'cutout'
   | 'measure';
-export type CameraMode = 'orbit' | 'top';
-export type LeftTab = 'floors' | 'blueprint' | 'catalog';
+export type CameraMode = 'orbit' | 'top' | 'walk';
+export type LeftTab = 'floors' | 'blueprint' | 'catalog' | 'materials';
 
 export type Selection =
   | { kind: 'wall'; id: string }
@@ -59,6 +68,10 @@ export type Selection =
   | { kind: 'cutout'; id: string }
   | { kind: 'room'; id: string }
   | { kind: 'item'; id: string }
+  | { kind: 'column'; id: string }
+  | { kind: 'soffit'; id: string }
+  | { kind: 'light'; id: string }
+  | { kind: 'mep'; id: string }
   | null;
 
 export interface PlacingPreviewState {
@@ -126,6 +139,9 @@ export interface DisplaySettings {
   gridSnapEnabled: boolean;
   gridStepMm: number;
   showClearances: boolean;
+  showMepLayer: boolean;
+  cutawayWalls: boolean;
+  showSunShadows: boolean;
 }
 
 const MAX_HISTORY_STEPS = 100;
@@ -182,6 +198,14 @@ function isSelectionValid(project: Project, selection: Selection): boolean {
       return floor.slabCutouts.some((c) => c.id === selection.id);
     case 'item':
       return getFloorPlacedItems(project, floor.id).some((item) => item.id === selection.id);
+    case 'column':
+      return (floor.columns ?? []).some((c) => c.id === selection.id);
+    case 'soffit':
+      return (floor.droppedCeilings ?? []).some((z) => z.id === selection.id);
+    case 'light':
+      return (floor.lights ?? []).some((l) => l.id === selection.id);
+    case 'mep':
+      return (floor.mepPoints ?? []).some((m) => m.id === selection.id);
     case 'room':
       return true;
   }
@@ -236,6 +260,19 @@ export interface EditorState {
   autoTracingWalls: boolean;
   autoTracePreview: AutoTracePreviewState | null;
   studioImportPrefill: StudioImportPrefill | null;
+
+  // Phase 4: PBR Materials, Lighting, Walkthrough, MEP & Ergonomics
+  materials: MaterialPack[];
+  materialsLoading: boolean;
+  activePaintMaterialId: string | null;
+  customMaterialModalOpen: boolean;
+  lightingPanelOpen: boolean;
+  mepPlacementKind: MepPointKind | null;
+  walkthroughEyeHeightMm: number;
+  walkthroughFovDeg: number;
+  leftSidebarWidthPx: number;
+  rightInspectorWidthPx: number;
+  bomDrawerWidthPx: number;
 
   toasts: ToastItem[];
 
@@ -386,6 +423,42 @@ export interface EditorState {
   applyAutoTraceDraft: (mode: 'replace' | 'merge') => void;
   clearAutoTracePreview: () => void;
 
+  // Phase 4: PBR Materials, Columns, Dropped Ceilings, Sun/Lights, Walkthrough, MEP & Ergonomics
+  loadMaterials: () => Promise<void>;
+  createCustomPhotoMaterial: (formData: FormData, activatePaint?: boolean) => Promise<MaterialPack | null>;
+  downloadCc0Material: (cc0Id: string) => Promise<MaterialPack | null>;
+  deleteMaterial: (id: string) => Promise<void>;
+  setActivePaintMaterialId: (materialId: string | null) => void;
+  setCustomMaterialModalOpen: (open: boolean) => void;
+  paintWallMaterial: (wallId: string, side: 'left' | 'right' | 'both', materialId: string | null) => void;
+  setRoomFinish: (
+    roomId: string,
+    anchor: Point2DMm,
+    patch: Partial<Pick<RoomOverride, 'floorMaterialId' | 'ceilingMaterialId' | 'baseboardMaterialId' | 'baseboardHeightMm'>>,
+  ) => void;
+  addStructuralColumn: (position?: Point2DMm) => StructuralColumn | null;
+  updateStructuralColumn: (columnId: string, patch: Partial<Omit<StructuralColumn, 'id'>>) => void;
+  deleteStructuralColumn: (columnId: string) => void;
+  addDroppedCeiling: (position?: Point2DMm) => DroppedCeilingZone | null;
+  updateDroppedCeiling: (soffitId: string, patch: Partial<Omit<DroppedCeilingZone, 'id'>>) => void;
+  deleteDroppedCeiling: (soffitId: string) => void;
+  setLightingPanelOpen: (open: boolean) => void;
+  updateSunSettings: (patch: Partial<SunSettings>) => void;
+  setNorthAngleDeg: (deg: number) => void;
+  addLightFixture: (kind: LightFixtureKind, position?: Point2DMm) => LightFixture | null;
+  updateLightFixture: (lightId: string, patch: Partial<Omit<LightFixture, 'id'>>) => void;
+  deleteLightFixture: (lightId: string) => void;
+  setMepPlacementKind: (kind: MepPointKind | null) => void;
+  addMepPoint: (kind: MepPointKind, position: Point2DMm, hostWallId?: string | null, elevationMm?: number) => MepPoint | null;
+  updateMepPoint: (mepId: string, patch: Partial<Omit<MepPoint, 'id'>>) => void;
+  deleteMepPoint: (mepId: string) => void;
+  setWalkthroughEyeHeightMm: (mm: number) => void;
+  setWalkthroughFovDeg: (deg: number) => void;
+  setLeftSidebarWidthPx: (px: number) => void;
+  setRightInspectorWidthPx: (px: number) => void;
+  setBomDrawerWidthPx: (px: number) => void;
+  nudgeSelectedItem: (dxMm: number, dzMm: number) => void;
+
   // Toasts
   pushToast: (tone: ToastItem['tone'], message: string) => void;
   dismissToast: (id: string) => void;
@@ -447,6 +520,9 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     gridSnapEnabled: true,
     gridStepMm: 50,
     showClearances: true,
+    showMepLayer: false,
+    cutawayWalls: false,
+    showSunShadows: true,
   },
 
   calibration: {
@@ -482,6 +558,18 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   autoTracePreview: null,
   studioImportPrefill: null,
 
+  materials: [],
+  materialsLoading: false,
+  activePaintMaterialId: null,
+  customMaterialModalOpen: false,
+  lightingPanelOpen: false,
+  mepPlacementKind: null,
+  walkthroughEyeHeightMm: 1700,
+  walkthroughFovDeg: 65,
+  leftSidebarWidthPx: 260,
+  rightInspectorWidthPx: 276,
+  bomDrawerWidthPx: 340,
+
   toasts: [],
 
   async loadProject(id: string) {
@@ -514,6 +602,9 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       });
       if (get().catalogItems.length === 0) {
         void get().loadCatalog();
+      }
+      if (get().materials.length === 0) {
+        void get().loadMaterials();
       }
     } catch (err) {
       set({ loadingProject: false });
@@ -556,6 +647,9 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     });
     if (get().catalogItems.length === 0) {
       void get().loadCatalog();
+    }
+    if (get().materials.length === 0) {
+      void get().loadMaterials();
     }
   },
 
@@ -1342,6 +1436,18 @@ export const useEditorStore = create<EditorState>((set, get) => ({
         break;
       case 'item':
         get().deletePlacedItem(selection.id);
+        break;
+      case 'column':
+        get().deleteStructuralColumn(selection.id);
+        break;
+      case 'soffit':
+        get().deleteDroppedCeiling(selection.id);
+        break;
+      case 'light':
+        get().deleteLightFixture(selection.id);
+        break;
+      case 'mep':
+        get().deleteMepPoint(selection.id);
         break;
       case 'room':
         set({ selection: null });
@@ -2185,6 +2291,492 @@ export const useEditorStore = create<EditorState>((set, get) => ({
 
   clearAutoTracePreview() {
     set({ autoTracePreview: null });
+  },
+
+  // --- Phase 4: PBR Materials, Columns, Dropped Ceilings, Sun/Lights, Walkthrough, MEP & Ergonomics ---
+
+  async loadMaterials() {
+    set({ materialsLoading: true });
+    try {
+      const materials = await apiClient.listMaterials();
+      set({ materials, materialsLoading: false });
+    } catch (err) {
+      set({ materialsLoading: false });
+      get().pushToast('error', err instanceof Error ? err.message : 'Failed to load materials.');
+    }
+  },
+
+  async createCustomPhotoMaterial(formData, activatePaint = false) {
+    try {
+      const created = await apiClient.uploadCustomMaterialPhoto(formData);
+      set((s) => ({
+        materials: [created, ...s.materials.filter((m) => m.id !== created.id)],
+        customMaterialModalOpen: false,
+        activePaintMaterialId: activatePaint ? created.id : s.activePaintMaterialId,
+      }));
+      get().pushToast(
+        'success',
+        activatePaint
+          ? `Saved "${created.name}" — click any wall or floor to paint.`
+          : `Saved "${created.name}" to My Samples.`,
+      );
+      return created;
+    } catch (err) {
+      get().pushToast('error', err instanceof Error ? err.message : 'Could not create custom material.');
+      return null;
+    }
+  },
+
+  async downloadCc0Material(cc0Id) {
+    try {
+      const downloaded = await apiClient.downloadCc0Material(cc0Id);
+      set((s) => ({
+        materials: [downloaded, ...s.materials.filter((m) => m.id !== downloaded.id)],
+      }));
+      get().pushToast('success', `Cached "${downloaded.name}" locally for offline use.`);
+      return downloaded;
+    } catch (err) {
+      get().pushToast('error', err instanceof Error ? err.message : 'Failed to download CC0 material.');
+      return null;
+    }
+  },
+
+  async deleteMaterial(id) {
+    try {
+      await apiClient.deleteMaterial(id);
+      set((s) => ({
+        materials: s.materials.filter((m) => m.id !== id),
+        activePaintMaterialId: s.activePaintMaterialId === id ? null : s.activePaintMaterialId,
+      }));
+      get().pushToast('info', 'Removed material sample.');
+    } catch (err) {
+      get().pushToast('error', err instanceof Error ? err.message : 'Failed to delete material.');
+    }
+  },
+
+  setActivePaintMaterialId(materialId) {
+    set({
+      activePaintMaterialId: materialId,
+      activeTool: 'select',
+      placingCatalogItemId: null,
+      mepPlacementKind: null,
+    });
+  },
+
+  setCustomMaterialModalOpen(open) {
+    set({ customMaterialModalOpen: open });
+  },
+
+  paintWallMaterial(wallId, side, materialId) {
+    const nextMatId = materialId ?? undefined;
+    get().mutateProject((p) =>
+      updateActiveFloorInProject(p, (floor) => ({
+        ...floor,
+        walls: floor.walls.map((w) => {
+          if (w.id !== wallId) return w;
+          if (side === 'both') {
+            return { ...w, materialLeftId: nextMatId, materialRightId: nextMatId };
+          }
+          if (side === 'left') {
+            return { ...w, materialLeftId: nextMatId };
+          }
+          return { ...w, materialRightId: nextMatId };
+        }),
+      })),
+    );
+  },
+
+  setRoomFinish(roomId, anchor, patch) {
+    get().mutateProject((p) =>
+      updateActiveFloorInProject(p, (floor) => {
+        const existingIdx = floor.roomOverrides.findIndex(
+          (r) =>
+            r.id === roomId ||
+            Math.hypot(r.anchor.x - anchor.x, r.anchor.z - anchor.z) < 400,
+        );
+        if (existingIdx >= 0) {
+          return {
+            ...floor,
+            roomOverrides: floor.roomOverrides.map((r, idx) =>
+              idx === existingIdx ? { ...r, ...patch, anchor } : r,
+            ),
+          };
+        }
+        return {
+          ...floor,
+          roomOverrides: [
+            ...floor.roomOverrides,
+            { id: roomId, name: 'Room', anchor, ...patch },
+          ],
+        };
+      }),
+    );
+  },
+
+  addStructuralColumn(position) {
+    const project = get().project;
+    if (!project) return null;
+    const floor = getActiveFloorFromProject(project);
+    const col: StructuralColumn = {
+      id: makeId('col'),
+      position: position
+        ? { x: Math.round(position.x), z: Math.round(position.z) }
+        : { x: 2500, z: 2500 },
+      widthMm: 400,
+      depthMm: 400,
+      heightMm: floor.ceilingHeightMm,
+      rotationDeg: 0,
+      materialId: 'mat-stone-terrazzo',
+      label: 'Structural Pillar',
+      locked: false,
+    };
+    get().mutateProject((p) =>
+      updateActiveFloorInProject(p, (f) => ({
+        ...f,
+        columns: [...(f.columns ?? []), col],
+      })),
+    );
+    set({ selection: { kind: 'column', id: col.id }, activeTool: 'select' });
+    get().pushToast('success', `Placed ${col.label ?? 'Pillar'} (${col.widthMm / 10} × ${col.depthMm / 10} cm).`);
+    return col;
+  },
+
+  updateStructuralColumn(columnId, patch) {
+    get().mutateProject((p) =>
+      updateActiveFloorInProject(p, (f) => ({
+        ...f,
+        columns: (f.columns ?? []).map((c) => {
+          if (c.id !== columnId) return c;
+          return {
+            ...c,
+            ...patch,
+            widthMm: patch.widthMm !== undefined ? Math.max(100, Math.round(patch.widthMm)) : c.widthMm,
+            depthMm: patch.depthMm !== undefined ? Math.max(100, Math.round(patch.depthMm)) : c.depthMm,
+            heightMm: patch.heightMm !== undefined ? Math.max(500, Math.round(patch.heightMm)) : c.heightMm,
+          };
+        }),
+      })),
+    );
+  },
+
+  deleteStructuralColumn(columnId) {
+    get().mutateProject((p) =>
+      updateActiveFloorInProject(p, (f) => ({
+        ...f,
+        columns: (f.columns ?? []).filter((c) => c.id !== columnId),
+      })),
+    );
+    set((s) => (s.selection?.id === columnId ? { selection: null } : s));
+  },
+
+  addDroppedCeiling(position) {
+    const project = get().project;
+    if (!project) return null;
+    const floor = getActiveFloorFromProject(project);
+    const soffit: DroppedCeilingZone = {
+      id: makeId('soffit'),
+      name: 'AC / Kitchen Soffit',
+      position: position
+        ? { x: Math.round(position.x), z: Math.round(position.z) }
+        : { x: 2500, z: 1200 },
+      widthMm: 3200,
+      depthMm: 900,
+      ceilingHeightMm: Math.max(2100, floor.ceilingHeightMm - 350),
+      materialId: 'mat-plaster-warm',
+      locked: false,
+    };
+    get().mutateProject((p) =>
+      updateActiveFloorInProject(p, (f) => ({
+        ...f,
+        droppedCeilings: [...(f.droppedCeilings ?? []), soffit],
+      })),
+    );
+    set({ selection: { kind: 'soffit', id: soffit.id }, activeTool: 'select' });
+    get().pushToast('success', `Added dropped ceiling zone (clear ${soffit.ceilingHeightMm / 10} cm).`);
+    return soffit;
+  },
+
+  updateDroppedCeiling(soffitId, patch) {
+    get().mutateProject((p) =>
+      updateActiveFloorInProject(p, (f) => ({
+        ...f,
+        droppedCeilings: (f.droppedCeilings ?? []).map((z) => {
+          if (z.id !== soffitId) return z;
+          return {
+            ...z,
+            ...patch,
+            widthMm: patch.widthMm !== undefined ? Math.max(200, Math.round(patch.widthMm)) : z.widthMm,
+            depthMm: patch.depthMm !== undefined ? Math.max(200, Math.round(patch.depthMm)) : z.depthMm,
+            ceilingHeightMm:
+              patch.ceilingHeightMm !== undefined
+                ? Math.max(1800, Math.min(f.ceilingHeightMm - 50, Math.round(patch.ceilingHeightMm)))
+                : z.ceilingHeightMm,
+          };
+        }),
+      })),
+    );
+  },
+
+  deleteDroppedCeiling(soffitId) {
+    get().mutateProject((p) =>
+      updateActiveFloorInProject(p, (f) => ({
+        ...f,
+        droppedCeilings: (f.droppedCeilings ?? []).filter((z) => z.id !== soffitId),
+      })),
+    );
+    set((s) => (s.selection?.id === soffitId ? { selection: null } : s));
+  },
+
+  setLightingPanelOpen(open) {
+    set({ lightingPanelOpen: open });
+  },
+
+  updateSunSettings(patch) {
+    get().mutateProject((p) => {
+      const current: SunSettings = p.sunSettings ?? {
+        timeOfDayHours: 14.5,
+        intensity: 1.35,
+        environmentPreset: 'clear_daylight',
+        shadowsEnabled: true,
+      };
+      return {
+        ...p,
+        sunSettings: { ...current, ...patch },
+      };
+    });
+  },
+
+  setNorthAngleDeg(deg) {
+    const normalized = ((deg % 360) + 360) % 360;
+    get().mutateProject((p) => ({
+      ...p,
+      northAngleDeg: Math.round(normalized),
+    }));
+  },
+
+  addLightFixture(kind, position) {
+    const project = get().project;
+    if (!project) return null;
+    const floor = getActiveFloorFromProject(project);
+    const defaultName =
+      kind === 'pendant'
+        ? 'Dining Pendant'
+        : kind === 'recessed_spot'
+          ? 'Recessed Downlight'
+          : kind === 'wall_sconce'
+            ? 'Wall Sconce'
+            : kind === 'led_strip'
+              ? 'Cove LED Strip'
+              : 'Floor Lamp';
+    const defaultElev =
+      kind === 'pendant'
+        ? Math.max(1900, floor.ceilingHeightMm - 600)
+        : kind === 'recessed_spot'
+          ? floor.ceilingHeightMm - 20
+          : kind === 'wall_sconce'
+            ? 1750
+            : kind === 'led_strip'
+              ? floor.ceilingHeightMm - 80
+              : 1550;
+    const light: LightFixture = {
+      id: makeId('light'),
+      kind,
+      name: defaultName,
+      position: position
+        ? { x: Math.round(position.x), z: Math.round(position.z) }
+        : { x: 3000, z: 2500 },
+      elevationMm: defaultElev,
+      lumens: kind === 'pendant' ? 1200 : kind === 'recessed_spot' ? 900 : 650,
+      kelvin: kind === 'pendant' ? 2700 : kind === 'recessed_spot' ? 3000 : 2700,
+      enabled: true,
+      beamAngleDeg: kind === 'recessed_spot' ? 65 : 120,
+      locked: false,
+    };
+    get().mutateProject((p) =>
+      updateActiveFloorInProject(p, (f) => ({
+        ...f,
+        lights: [...(f.lights ?? []), light],
+      })),
+    );
+    set({ selection: { kind: 'light', id: light.id }, activeTool: 'select' });
+    get().pushToast('success', `Added ${light.name} (${light.kelvin}K, ${light.lumens} lm).`);
+    return light;
+  },
+
+  updateLightFixture(lightId, patch) {
+    get().mutateProject((p) =>
+      updateActiveFloorInProject(p, (f) => ({
+        ...f,
+        lights: (f.lights ?? []).map((l) => (l.id === lightId ? { ...l, ...patch } : l)),
+      })),
+    );
+  },
+
+  deleteLightFixture(lightId) {
+    get().mutateProject((p) =>
+      updateActiveFloorInProject(p, (f) => ({
+        ...f,
+        lights: (f.lights ?? []).filter((l) => l.id !== lightId),
+      })),
+    );
+    set((s) => (s.selection?.id === lightId ? { selection: null } : s));
+  },
+
+  setMepPlacementKind(kind) {
+    set((s) => ({
+      mepPlacementKind: kind,
+      activeTool: 'select',
+      activePaintMaterialId: null,
+      placingCatalogItemId: null,
+      display: kind ? { ...s.display, showMepLayer: true } : s.display,
+    }));
+  },
+
+  addMepPoint(kind, position, hostWallId = null, elevationMm) {
+    const project = get().project;
+    if (!project) return null;
+    const floor = getActiveFloorFromProject(project);
+    const defaultElev =
+      elevationMm ??
+      (kind === 'outlet'
+        ? 300
+        : kind === 'switch'
+          ? 1050
+          : kind === 'ceiling_light'
+            ? floor.ceilingHeightMm
+            : kind === 'ac_indoor'
+              ? Math.min(2300, floor.ceilingHeightMm - 350)
+              : kind === 'ac_outdoor'
+                ? 400
+                : kind === 'water_supply'
+                  ? 550
+                  : 450);
+    const labelMap: Record<MepPointKind, string> = {
+      outlet: 'Duplex Outlet (16A)',
+      switch: 'Light Switch',
+      ceiling_light: 'Ceiling Light Point',
+      ac_indoor: 'Split AC Indoor Unit',
+      ac_outdoor: 'AC Condenser',
+      water_supply: 'Water Supply Valve',
+      drain: 'Drain Point (Ø50)',
+    };
+    const mep: MepPoint = {
+      id: makeId('mep'),
+      kind,
+      label: labelMap[kind],
+      position: { x: Math.round(position.x), z: Math.round(position.z) },
+      elevationMm: Math.round(defaultElev),
+      hostWallId: hostWallId ?? undefined,
+      circuit: kind === 'ac_indoor' || kind === 'ac_outdoor' ? 'HVAC-1' : kind === 'water_supply' || kind === 'drain' ? 'PLUMB-1' : 'C-01',
+      spec: kind === 'outlet' ? '16A · 230V · GFCI' : '',
+      locked: false,
+    };
+    get().mutateProject((p) =>
+      updateActiveFloorInProject(p, (f) => ({
+        ...f,
+        mepPoints: [...(f.mepPoints ?? []), mep],
+      })),
+    );
+    set((s) => ({
+      selection: { kind: 'mep', id: mep.id },
+      mepPlacementKind: null,
+      display: { ...s.display, showMepLayer: true },
+    }));
+    get().pushToast('success', `Placed ${mep.label} at +${Math.round(mep.elevationMm / 10)} cm.`);
+    return mep;
+  },
+
+  updateMepPoint(mepId, patch) {
+    get().mutateProject((p) =>
+      updateActiveFloorInProject(p, (f) => ({
+        ...f,
+        mepPoints: (f.mepPoints ?? []).map((m) =>
+          m.id === mepId
+            ? {
+                ...m,
+                ...patch,
+                elevationMm:
+                  patch.elevationMm !== undefined ? Math.max(0, Math.round(patch.elevationMm)) : m.elevationMm,
+              }
+            : m,
+        ),
+      })),
+    );
+  },
+
+  deleteMepPoint(mepId) {
+    get().mutateProject((p) =>
+      updateActiveFloorInProject(p, (f) => ({
+        ...f,
+        mepPoints: (f.mepPoints ?? []).filter((m) => m.id !== mepId),
+      })),
+    );
+    set((s) => (s.selection?.id === mepId ? { selection: null } : s));
+  },
+
+  setWalkthroughEyeHeightMm(mm) {
+    set({ walkthroughEyeHeightMm: Math.max(1100, Math.min(2100, Math.round(mm))) });
+  },
+
+  setWalkthroughFovDeg(deg) {
+    set({ walkthroughFovDeg: Math.max(45, Math.min(90, Math.round(deg))) });
+  },
+
+  setLeftSidebarWidthPx(px) {
+    set({ leftSidebarWidthPx: Math.max(220, Math.min(400, Math.round(px))) });
+  },
+
+  setRightInspectorWidthPx(px) {
+    set({ rightInspectorWidthPx: Math.max(240, Math.min(420, Math.round(px))) });
+  },
+
+  setBomDrawerWidthPx(px) {
+    set({ bomDrawerWidthPx: Math.max(280, Math.min(520, Math.round(px))) });
+  },
+
+  nudgeSelectedItem(dxMm, dzMm) {
+    const { project, selection } = get();
+    if (!project || !selection) return;
+    if (selection.kind === 'item') {
+      const floor = getActiveFloorFromProject(project);
+      const item = getFloorPlacedItems(project, floor.id).find((i) => i.id === selection.id);
+      if (!item || item.locked) return;
+      get().movePlacedItem(
+        item.id,
+        { x: Math.round(item.position.x + dxMm), z: Math.round(item.position.z + dzMm) },
+        item.elevationMm,
+        item.rotationDeg,
+        true,
+      );
+    } else if (selection.kind === 'column') {
+      const floor = getActiveFloorFromProject(project);
+      const col = (floor.columns ?? []).find((c) => c.id === selection.id);
+      if (!col || col.locked) return;
+      get().updateStructuralColumn(col.id, {
+        position: { x: Math.round(col.position.x + dxMm), z: Math.round(col.position.z + dzMm) },
+      });
+    } else if (selection.kind === 'soffit') {
+      const floor = getActiveFloorFromProject(project);
+      const z = (floor.droppedCeilings ?? []).find((s) => s.id === selection.id);
+      if (!z || z.locked) return;
+      get().updateDroppedCeiling(z.id, {
+        position: { x: Math.round(z.position.x + dxMm), z: Math.round(z.position.z + dzMm) },
+      });
+    } else if (selection.kind === 'light') {
+      const floor = getActiveFloorFromProject(project);
+      const l = (floor.lights ?? []).find((x) => x.id === selection.id);
+      if (!l || l.locked) return;
+      get().updateLightFixture(l.id, {
+        position: { x: Math.round(l.position.x + dxMm), z: Math.round(l.position.z + dzMm) },
+      });
+    } else if (selection.kind === 'mep') {
+      const floor = getActiveFloorFromProject(project);
+      const m = (floor.mepPoints ?? []).find((x) => x.id === selection.id);
+      if (!m || m.locked) return;
+      get().updateMepPoint(m.id, {
+        position: { x: Math.round(m.position.x + dxMm), z: Math.round(m.position.z + dzMm) },
+      });
+    }
   },
 
   pushToast(tone, message) {

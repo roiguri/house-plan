@@ -10,6 +10,7 @@ import { WallsMesh } from './WallsMesh';
 import { OpeningsMesh } from './OpeningsMesh';
 import { StairsMesh } from './StairsMesh';
 import { PlacedItemsMesh } from './PlacedItemsMesh';
+import { Phase4ArchitectureMesh } from './Phase4ArchitectureMesh';
 import { CadOverlays3D } from './CadOverlays3D';
 import { InteractionLayer } from './InteractionLayer';
 import { ProjectionSync, SceneHtmlOverlay } from './SceneHtmlOverlay';
@@ -163,6 +164,7 @@ export function StudioCanvas() {
         />
         <OpeningsMesh floor={activeFloor} elevationMm={activeElevationMm} />
         <StairsMesh floor={activeFloor} elevationMm={activeElevationMm} />
+        <Phase4ArchitectureMesh floor={activeFloor} elevationMm={activeElevationMm} />
         <PlacedItemsMesh floor={activeFloor} elevationMm={activeElevationMm} />
         <CadOverlays3D
           floor={activeFloor}

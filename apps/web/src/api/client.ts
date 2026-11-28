@@ -4,11 +4,14 @@ import type {
   AutoTraceFloorDraft,
   AutoTraceWallsProposal,
   CatalogItem,
+  Cc0CatalogEntry,
   CleanExtractMode,
   CleanExtractResult,
   CompanionInfo,
   CreateCatalogItemInput,
+  CreateMaterialPackInput,
   CreateProjectInput,
+  MaterialPack,
   MeshBounds3D,
   MobileInboxItem,
   NormalizedBBox2D,
@@ -318,6 +321,45 @@ export const apiClient = {
   deleteMobileInboxItem(id: string): Promise<void> {
     return requestJson<void>(`/api/companion/inbox/${encodeURIComponent(id)}`, {
       method: 'DELETE',
+    });
+  },
+
+  // Phase 4: PBR Material Library, Custom Photo-to-Material & CC0 Cache
+  listMaterials(): Promise<MaterialPack[]> {
+    return requestJson<MaterialPack[]>('/api/materials');
+  },
+
+  createMaterial(input: CreateMaterialPackInput): Promise<MaterialPack> {
+    return requestJson<MaterialPack>('/api/materials', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(input),
+    });
+  },
+
+  uploadCustomMaterialPhoto(formData: FormData): Promise<MaterialPack> {
+    return requestJson<MaterialPack>('/api/materials/custom-photo', {
+      method: 'POST',
+      body: formData,
+    });
+  },
+
+  deleteMaterial(id: string): Promise<void> {
+    return requestJson<void>(`/api/materials/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    });
+  },
+
+  searchCc0Materials(query?: string): Promise<Cc0CatalogEntry[]> {
+    const qs = query && query.trim() ? `?q=${encodeURIComponent(query.trim())}` : '';
+    return requestJson<Cc0CatalogEntry[]>(`/api/materials/cc0/search${qs}`);
+  },
+
+  downloadCc0Material(cc0AssetId: string): Promise<MaterialPack> {
+    return requestJson<MaterialPack>('/api/materials/cc0/download', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ cc0AssetId }),
     });
   },
 };

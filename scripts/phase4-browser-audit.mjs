@@ -94,8 +94,8 @@ async function main() {
     await page.waitForSelector('canvas', { timeout: 15000 });
     await page.waitForTimeout(1000);
 
-    // 1. Verify Materials Tab & Custom Photo-to-Material Modal (Mockup 13)
-    await page.getByTestId('left-tab-materials').click();
+    // 1. Verify Materials Panel & Custom Photo-to-Material Modal (Mockup 13)
+    await page.getByTestId('left-panel-select').selectOption('materials');
     await page.waitForTimeout(400);
     await page.getByTestId('open-custom-material-btn').click();
     await page.waitForTimeout(300);
@@ -141,7 +141,7 @@ async function main() {
     await page.waitForTimeout(250);
 
     // 3. Verify Structural Pillar, Dropped Ceiling & Technical MEP Layer (Mockup 15)
-    await page.getByRole('button', { name: 'Floors', exact: true }).click();
+    await page.getByTestId('left-panel-select').selectOption('floors');
     await page.waitForTimeout(250);
     await page.getByTestId('add-column-btn').click();
     await page.waitForTimeout(300);

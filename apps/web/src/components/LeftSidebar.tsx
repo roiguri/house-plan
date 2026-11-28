@@ -33,7 +33,7 @@ import {
   type CatalogCategory,
   type MepPointKind,
 } from '@house-plan/shared';
-import { useEditorStore } from '../store/useEditorStore';
+import { useEditorStore, type LeftTab } from '../store/useEditorStore';
 import { CatalogThumbnail } from './CatalogThumbnail';
 import { LengthInput } from './LengthInput';
 import { MaterialsTabContent } from './MaterialsTabContent';
@@ -216,61 +216,26 @@ export function LeftSidebar() {
         }}
         className="absolute top-0 right-0 z-30 h-full w-1.5 cursor-col-resize bg-transparent transition-colors hover:bg-[#2F5FD0]/35"
       />
-      {/* Segmented Workspace Tabs + Collapse button */}
-      <div className="flex items-center gap-1 border-b border-[#E5E2DC] px-2.5 py-2">
-        <div className="grid flex-1 grid-cols-4 gap-0.5 rounded-lg bg-[#EFECE6] p-0.5">
-          <button
-            type="button"
-            onClick={() => setLeftTab('floors')}
-            className={`rounded-md py-1 text-[10.5px] font-medium transition-all ${
-              leftTab === 'floors'
-                ? 'bg-[#FFFFFF] text-[#18181B] shadow-xs'
-                : 'text-[#57534E] hover:text-[#18181B]'
-            }`}
-          >
-            Floors
-          </button>
-          <button
-            type="button"
-            onClick={() => setLeftTab('blueprint')}
-            className={`rounded-md py-1 text-[10.5px] font-medium transition-all ${
-              leftTab === 'blueprint'
-                ? 'bg-[#FFFFFF] text-[#18181B] shadow-xs'
-                : 'text-[#57534E] hover:text-[#18181B]'
-            }`}
-          >
-            Blueprint
-          </button>
-          <button
-            type="button"
-            onClick={() => setLeftTab('catalog')}
-            className={`rounded-md py-1 text-[10.5px] font-medium transition-all ${
-              leftTab === 'catalog'
-                ? 'bg-[#FFFFFF] text-[#18181B] shadow-xs'
-                : 'text-[#57534E] hover:text-[#18181B]'
-            }`}
-          >
-            Catalog
-          </button>
-          <button
-            type="button"
-            data-testid="left-tab-materials"
-            onClick={() => setLeftTab('materials')}
-            className={`rounded-md py-1 text-[10.5px] font-medium transition-all ${
-              leftTab === 'materials'
-                ? 'bg-[#FFFFFF] text-[#18181B] shadow-xs'
-                : 'text-[#57534E] hover:text-[#18181B]'
-            }`}
-          >
-            Materials
-          </button>
-        </div>
+      {/* Workspace Panel Dropdown + Collapse button */}
+      <div className="flex items-center gap-1.5 border-b border-[#E5E2DC] px-2.5 py-2">
+        <select
+          aria-label="Sidebar Panel"
+          data-testid="left-panel-select"
+          value={leftTab}
+          onChange={(e) => setLeftTab(e.target.value as LeftTab)}
+          className="flex-1 rounded-lg border border-[#E5E2DC] bg-[#FFFFFF] px-2.5 py-1.5 text-[12.5px] font-semibold text-[#18181B] shadow-xs transition-colors hover:border-[#D4D0C7] focus:border-[#2F5FD0] focus:outline-none"
+        >
+          <option value="floors">Floors &amp; Structure</option>
+          <option value="blueprint">Blueprint Underlay</option>
+          <option value="catalog">Furniture Catalog</option>
+          <option value="materials">PBR Materials</option>
+        </select>
         <button
           type="button"
           onClick={toggleLeftSidebar}
           title="Collapse Sidebar"
           aria-label="Collapse Left Sidebar"
-          className="rounded-md p-1 text-[#57534E] hover:bg-[#EFECE6] hover:text-[#18181B]"
+          className="rounded-md p-1.5 text-[#57534E] hover:bg-[#EFECE6] hover:text-[#18181B]"
         >
           <PanelLeftClose className="h-4 w-4" />
         </button>

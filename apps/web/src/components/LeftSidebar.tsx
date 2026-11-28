@@ -129,7 +129,14 @@ export function LeftSidebar() {
   const setLeftSidebarWidthPx = useEditorStore((s) => s.setLeftSidebarWidthPx);
 
   const [catalogQuery, setCatalogQuery] = useState('');
+  const [catalogScope, setCatalogScope] = useState<'all' | 'mine' | 'general'>('all');
   const [catalogCategory, setCatalogCategory] = useState<'all' | CatalogCategory>('all');
+
+  const myCatalogCount = useMemo(
+    () => catalogItems.filter((item) => !item.isBuiltIn).length,
+    [catalogItems],
+  );
+  const generalCatalogCount = catalogItems.length - myCatalogCount;
 
   const sortedFloors = useMemo(() => {
     if (!project) return [];
@@ -144,12 +151,14 @@ export function LeftSidebar() {
   const filteredCatalog = useMemo(() => {
     const q = catalogQuery.trim().toLowerCase();
     return catalogItems.filter((item) => {
+      if (catalogScope === 'mine' && item.isBuiltIn) return false;
+      if (catalogScope === 'general' && !item.isBuiltIn) return false;
       if (catalogCategory !== 'all' && item.category !== catalogCategory) return false;
       if (!q) return true;
       const hay = `${item.name} ${item.brand ?? ''} ${item.store ?? ''} ${item.tags.join(' ')}`.toLowerCase();
       return hay.includes(q);
     });
-  }, [catalogItems, catalogQuery, catalogCategory]);
+  }, [catalogItems, catalogQuery, catalogScope, catalogCategory]);
 
   const activeFloorForBadge =
     project?.floors.find((f) => f.id === project.activeFloorId) ?? project?.floors[0] ?? null;
@@ -257,6 +266,43 @@ export function LeftSidebar() {
                 aria-label="Search catalog"
                 className="w-full rounded-lg border border-[#E5E2DC] bg-[#FFFFFF] py-1.5 pr-2.5 pl-7 text-[12px] text-[#18181B] placeholder:text-[#8C877E] focus:border-[#2F5FD0] focus:outline-none"
               />
+            </div>
+
+            {/* Separate My Items vs General Starter Catalog */}
+            <div className="grid grid-cols-3 gap-0.5 rounded-lg bg-[#EFECE6] p-0.5 text-[11px]">
+              <button
+                type="button"
+                onClick={() => setCatalogScope('all')}
+                className={`rounded-md py-1 font-medium transition-colors ${
+                  catalogScope === 'all'
+                    ? 'bg-[#FFFFFF] text-[#18181B] shadow-xs'
+                    : 'text-[#57534E] hover:text-[#18181B]'
+                }`}
+              >
+                All
+              </button>
+              <button
+                type="button"
+                onClick={() => setCatalogScope('mine')}
+                className={`rounded-md py-1 font-medium transition-colors ${
+                  catalogScope === 'mine'
+                    ? 'bg-[#FFFFFF] text-[#18181B] shadow-xs'
+                    : 'text-[#57534E] hover:text-[#18181B]'
+                }`}
+              >
+                My Items ({myCatalogCount})
+              </button>
+              <button
+                type="button"
+                onClick={() => setCatalogScope('general')}
+                className={`rounded-md py-1 font-medium transition-colors ${
+                  catalogScope === 'general'
+                    ? 'bg-[#FFFFFF] text-[#18181B] shadow-xs'
+                    : 'text-[#57534E] hover:text-[#18181B]'
+                }`}
+              >
+                General ({generalCatalogCount})
+              </button>
             </div>
 
             <div className="flex gap-1 overflow-x-auto pb-1">

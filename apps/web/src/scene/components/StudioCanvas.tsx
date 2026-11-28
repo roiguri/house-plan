@@ -56,8 +56,8 @@ export function StudioCanvas() {
 
   return (
     <div
-      className="studio-stage-bg relative h-full w-full select-none"
-      style={{ cursor: cursorStyle }}
+      className="studio-stage-bg relative h-full w-full touch-none select-none"
+      style={{ cursor: cursorStyle, touchAction: 'none' }}
       onPointerDown={(e) => {
         if (e.button === 0) {
           pointerDownPosRef.current = { x: e.clientX, y: e.clientY };
@@ -73,6 +73,7 @@ export function StudioCanvas() {
       <Canvas
         shadows
         dpr={[1, 2]}
+        style={{ touchAction: 'none' }}
         gl={{
           antialias: true,
           preserveDrawingBuffer: true,

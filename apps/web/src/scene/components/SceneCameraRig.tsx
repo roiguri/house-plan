@@ -383,6 +383,17 @@ export function SceneCameraRig() {
                   RIGHT: THREE.MOUSE.PAN,
                 }
           }
+          touches={
+            cameraMode === 'top'
+              ? {
+                  ONE: THREE.TOUCH.PAN,
+                  TWO: THREE.TOUCH.DOLLY_PAN,
+                }
+              : {
+                  ONE: THREE.TOUCH.ROTATE,
+                  TWO: THREE.TOUCH.DOLLY_PAN,
+                }
+          }
           onStart={() => {
             transitionRef.current.active = false;
           }}

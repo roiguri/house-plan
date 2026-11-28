@@ -124,6 +124,90 @@ function assert(cond, msg) {
   }
 }
 
+function buildMinimalGlbCubeBuffer() {
+  const positions = new Float32Array([
+    -0.5, -0.5, 0.5, 0.5, -0.5, 0.5, 0.5, 0.5, 0.5, -0.5, 0.5, 0.5, -0.5, -0.5, -0.5, 0.5, -0.5,
+    -0.5, 0.5, 0.5, -0.5, -0.5, 0.5, -0.5,
+  ]);
+  const indices = new Uint16Array([
+    0, 1, 2, 0, 2, 3, 1, 5, 6, 1, 6, 2, 5, 4, 7, 5, 7, 6, 4, 0, 3, 4, 3, 7, 3, 2, 6, 3, 6, 7, 4, 5,
+    1, 4, 1, 0,
+  ]);
+  const posBytes = Buffer.from(positions.buffer);
+  const idxBytes = Buffer.from(indices.buffer);
+  const binRaw = Buffer.concat([posBytes, idxBytes]);
+  const binPad = (4 - (binRaw.length % 4)) % 4;
+  const binChunk = Buffer.concat([binRaw, Buffer.alloc(binPad, 0)]);
+
+  const gltf = {
+    asset: { version: '2.0', generator: 'house-plan-qa' },
+    scene: 0,
+    scenes: [{ nodes: [0] }],
+    nodes: [{ mesh: 0 }],
+    materials: [
+      {
+        pbrMetallicRoughness: {
+          baseColorFactor: [0.78, 0.64, 0.49, 1],
+          roughnessFactor: 0.6,
+          metallicFactor: 0.1,
+        },
+      },
+    ],
+    meshes: [
+      {
+        primitives: [
+          {
+            attributes: { POSITION: 0 },
+            indices: 1,
+            material: 0,
+          },
+        ],
+      },
+    ],
+    buffers: [{ byteLength: binChunk.length }],
+    bufferViews: [
+      { buffer: 0, byteOffset: 0, byteLength: posBytes.length, target: 34962 },
+      { buffer: 0, byteOffset: posBytes.length, byteLength: idxBytes.length, target: 34963 },
+    ],
+    accessors: [
+      {
+        bufferView: 0,
+        componentType: 5126,
+        count: 8,
+        type: 'VEC3',
+        min: [-0.5, -0.5, -0.5],
+        max: [0.5, 0.5, 0.5],
+      },
+      {
+        bufferView: 1,
+        componentType: 5123,
+        count: 36,
+        type: 'SCALAR',
+      },
+    ],
+  };
+
+  const jsonRaw = Buffer.from(JSON.stringify(gltf), 'utf8');
+  const jsonPad = (4 - (jsonRaw.length % 4)) % 4;
+  const jsonChunk = Buffer.concat([jsonRaw, Buffer.alloc(jsonPad, 0x20)]);
+
+  const totalLength = 12 + 8 + jsonChunk.length + 8 + binChunk.length;
+  const header = Buffer.alloc(12);
+  header.writeUInt32LE(0x46546c67, 0);
+  header.writeUInt32LE(2, 4);
+  header.writeUInt32LE(totalLength, 8);
+
+  const jsonHeader = Buffer.alloc(8);
+  jsonHeader.writeUInt32LE(jsonChunk.length, 0);
+  jsonHeader.writeUInt32LE(0x4e4f534a, 4);
+
+  const binHeader = Buffer.alloc(8);
+  binHeader.writeUInt32LE(binChunk.length, 0);
+  binHeader.writeUInt32LE(0x004e4942, 4);
+
+  return Buffer.concat([header, jsonHeader, jsonChunk, binHeader, binChunk]);
+}
+
 async function assertTopBarFits(page, viewportWidth) {
   const metrics = await page.evaluate(() => {
     const header = document.querySelector('header');
@@ -445,6 +529,98 @@ async function main() {
     await page.keyboard.press('Escape');
     await page.getByRole('button', { name: 'Floors', exact: true }).click();
     console.log('11/11 3D Measure Tool + Cleanup OK');
+
+    // 12. Phase 3 — Quick Item Studio (From Photo) + Async HD 3D Mesh Hot-Swap
+    await page.getByRole('button', { name: 'Catalog', exact: true }).click();
+    await page.getByRole('button', { name: 'Create Item', exact: true }).click();
+    const studioModal = page.getByRole('dialog', { name: 'Create Catalog Item' });
+    await studioModal.waitFor({ timeout: 5_000 });
+    await studioModal.getByRole('button', { name: 'Try Sample Sideboard' }).click();
+    await studioModal.getByText('Rectilinear cabinet joinery detected').waitFor({ timeout: 10_000 });
+    await studioModal.getByLabel(/Upgrade to HD 3D Mesh/).check();
+    await page.waitForTimeout(450);
+    await page.screenshot({ path: path.join(outDir, 'audit-10-quick-item-studio.png') });
+    await studioModal.getByRole('button', { name: 'Save to Catalog Only' }).click();
+    await page.getByText(/HD 3D Mesh ready/).first().waitFor({ timeout: 10_000 });
+    const createdCard = page.locator('aside .group', { hasText: 'Modular Oak Sideboard' }).first();
+    await createdCard.scrollIntoViewIfNeeded();
+    await createdCard.hover();
+    await createdCard.getByTitle('Delete catalog item').click();
+    await page.waitForTimeout(300);
+    console.log('12/15 Quick Item Studio Photo + Async HD Mesh Hot-Swap OK');
+
+    // 13. Phase 3 — 3D Mesh (.glb) Upload & Orientation Turntable
+    await page.getByRole('button', { name: 'Create Item', exact: true }).click();
+    await studioModal.waitFor({ timeout: 5_000 });
+    await studioModal.getByRole('button', { name: /3D Mesh/ }).click();
+    await studioModal
+      .locator('input[type="file"][accept*=".glb"]')
+      .setInputFiles({
+        name: 'test-cube.glb',
+        mimeType: 'model/gltf-binary',
+        buffer: buildMinimalGlbCubeBuffer(),
+      });
+    await studioModal.getByText('3/3 Passed').waitFor({ timeout: 8_000 });
+    await studioModal.locator('canvas').waitFor({ timeout: 8_000 });
+    await studioModal.getByRole('button', { name: '+90°' }).click();
+    await studioModal.getByText(/90° yaw/).waitFor({ timeout: 3_000 });
+    await page.waitForTimeout(500);
+    await page.screenshot({ path: path.join(outDir, 'audit-11-glb-turntable.png') });
+    await studioModal.getByRole('button', { name: 'Cancel', exact: true }).click();
+    console.log('13/15 3D Mesh (.glb) Upload + Orientation Turntable OK');
+
+    // 14. Phase 3 — Blueprint Auto-Trace Draft Walls (AI)
+    await page.getByRole('button', { name: 'Blueprint', exact: true }).click();
+    await page.getByRole('button', { name: /Load Sample Blueprint/ }).click();
+    const traceBtn = page.getByRole('button', { name: /Auto-Trace Draft Walls/ });
+    await traceBtn.waitFor({ timeout: 10_000 });
+    await traceBtn.click();
+    await page.getByText('5 walls · 3 openings · 2 rooms detected').waitFor({ timeout: 10_000 });
+    await page.getByRole('button', { name: 'Discard', exact: true }).click();
+    await page.getByTitle('Remove Blueprint').click();
+    await page.waitForTimeout(900);
+    await page.getByRole('button', { name: 'Floors', exact: true }).click();
+    console.log('14/15 Auto-Trace Draft Walls (AI) OK');
+
+    // 15. Phase 3 — Desktop Phone Sync QR + /mobile (390x844) Upload -> Live Sync
+    await page.getByRole('button', { name: 'Phone Sync', exact: true }).click();
+    const phoneModal = page.getByRole('dialog', { name: 'Phone Sync' });
+    await phoneModal.waitFor({ timeout: 5_000 });
+    await phoneModal.locator('svg[role="img"]').waitFor({ timeout: 5_000 });
+
+    const mobilePage = await context.newPage();
+    await mobilePage.setViewportSize({ width: 390, height: 844 });
+    mobilePage.on('console', (msg) => {
+      if (msg.type() === 'error') consoleErrors.push(`[mobile] ${msg.text()}`);
+    });
+    mobilePage.on('pageerror', (err) => {
+      pageErrors.push(`[mobile] ${err instanceof Error ? err.stack || err.message : String(err)}`);
+    });
+    mobilePage.on('requestfailed', (req) => {
+      failedRequests.push(`[mobile] ${req.method()} ${req.url()} (${req.failure()?.errorText ?? 'failed'})`);
+    });
+    mobilePage.on('response', (res) => {
+      if (res.status() >= 400) {
+        failedRequests.push(`[mobile] ${res.status()} ${res.url()}`);
+      }
+    });
+    await mobilePage.goto(new URL('/mobile', url).toString(), { waitUntil: 'load', timeout: 30_000 });
+    await mobilePage.getByRole('button', { name: 'Sample Chair' }).click();
+    await mobilePage.getByRole('button', { name: /Send to Desktop Catalog/ }).click();
+    await mobilePage.getByText('Showroom Sculpted Lounge Chair').first().waitFor({ timeout: 10_000 });
+    await mobilePage.getByText('Synced', { exact: true }).first().waitFor({ timeout: 5_000 });
+    await mobilePage.waitForTimeout(300);
+    await mobilePage.screenshot({ path: path.join(outDir, 'audit-12-mobile-companion.png') });
+    await mobilePage.getByRole('button', { name: '3D Projects' }).click();
+    await mobilePage.getByText(/Saved House Plans/).waitFor({ timeout: 5_000 });
+    await mobilePage.close();
+
+    await phoneModal.getByText('Showroom Sculpted Lounge Chair').first().waitFor({ timeout: 6_000 });
+    await phoneModal.getByRole('button', { name: /Import into Studio/ }).first().waitFor({ timeout: 3_000 });
+    await phoneModal.getByTitle('Dismiss').first().click();
+    await page.waitForTimeout(250);
+    await phoneModal.getByRole('button', { name: 'Close Phone Sync' }).click();
+    console.log('15/15 Phone Sync QR + /mobile (390x844) Upload -> Desktop Sync OK');
 
     await page.getByRole('button', { name: 'Back to Projects' }).click();
     await page.getByRole('button', { name: 'New Project' }).click();

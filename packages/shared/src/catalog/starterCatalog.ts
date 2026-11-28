@@ -574,6 +574,12 @@ export function createPlacedItemFromCatalog(
     productUrl: catalogItem.productUrl,
     notes: catalogItem.notes,
     clearanceZones: { ...catalogItem.clearanceZones },
+    renderMode: catalogItem.renderMode,
+    compoundParts: catalogItem.compoundParts?.map((part) => ({ ...part })),
+    photoTextureUrl: catalogItem.photoTextureUrl,
+    sourcePhotoUrl: catalogItem.sourcePhotoUrl,
+    modelAsset: catalogItem.modelAsset ? { ...catalogItem.modelAsset } : undefined,
+    pendingMeshJobId: catalogItem.pendingMeshJobId,
     locked: overrides.locked,
   };
 }

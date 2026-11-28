@@ -12,12 +12,45 @@ import { CalibrationModal } from './components/CalibrationModal';
 import { BottomHintBar } from './components/BottomHintBar';
 import { EmptyCanvasOverlay } from './components/EmptyCanvasOverlay';
 import { CommandPalette } from './components/CommandPalette';
+import { MobileCompanionApp } from './components/MobileCompanionApp';
+import { PhoneSyncModal } from './components/PhoneSyncModal';
 import { ShortcutsModal } from './components/ShortcutsModal';
 import { ToastStack } from './components/ToastStack';
 
 function StudioWorkspace() {
   const zenMode = useEditorStore((s) => s.zenMode);
   const toggleZenMode = useEditorStore((s) => s.toggleZenMode);
+  const assetJobs = useEditorStore((s) => s.assetJobs);
+  const phoneSyncOpen = useEditorStore((s) => s.phoneSyncOpen);
+  const pollAssetJobs = useEditorStore((s) => s.pollAssetJobs);
+  const loadAiStatus = useEditorStore((s) => s.loadAiStatus);
+  const loadMobileInbox = useEditorStore((s) => s.loadMobileInbox);
+
+  useEffect(() => {
+    void loadAiStatus();
+    void pollAssetJobs();
+    void loadMobileInbox();
+  }, [loadAiStatus, pollAssetJobs, loadMobileInbox]);
+
+  const hasActiveJobs = assetJobs.some(
+    (j) => j.status === 'queued' || j.status === 'cleaning' || j.status === 'generating_3d' || j.status === 'optimizing',
+  );
+
+  useEffect(() => {
+    if (!hasActiveJobs) return;
+    const timer = window.setInterval(() => {
+      void pollAssetJobs();
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [hasActiveJobs, pollAssetJobs]);
+
+  useEffect(() => {
+    if (!phoneSyncOpen) return;
+    const timer = window.setInterval(() => {
+      void loadMobileInbox();
+    }, 3000);
+    return () => window.clearInterval(timer);
+  }, [phoneSyncOpen, loadMobileInbox]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -62,6 +95,8 @@ function StudioWorkspace() {
           store.setCommandPaletteOpen(false);
         } else if (store.shortcutsOpen) {
           store.setShortcutsOpen(false);
+        } else if (store.phoneSyncOpen) {
+          store.setPhoneSyncOpen(false);
         } else if (store.createCatalogModalOpen) {
           store.closeCreateCatalogModal();
         } else if (store.placingCatalogItemId) {
@@ -191,11 +226,12 @@ function StudioWorkspace() {
       <CommandPalette />
       <ShortcutsModal />
       <CreateCatalogItemModal />
+      <PhoneSyncModal />
     </div>
   );
 }
 
-export function App() {
+function DesktopStudioApp() {
   const project = useEditorStore((s) => s.project);
 
   // Sync ?project=<id> in URL smoothly for refresh persistence!
@@ -230,6 +266,22 @@ export function App() {
       <ToastStack />
     </>
   );
+}
+
+export function App() {
+  const isMobileRoute =
+    typeof window !== 'undefined' && window.location.pathname.startsWith('/mobile');
+
+  if (isMobileRoute) {
+    return (
+      <>
+        <MobileCompanionApp />
+        <ToastStack />
+      </>
+    );
+  }
+
+  return <DesktopStudioApp />;
 }
 
 export default App;

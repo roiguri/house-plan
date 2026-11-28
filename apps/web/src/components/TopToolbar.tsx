@@ -16,6 +16,7 @@ import {
   Redo2,
   Ruler,
   Scissors,
+  Smartphone,
   Square,
   Trash2,
   Undo2,
@@ -77,6 +78,10 @@ export function TopToolbar() {
   const setShortcutsOpen = useEditorStore((s) => s.setShortcutsOpen);
   const toggleZenMode = useEditorStore((s) => s.toggleZenMode);
   const setBomDrawerOpen = useEditorStore((s) => s.setBomDrawerOpen);
+  const setPhoneSyncOpen = useEditorStore((s) => s.setPhoneSyncOpen);
+  const pendingMobileCount = useEditorStore(
+    (s) => s.mobileInbox.filter((m) => m.status === 'pending').length,
+  );
   const switchVariant = useEditorStore((s) => s.switchVariant);
   const createVariant = useEditorStore((s) => s.createVariant);
   const renameVariant = useEditorStore((s) => s.renameVariant);
@@ -498,6 +503,19 @@ export function TopToolbar() {
           <option value="mm">mm</option>
           <option value="imperial">ft·in</option>
         </select>
+
+        <button
+          type="button"
+          onClick={() => setPhoneSyncOpen(true)}
+          title="Phone Sync & QR Upload"
+          aria-label="Phone Sync"
+          className="relative flex h-8 w-8 items-center justify-center rounded-md border border-[#E5E2DC] bg-[#FFFFFF] text-[#57534E] hover:bg-[#F7F6F3] hover:text-[#18181B]"
+        >
+          <Smartphone className="h-3.5 w-3.5" />
+          {pendingMobileCount > 0 && (
+            <span className="absolute -top-0.5 -right-0.5 h-2 w-2 rounded-full bg-[#1E7F5C]" />
+          )}
+        </button>
 
         <button
           type="button"

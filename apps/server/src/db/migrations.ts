@@ -65,6 +65,35 @@ const MIGRATIONS: Migration[] = [
       CREATE INDEX IF NOT EXISTS idx_catalog_name ON catalog_items(name);
     `,
   },
+  {
+    version: 3,
+    name: 'add_asset_jobs_and_mobile_uploads',
+    sql: `
+      CREATE TABLE IF NOT EXISTS asset_jobs (
+        id TEXT PRIMARY KEY,
+        kind TEXT NOT NULL,
+        status TEXT NOT NULL,
+        provider TEXT NOT NULL,
+        catalog_item_id TEXT,
+        data_json TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_asset_jobs_updated_at ON asset_jobs(updated_at DESC);
+      CREATE INDEX IF NOT EXISTS idx_asset_jobs_catalog_item_id ON asset_jobs(catalog_item_id);
+
+      CREATE TABLE IF NOT EXISTS mobile_uploads (
+        id TEXT PRIMARY KEY,
+        kind TEXT NOT NULL,
+        status TEXT NOT NULL,
+        data_json TEXT NOT NULL,
+        created_at TEXT NOT NULL
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_mobile_uploads_created_at ON mobile_uploads(created_at DESC);
+    `,
+  },
 ];
 
 export function runMigrations(db: Database.Database): void {

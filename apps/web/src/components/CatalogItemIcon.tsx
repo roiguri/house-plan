@@ -139,6 +139,35 @@ export function CatalogItemIcon({ recipe, className = 'h-6 w-6' }: CatalogItemIc
             <circle cx="14" cy="14" r="2" />
           </>
         );
+      case 'rug':
+        return (
+          <>
+            <rect x="4" y="6" width="20" height="16" rx="1" />
+            <rect x="7" y="9" width="14" height="10" rx="0.5" />
+          </>
+        );
+      case 'wall_art':
+      case 'mirror':
+        return (
+          <>
+            <rect x="5" y="5" width="18" height="18" rx="2" />
+            <path d="M8 17l4-4 3 3 3-4 2 2" />
+          </>
+        );
+      case 'plant':
+        return (
+          <>
+            <circle cx="14" cy="12" r="6" />
+            <path d="M10 18h8l-1 5h-6z" />
+          </>
+        );
+      case 'sideboard':
+        return (
+          <>
+            <rect x="3" y="8" width="22" height="12" rx="1" />
+            <path d="M10.3 8v12M17.6 8v12M7 13.5v2M14 13.5v2M21 13.5v2" />
+          </>
+        );
       case 'generic_box':
       default:
         return <rect x="5" y="5" width="18" height="18" rx="1.5" />;

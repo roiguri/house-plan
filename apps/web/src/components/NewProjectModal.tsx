@@ -319,27 +319,6 @@ export function NewProjectModal({ initialTab, onClose, onCreated }: NewProjectMo
                     }}
                   />
                 </label>
-
-                <div className="flex items-center justify-between rounded-lg border border-[#E5E2DC] bg-[#F7F6F3] px-3.5 py-2">
-                  <span className="text-[12px] text-[#57534E]">
-                    No floor plan handy? Try our scaled architectural sample:
-                  </span>
-                  <button
-                    type="button"
-                    onClick={async () => {
-                      const res = await fetch('/samples/sample-blueprint.png');
-                      const blob = await res.blob();
-                      const sample = new File([blob], 'sample-apartment-blueprint.png', {
-                        type: 'image/png',
-                      });
-                      setBlueprintFile(sample);
-                      setName('Sample Blueprint Plan');
-                    }}
-                    className="shrink-0 rounded-md border border-[#E5E2DC] bg-[#FFFFFF] px-2.5 py-1 text-[12px] font-medium text-[#18181B] hover:border-[#D4D0C7] hover:bg-[#EFECE6]"
-                  >
-                    Use Sample Plan
-                  </button>
-                </div>
               </div>
             )}
 

@@ -1,10 +1,24 @@
 import type {
+  AiProvidersStatus,
+  AssetJob,
+  AutoTraceFloorDraft,
+  AutoTraceWallsProposal,
   CatalogItem,
+  CleanExtractMode,
+  CleanExtractResult,
+  CompanionInfo,
   CreateCatalogItemInput,
   CreateProjectInput,
+  MeshBounds3D,
+  MobileInboxItem,
+  NormalizedBBox2D,
+  NormalizedQuad2D,
   Project,
   ProjectSummary,
+  SceneDetectionResult,
   UpdateCatalogItemInput,
+  VisionItemProposal,
+  VisionSceneProposal,
 } from '@house-plan/shared';
 
 export interface UploadedBlueprintResponse {
@@ -13,6 +27,24 @@ export interface UploadedBlueprintResponse {
   originalFileName: string;
   widthPx: number | null;
   heightPx: number | null;
+}
+
+export interface UploadedPhotoResponse {
+  assetId: string;
+  url: string;
+  originalFileName: string;
+  mimeType: string;
+  fileSizeBytes: number;
+}
+
+export interface UploadedModelResponse {
+  assetId: string;
+  url: string;
+  format: 'glb' | 'obj';
+  originalFileName: string;
+  triangleCount: number;
+  fileSizeBytes: number;
+  bounds: MeshBounds3D;
 }
 
 async function parseErrorMessage(response: Response): Promise<string> {
@@ -125,6 +157,166 @@ export const apiClient = {
 
   deleteCatalogItem(id: string): Promise<void> {
     return requestJson<void>(`/api/catalog/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    });
+  },
+
+  uploadPhoto(file: Blob, filename = 'photo.png'): Promise<UploadedPhotoResponse> {
+    const formData = new FormData();
+    formData.append('file', file, filename);
+    return requestJson<UploadedPhotoResponse>('/api/assets/photos', {
+      method: 'POST',
+      body: formData,
+    });
+  },
+
+  uploadModel(file: Blob, filename: string): Promise<UploadedModelResponse> {
+    const formData = new FormData();
+    formData.append('file', file, filename);
+    return requestJson<UploadedModelResponse>('/api/assets/models', {
+      method: 'POST',
+      body: formData,
+    });
+  },
+
+  getAiStatus(): Promise<AiProvidersStatus> {
+    return requestJson<AiProvidersStatus>('/api/ai/status');
+  },
+
+  detectVisionScene(payload: {
+    photoUrl?: string;
+    imageBase64?: string;
+    mimeType?: string;
+    hintText?: string;
+    originalFileName?: string;
+  }): Promise<SceneDetectionResult> {
+    return requestJson<SceneDetectionResult>('/api/ai/detect-scene', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+  },
+
+  extractVisionItem(payload: {
+    photoUrl?: string;
+    imageBase64?: string;
+    mimeType?: string;
+    hintText?: string;
+    originalFileName?: string;
+    bboxNorm?: NormalizedBBox2D;
+    surfaceQuadNorm?: NormalizedQuad2D;
+    selectedLabel?: string;
+    preferredMode?: 'photo_mapped' | 'shape_3d';
+  }): Promise<VisionItemProposal> {
+    return requestJson<VisionItemProposal>('/api/ai/vision-item', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+  },
+
+  extractVisionScene(payload: {
+    photoUrl?: string;
+    imageBase64?: string;
+    mimeType?: string;
+    hintText?: string;
+    originalFileName?: string;
+  }): Promise<VisionSceneProposal> {
+    return requestJson<VisionSceneProposal>('/api/ai/vision-scene', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+  },
+
+  cleanExtractItemImage(payload: {
+    photoUrl?: string;
+    imageBase64?: string;
+    mimeType?: string;
+    itemName: string;
+    recipe?: string;
+    mode?: CleanExtractMode;
+    bboxNorm?: NormalizedBBox2D;
+    occlusionNote?: string;
+    widthMm?: number;
+    depthMm?: number;
+    heightMm?: number;
+  }): Promise<CleanExtractResult> {
+    return requestJson<CleanExtractResult>('/api/ai/clean-extract', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+  },
+
+  autoTraceDraftWalls(
+    projectId: string,
+    floorId: string,
+    hintText?: string,
+  ): Promise<{ proposal: AutoTraceWallsProposal; draft: AutoTraceFloorDraft }> {
+    return requestJson<{ proposal: AutoTraceWallsProposal; draft: AutoTraceFloorDraft }>(
+      '/api/ai/auto-trace-walls',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ projectId, floorId, hintText }),
+      },
+    );
+  },
+
+  createImageTo3DJob(payload: {
+    catalogItemId?: string;
+    sourcePhotoUrl: string;
+    promptHint?: string;
+    widthMm: number;
+    depthMm: number;
+    heightMm: number;
+    primaryColor?: string;
+    accentColor?: string;
+  }): Promise<AssetJob> {
+    return requestJson<AssetJob>('/api/ai/jobs/image-to-3d', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+  },
+
+  listAssetJobs(): Promise<AssetJob[]> {
+    return requestJson<AssetJob[]>('/api/ai/jobs');
+  },
+
+  getAssetJob(id: string): Promise<AssetJob> {
+    return requestJson<AssetJob>(`/api/ai/jobs/${encodeURIComponent(id)}`);
+  },
+
+  getCompanionInfo(): Promise<CompanionInfo> {
+    return requestJson<CompanionInfo>('/api/companion/info');
+  },
+
+  listMobileInbox(): Promise<MobileInboxItem[]> {
+    return requestJson<MobileInboxItem[]>('/api/companion/inbox');
+  },
+
+  uploadMobileInboxItem(formData: FormData): Promise<MobileInboxItem> {
+    return requestJson<MobileInboxItem>('/api/companion/inbox', {
+      method: 'POST',
+      body: formData,
+    });
+  },
+
+  updateMobileInboxStatus(
+    id: string,
+    status: 'pending' | 'imported' | 'dismissed',
+  ): Promise<MobileInboxItem> {
+    return requestJson<MobileInboxItem>(`/api/companion/inbox/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ status }),
+    });
+  },
+
+  deleteMobileInboxItem(id: string): Promise<void> {
+    return requestJson<void>(`/api/companion/inbox/${encodeURIComponent(id)}`, {
       method: 'DELETE',
     });
   },

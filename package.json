@@ -14,6 +14,7 @@
     "test": "vitest run",
     "check": "npm run typecheck && npm run lint && npm run test",
     "seed:demo": "npm run build -w @house-plan/shared && npm run seed:demo -w @house-plan/server",
+    "test:ai:live": "tsx apps/server/src/scripts/testAiLive.ts",
     "audit:browser": "node scripts/browser-audit.mjs"
   },
   "devDependencies": {

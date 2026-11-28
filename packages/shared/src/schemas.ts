@@ -108,6 +108,152 @@ export const FloorSchema = z.object({
 });
 export type Floor = z.infer<typeof FloorSchema>;
 
+export const CatalogCategorySchema = z.enum([
+  'seating',
+  'tables',
+  'bedroom',
+  'storage',
+  'kitchen',
+  'bathroom',
+  'appliances',
+  'lighting',
+  'decor',
+]);
+export type CatalogCategory = z.infer<typeof CatalogCategorySchema>;
+
+export const ParametricRecipeSchema = z.enum([
+  'sofa',
+  'armchair',
+  'bed',
+  'dining_table',
+  'coffee_table',
+  'desk',
+  'chair',
+  'wardrobe',
+  'bookshelf',
+  'tv_console',
+  'kitchen_base_cabinet',
+  'kitchen_wall_cabinet',
+  'kitchen_tall_cabinet',
+  'kitchen_island',
+  'fridge',
+  'oven_range',
+  'dishwasher',
+  'washer_dryer',
+  'toilet',
+  'vanity_sink',
+  'bathtub',
+  'shower_enclosure',
+  'lamp',
+  'generic_box',
+]);
+export type ParametricRecipe = z.infer<typeof ParametricRecipeSchema>;
+
+export const MountTypeSchema = z.enum(['floor', 'surface', 'wall']);
+export type MountType = z.infer<typeof MountTypeSchema>;
+
+export const CurrencyCodeSchema = z.enum(['EUR', 'USD', 'GBP', 'ILS']);
+export type CurrencyCode = z.infer<typeof CurrencyCodeSchema>;
+
+export const ClearanceZonesSchema = z.object({
+  frontMm: z.number().int().nonnegative().optional(),
+  backMm: z.number().int().nonnegative().optional(),
+  leftMm: z.number().int().nonnegative().optional(),
+  rightMm: z.number().int().nonnegative().optional(),
+});
+export type ClearanceZones = z.infer<typeof ClearanceZonesSchema>;
+
+export const CatalogItemSchema = z.object({
+  id: z.string().min(1),
+  name: z.string().trim().min(1).max(120),
+  category: CatalogCategorySchema,
+  recipe: ParametricRecipeSchema,
+  widthMm: PositiveIntMmSchema,
+  depthMm: PositiveIntMmSchema,
+  heightMm: PositiveIntMmSchema,
+  mountType: MountTypeSchema,
+  defaultElevationMm: z.number().int().nonnegative(),
+  primaryColor: z.string().min(4).max(32),
+  accentColor: z.string().min(4).max(32),
+  materialSpec: z.string().max(240).optional(),
+  priceCents: z.number().int().nonnegative().optional(),
+  currency: CurrencyCodeSchema.default('EUR'),
+  brand: z.string().max(120).optional(),
+  store: z.string().max(120).optional(),
+  productUrl: z.string().max(500).optional(),
+  notes: z.string().max(1000).optional(),
+  tags: z.array(z.string().min(1).max(40)).default([]),
+  clearanceZones: ClearanceZonesSchema.default({}),
+  isBuiltIn: z.boolean().default(false),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+});
+export type CatalogItem = z.infer<typeof CatalogItemSchema>;
+
+export const CreateCatalogItemInputSchema = z.object({
+  name: z.string().trim().min(1).max(120),
+  category: CatalogCategorySchema,
+  recipe: ParametricRecipeSchema.default('generic_box'),
+  widthMm: PositiveIntMmSchema,
+  depthMm: PositiveIntMmSchema,
+  heightMm: PositiveIntMmSchema,
+  mountType: MountTypeSchema.default('floor'),
+  defaultElevationMm: z.number().int().nonnegative().default(0),
+  primaryColor: z.string().min(4).max(32).default('#E4DDD2'),
+  accentColor: z.string().min(4).max(32).default('#C7A27C'),
+  materialSpec: z.string().max(240).optional(),
+  priceCents: z.number().int().nonnegative().optional(),
+  currency: CurrencyCodeSchema.default('EUR'),
+  brand: z.string().max(120).optional(),
+  store: z.string().max(120).optional(),
+  productUrl: z.string().max(500).optional(),
+  notes: z.string().max(1000).optional(),
+  tags: z.array(z.string().min(1).max(40)).default([]),
+  clearanceZones: ClearanceZonesSchema.default({}),
+});
+export type CreateCatalogItemInput = z.infer<typeof CreateCatalogItemInputSchema>;
+
+export const UpdateCatalogItemInputSchema = CreateCatalogItemInputSchema.partial();
+export type UpdateCatalogItemInput = z.infer<typeof UpdateCatalogItemInputSchema>;
+
+export const PlacedItemSchema = z.object({
+  id: z.string().min(1),
+  floorId: z.string().min(1),
+  catalogItemId: z.string().min(1),
+  name: z.string().min(1),
+  category: CatalogCategorySchema,
+  recipe: ParametricRecipeSchema,
+  position: Point2DMmSchema,
+  elevationMm: z.number().int().nonnegative(),
+  rotationDeg: z.number().finite(),
+  widthMm: PositiveIntMmSchema,
+  depthMm: PositiveIntMmSchema,
+  heightMm: PositiveIntMmSchema,
+  mountType: MountTypeSchema,
+  primaryColor: z.string(),
+  accentColor: z.string(),
+  materialSpec: z.string().optional(),
+  priceCents: z.number().int().nonnegative().optional(),
+  currency: CurrencyCodeSchema.default('EUR'),
+  brand: z.string().optional(),
+  store: z.string().optional(),
+  productUrl: z.string().optional(),
+  notes: z.string().optional(),
+  clearanceZones: ClearanceZonesSchema.default({}),
+  locked: z.boolean().optional(),
+});
+export type PlacedItem = z.infer<typeof PlacedItemSchema>;
+
+export const LayoutVariantSchema = z.object({
+  id: z.string().min(1),
+  name: z.string().trim().min(1).max(80),
+  description: z.string().max(300).optional(),
+  items: z.array(PlacedItemSchema),
+});
+export type LayoutVariant = z.infer<typeof LayoutVariantSchema>;
+
+export const DEFAULT_VARIANT_ID = 'variant-default';
+
 export const ProjectSchema = z.object({
   id: z.string().min(1),
   name: z.string().min(1),
@@ -120,10 +266,42 @@ export const ProjectSchema = z.object({
   northAngleDeg: z.number().finite(),
   activeFloorId: z.string().min(1),
   floors: z.array(FloorSchema).min(1),
+  activeVariantId: z.string().min(1).optional(),
+  variants: z.array(LayoutVariantSchema).min(1).optional(),
   createdAt: z.string(),
   updatedAt: z.string(),
 });
 export type Project = z.infer<typeof ProjectSchema>;
+
+export function ensureProjectVariants(
+  project: Project,
+): Project & { activeVariantId: string; variants: LayoutVariant[] } {
+  const variants =
+    project.variants && project.variants.length > 0
+      ? project.variants
+      : [{ id: DEFAULT_VARIANT_ID, name: 'Option A: Primary', items: [] }];
+  const hasActive =
+    project.activeVariantId !== undefined &&
+    variants.some((v) => v.id === project.activeVariantId);
+  const activeVariantId = hasActive ? project.activeVariantId! : variants[0]!.id;
+  return {
+    ...project,
+    variants,
+    activeVariantId,
+  };
+}
+
+export function getActiveVariant(project: Project): LayoutVariant {
+  const normalized = ensureProjectVariants(project);
+  return (
+    normalized.variants.find((v) => v.id === normalized.activeVariantId) ??
+    normalized.variants[0]!
+  );
+}
+
+export function getFloorPlacedItems(project: Project, floorId: string): PlacedItem[] {
+  return getActiveVariant(project).items.filter((item) => item.floorId === floorId);
+}
 
 export const ProjectSummarySchema = z.object({
   id: z.string().min(1),
@@ -264,6 +442,8 @@ export function createDefaultProject(
     northAngleDeg: 0,
     activeFloorId: floors[0]!.id,
     floors,
+    activeVariantId: DEFAULT_VARIANT_ID,
+    variants: [{ id: DEFAULT_VARIANT_ID, name: 'Option A: Primary', items: [] }],
     createdAt: nowIso,
     updatedAt: nowIso,
   };

@@ -1,4 +1,4 @@
-import { useEffect, useMemo } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
 import { Line } from '@react-three/drei';
 import {
@@ -14,6 +14,7 @@ import {
 import { buildWallGeometry } from '../geometry/buildWallGeometry';
 import { buildRoomSlabGeometry, getCutoutCornersMm } from '../geometry/buildSlabGeometry';
 import { useEditorStore } from '../../store/useEditorStore';
+import { publishLiveDrawBadge } from './SceneHtmlOverlay';
 
 const MM_TO_M = 0.001;
 const EMPTY_OPENINGS: Opening[] = [];
@@ -22,6 +23,7 @@ interface SingleWallMeshProps {
   wall: Wall;
   footprint: WallFootprint;
   openings: Opening[];
+  floorElevationMm: number;
   selected: boolean;
   ghost: boolean;
   onSelect: () => void;
@@ -31,6 +33,7 @@ function SingleWallMesh({
   wall,
   footprint,
   openings,
+  floorElevationMm,
   selected,
   ghost,
   onSelect,
@@ -45,6 +48,8 @@ function SingleWallMesh({
     };
   }, [geometry]);
 
+  const isLockedSelection = selected && Boolean(wall.locked) && !ghost;
+
   const materials = useMemo(() => {
     if (ghost) {
       const m = new THREE.MeshStandardMaterial({
@@ -57,18 +62,22 @@ function SingleWallMesh({
       return [m, m, m, m];
     }
 
-    const leftColor = selected
-      ? '#DCE7FD'
-      : wall.kind === 'exterior'
-        ? '#FAF9F6'
-        : '#F1EFEA';
-    const rightColor = selected ? '#DCE7FD' : '#F1EFEA';
-    const capColor = selected ? '#B6CEFA' : '#E5E0D6';
-    const topCutColor = selected
-      ? '#2F5FD0'
-      : wall.kind === 'exterior'
-        ? '#4A4640'
-        : '#6B655D';
+    const leftColor = isLockedSelection
+      ? '#FEF3C7'
+      : selected
+        ? '#DCE7FD'
+        : wall.kind === 'exterior'
+          ? '#FAF9F6'
+          : '#F1EFEA';
+    const rightColor = isLockedSelection ? '#FEF3C7' : selected ? '#DCE7FD' : '#F1EFEA';
+    const capColor = isLockedSelection ? '#FDE68A' : selected ? '#B6CEFA' : '#E5E0D6';
+    const topCutColor = isLockedSelection
+      ? '#B45309'
+      : selected
+        ? '#2F5FD0'
+        : wall.kind === 'exterior'
+          ? '#4A4640'
+          : '#6B655D';
 
     const leftMat = new THREE.MeshStandardMaterial({
       color: leftColor,
@@ -91,7 +100,7 @@ function SingleWallMesh({
       metalness: 0.02,
     });
     return [leftMat, rightMat, capMat, topMat];
-  }, [ghost, selected, wall.kind]);
+  }, [ghost, selected, isLockedSelection, wall.kind]);
 
   useEffect(() => {
     return () => {
@@ -110,6 +119,41 @@ function SingleWallMesh({
   }, [footprint, topY]);
 
   const activeTool = useEditorStore((s) => s.activeTool);
+  const recordMeasurePoint = useEditorStore((s) => s.recordMeasurePoint);
+  const setMeasureHover = useEditorStore((s) => s.setMeasureHover);
+  const setHoveringSelectedObject = useEditorStore((s) => s.setHoveringSelectedObject);
+
+  const hoveredRef = useRef(false);
+  const ownsHoverLockRef = useRef(false);
+  const lockedAttemptCleanupRef = useRef<(() => void) | null>(null);
+
+  useEffect(() => {
+    if (!ghost && activeTool === 'select' && hoveredRef.current && selected && wall.locked) {
+      ownsHoverLockRef.current = true;
+      setHoveringSelectedObject(true);
+      if (document.body.style.cursor !== 'grabbing') {
+        document.body.style.cursor = 'not-allowed';
+      }
+    } else if (ownsHoverLockRef.current) {
+      ownsHoverLockRef.current = false;
+      setHoveringSelectedObject(false);
+    }
+  }, [selected, wall.locked, activeTool, ghost, setHoveringSelectedObject]);
+
+  useEffect(() => {
+    return () => {
+      lockedAttemptCleanupRef.current?.();
+      lockedAttemptCleanupRef.current = null;
+      hoveredRef.current = false;
+      if (ownsHoverLockRef.current) {
+        ownsHoverLockRef.current = false;
+        setHoveringSelectedObject(false);
+      }
+      if (document.body.style.cursor === 'not-allowed') {
+        document.body.style.cursor = '';
+      }
+    };
+  }, [setHoveringSelectedObject]);
 
   return (
     <group>
@@ -118,16 +162,98 @@ function SingleWallMesh({
         material={materials}
         castShadow={!ghost}
         receiveShadow={!ghost}
-        onClick={(e) => {
-          if (ghost || activeTool !== 'select') return;
+        onPointerOver={(e) => {
+          if (ghost || activeTool !== 'select' || !selected || !wall.locked) return;
           e.stopPropagation();
-          onSelect();
+          hoveredRef.current = true;
+          ownsHoverLockRef.current = true;
+          setHoveringSelectedObject(true);
+          if (document.body.style.cursor !== 'grabbing') {
+            document.body.style.cursor = 'not-allowed';
+          }
+        }}
+        onPointerOut={(e) => {
+          hoveredRef.current = false;
+          if (ownsHoverLockRef.current && !(e.buttons & 1)) {
+            ownsHoverLockRef.current = false;
+            setHoveringSelectedObject(false);
+          }
+          if (!(e.buttons & 1) && document.body.style.cursor === 'not-allowed') {
+            document.body.style.cursor = '';
+          }
+        }}
+        onPointerDown={(e) => {
+          if (ghost || activeTool !== 'select' || e.button !== 0 || !selected || !wall.locked) {
+            return;
+          }
+          e.stopPropagation();
+          lockedAttemptCleanupRef.current?.();
+          const startX = e.clientX;
+          const startY = e.clientY;
+          let shown = false;
+          const midX = ((wall.start.x + wall.end.x) * 0.5) * MM_TO_M;
+          const midZ = ((wall.start.z + wall.end.z) * 0.5) * MM_TO_M;
+          const topBadgeY = (floorElevationMm + wall.heightMm) * MM_TO_M + 0.28;
+          const onMove = (ev: PointerEvent) => {
+            if (!shown && Math.hypot(ev.clientX - startX, ev.clientY - startY) >= 5) {
+              shown = true;
+              publishLiveDrawBadge({
+                worldPos: [midX, topBadgeY, midZ],
+                text: 'Locked · unlock in Inspector',
+                tone: 'warning',
+              });
+            }
+          };
+          const cleanup = () => {
+            window.removeEventListener('pointermove', onMove);
+            window.removeEventListener('pointerup', cleanup);
+            if (shown) publishLiveDrawBadge(null);
+            if (!hoveredRef.current && ownsHoverLockRef.current) {
+              ownsHoverLockRef.current = false;
+              setHoveringSelectedObject(false);
+            }
+            if (!hoveredRef.current && document.body.style.cursor === 'not-allowed') {
+              document.body.style.cursor = '';
+            }
+            if (lockedAttemptCleanupRef.current === cleanup) {
+              lockedAttemptCleanupRef.current = null;
+            }
+          };
+          lockedAttemptCleanupRef.current = cleanup;
+          window.addEventListener('pointermove', onMove);
+          window.addEventListener('pointerup', cleanup);
+        }}
+        onPointerMove={(e) => {
+          if (ghost || activeTool !== 'measure') return;
+          e.stopPropagation();
+          setMeasureHover({
+            x: Math.round(e.point.x / MM_TO_M),
+            y: Math.max(0, Math.round(e.point.y / MM_TO_M) - floorElevationMm),
+            z: Math.round(e.point.z / MM_TO_M),
+          });
+        }}
+        onClick={(e) => {
+          if (ghost) return;
+          if (activeTool === 'measure') {
+            e.stopPropagation();
+            recordMeasurePoint({
+              x: Math.round(e.point.x / MM_TO_M),
+              y: Math.max(0, Math.round(e.point.y / MM_TO_M) - floorElevationMm),
+              z: Math.round(e.point.z / MM_TO_M),
+            });
+            return;
+          }
+          if (activeTool !== 'select') return;
+          e.stopPropagation();
+          if (e.delta <= 5) {
+            onSelect();
+          }
         }}
       />
       {(selected || ghost) && (
         <Line
           points={outlinePts}
-          color={ghost ? '#5B8FB9' : '#2F5FD0'}
+          color={ghost ? '#5B8FB9' : isLockedSelection ? '#B45309' : '#2F5FD0'}
           lineWidth={ghost ? 2.0 : 2.25}
           transparent={ghost}
           opacity={ghost ? 0.88 : 1}
@@ -144,6 +270,9 @@ interface FloorSlabsProps {
 }
 
 function FloorSlabs({ floor, floorBelow, ghost }: FloorSlabsProps) {
+  const activeTool = useEditorStore((s) => s.activeTool);
+  const recordMeasurePoint = useEditorStore((s) => s.recordMeasurePoint);
+  const setMeasureHover = useEditorStore((s) => s.setMeasureHover);
   const cutouts = useMemo(() => getEffectiveSlabCutouts(floor, floorBelow), [floor, floorBelow]);
   const rooms = useMemo(() => detectRooms(floor.walls, floor.roomOverrides), [floor.walls, floor.roomOverrides]);
 
@@ -185,6 +314,24 @@ function FloorSlabs({ floor, floorBelow, ghost }: FloorSlabsProps) {
           material={slabMaterial}
           receiveShadow={!ghost}
           castShadow={false}
+          onPointerMove={(e) => {
+            if (ghost || activeTool !== 'measure') return;
+            e.stopPropagation();
+            setMeasureHover({
+              x: Math.round(e.point.x / MM_TO_M),
+              y: 0,
+              z: Math.round(e.point.z / MM_TO_M),
+            });
+          }}
+          onClick={(e) => {
+            if (ghost || activeTool !== 'measure') return;
+            e.stopPropagation();
+            recordMeasurePoint({
+              x: Math.round(e.point.x / MM_TO_M),
+              y: 0,
+              z: Math.round(e.point.z / MM_TO_M),
+            });
+          }}
         />
       ))}
     </group>
@@ -314,6 +461,7 @@ export function WallsMesh({ floor, floorBelow, elevationMm, ghost = false }: Wal
             wall={wall}
             footprint={fp}
             openings={wallOpenings}
+            floorElevationMm={elevationMm}
             selected={isSelected}
             ghost={ghost}
             onSelect={() => setSelection({ kind: 'wall', id: wall.id })}

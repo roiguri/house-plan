@@ -1,19 +1,32 @@
-import { useState, type ComponentType } from 'react';
+import { useEffect, useMemo, useRef, useState, type ComponentType } from 'react';
 import {
   AppWindow,
+  Check,
+  ChevronDown,
   ChevronLeft,
+  Copy,
   DoorOpen,
   EyeOff,
   HelpCircle,
   Maximize2,
   MousePointer2,
   PenLine,
+  Pencil,
+  Plus,
   Redo2,
+  Ruler,
   Scissors,
   Square,
+  Trash2,
   Undo2,
 } from 'lucide-react';
-import type { UnitSystem } from '@house-plan/shared';
+import {
+  computeVariantBom,
+  ensureProjectVariants,
+  formatPriceCents,
+  getActiveVariant,
+  type UnitSystem,
+} from '@house-plan/shared';
 import { useEditorStore, type ToolId } from '../store/useEditorStore';
 
 function StairIcon({ className }: { className?: string }) {
@@ -41,6 +54,7 @@ const TOOLS: Array<{ id: ToolId; label: string; keyHint: string; icon: Component
   { id: 'window', label: 'Window', keyHint: 'N', icon: AppWindow },
   { id: 'stair', label: 'Stair', keyHint: 'S', icon: StairIcon },
   { id: 'cutout', label: 'Cutout', keyHint: 'C', icon: Scissors },
+  { id: 'measure', label: 'Measure', keyHint: 'M', icon: Ruler },
 ];
 
 export function TopToolbar() {
@@ -50,6 +64,7 @@ export function TopToolbar() {
   const futureCount = useEditorStore((s) => s.future.length);
   const activeTool = useEditorStore((s) => s.activeTool);
   const cameraMode = useEditorStore((s) => s.cameraMode);
+  const bomDrawerOpen = useEditorStore((s) => s.bomDrawerOpen);
 
   const closeProject = useEditorStore((s) => s.closeProject);
   const setProjectName = useEditorStore((s) => s.setProjectName);
@@ -61,15 +76,49 @@ export function TopToolbar() {
   const triggerFitCamera = useEditorStore((s) => s.triggerFitCamera);
   const setShortcutsOpen = useEditorStore((s) => s.setShortcutsOpen);
   const toggleZenMode = useEditorStore((s) => s.toggleZenMode);
+  const setBomDrawerOpen = useEditorStore((s) => s.setBomDrawerOpen);
+  const switchVariant = useEditorStore((s) => s.switchVariant);
+  const createVariant = useEditorStore((s) => s.createVariant);
+  const renameVariant = useEditorStore((s) => s.renameVariant);
+  const deleteVariant = useEditorStore((s) => s.deleteVariant);
 
   const [editingName, setEditingName] = useState(false);
   const [nameDraft, setNameDraft] = useState('');
+  const [variantsOpen, setVariantsOpen] = useState(false);
+  const [addingVariant, setAddingVariant] = useState(false);
+  const [newVariantName, setNewVariantName] = useState('');
+  const [renamingVariantId, setRenamingVariantId] = useState<string | null>(null);
+  const [renameDraft, setRenameDraft] = useState('');
+  const variantMenuRef = useRef<HTMLDivElement | null>(null);
 
-  if (!project) return null;
+  useEffect(() => {
+    if (!variantsOpen) return;
+    const onDown = (e: MouseEvent) => {
+      if (variantMenuRef.current && !variantMenuRef.current.contains(e.target as Node)) {
+        setVariantsOpen(false);
+        setAddingVariant(false);
+        setRenamingVariantId(null);
+      }
+    };
+    window.addEventListener('mousedown', onDown);
+    return () => window.removeEventListener('mousedown', onDown);
+  }, [variantsOpen]);
+
+  const normalized = useMemo(() => (project ? ensureProjectVariants(project) : null), [project]);
+  const activeVariant = useMemo(
+    () => (normalized ? getActiveVariant(normalized) : null),
+    [normalized],
+  );
+  const activeBom = useMemo(
+    () => (activeVariant ? computeVariantBom(activeVariant) : null),
+    [activeVariant],
+  );
+
+  if (!project || !normalized || !activeVariant || !activeBom) return null;
 
   return (
-    <header className="z-30 flex h-12 shrink-0 items-center justify-between gap-2 border-b border-[#E5E2DC] bg-[#FFFFFF] px-3">
-      {/* Left: Back + Editable Project Name + Save Indicator */}
+    <header className="z-30 flex h-12 shrink-0 items-center justify-between gap-1.5 border-b border-[#E5E2DC] bg-[#FFFFFF] px-2.5">
+      {/* Left: Back + Editable Project Name + Save Indicator + Layout Variants Switcher */}
       <div className="flex min-w-0 items-center gap-1.5">
         <button
           type="button"
@@ -99,7 +148,7 @@ export function TopToolbar() {
                 setEditingName(false);
               }
             }}
-            className="w-40 rounded border border-[#2F5FD0] bg-[#FFFFFF] px-2 py-0.5 text-[13px] font-semibold text-[#18181B]"
+            className="w-36 rounded border border-[#2F5FD0] bg-[#FFFFFF] px-2 py-0.5 text-[13px] font-semibold text-[#18181B]"
           />
         ) : (
           <button
@@ -109,14 +158,14 @@ export function TopToolbar() {
               setEditingName(true);
             }}
             title="Click to rename project"
-            className="max-w-[165px] truncate rounded px-1.5 py-1 text-[13px] font-semibold tracking-[-0.01em] text-[#18181B] hover:bg-[#F7F6F3] xl:max-w-[220px]"
+            className="max-w-[118px] truncate rounded px-1.5 py-1 text-[13px] font-semibold tracking-[-0.01em] text-[#18181B] hover:bg-[#F7F6F3] min-[1380px]:max-w-[165px]"
           >
             {project.name}
           </button>
         )}
 
         <span
-          className={`hidden items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium xl:inline-flex ${
+          className={`hidden items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium min-[1380px]:inline-flex ${
             saveState === 'saving'
               ? 'bg-[#B45309]/10 text-[#B45309]'
               : saveState === 'error'
@@ -135,6 +184,192 @@ export function TopToolbar() {
           />
           {saveState === 'saving' ? 'Saving…' : saveState === 'error' ? 'Error' : 'Saved'}
         </span>
+
+        {/* Layout Variants Dropdown */}
+        <div ref={variantMenuRef} className="relative">
+          <button
+            type="button"
+            onClick={() => {
+              setVariantsOpen((o) => {
+                if (o) {
+                  setAddingVariant(false);
+                  setRenamingVariantId(null);
+                }
+                return !o;
+              });
+            }}
+            aria-label="Switch Layout Variant"
+            aria-expanded={variantsOpen}
+            className="flex h-7 items-center gap-1.5 rounded-full border border-[#E5E2DC] bg-[#F7F6F3] px-2.5 text-[11.5px] font-medium text-[#18181B] hover:border-[#D4D0C7] hover:bg-[#EFECE6]"
+          >
+            <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-[#1C1917]" />
+            <span className="max-w-[110px] truncate min-[1380px]:max-w-[140px]">
+              {activeVariant.name}
+            </span>
+            <ChevronDown className="h-3 w-3 shrink-0 text-[#57534E]" />
+          </button>
+
+          {variantsOpen && (
+            <div
+              role="menu"
+              aria-label="Layout Variants"
+              className="absolute top-9 left-0 z-50 w-72 rounded-xl border border-[#E5E2DC] bg-[#FFFFFF] p-2"
+              style={{ boxShadow: 'var(--shadow-modal)' }}
+            >
+              <div className="px-2 py-1 text-[10.5px] font-semibold tracking-[0.06em] text-[#8C877E] uppercase">
+                Layout Variants
+              </div>
+              <div className="mt-1 space-y-1">
+                {normalized.variants.map((variant) => {
+                  const isActive = variant.id === activeVariant.id;
+                  const isRenaming = renamingVariantId === variant.id;
+                  const varBom = computeVariantBom(variant);
+                  if (isRenaming) {
+                    return (
+                      <form
+                        key={variant.id}
+                        onSubmit={(e) => {
+                          e.preventDefault();
+                          if (renameDraft.trim()) {
+                            renameVariant(variant.id, renameDraft);
+                          }
+                          setRenamingVariantId(null);
+                        }}
+                        className="flex items-center gap-1 rounded-lg bg-[#F7F6F3] px-1.5 py-1"
+                      >
+                        <input
+                          type="text"
+                          autoFocus
+                          aria-label="Rename variant"
+                          value={renameDraft}
+                          onChange={(e) => setRenameDraft(e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Escape') {
+                              e.stopPropagation();
+                              setRenamingVariantId(null);
+                            }
+                          }}
+                          className="min-w-0 flex-1 rounded border border-[#2F5FD0] bg-[#FFFFFF] px-2 py-0.5 text-[12px] text-[#18181B]"
+                        />
+                        <button
+                          type="submit"
+                          className="rounded bg-[#1C1917] px-2 py-0.5 text-[11px] font-medium text-white"
+                        >
+                          Save
+                        </button>
+                      </form>
+                    );
+                  }
+                  return (
+                    <div
+                      key={variant.id}
+                      className={`group flex items-center justify-between gap-1 rounded-lg px-2 py-1.5 text-[12px] ${
+                        isActive ? 'bg-[#F7F6F3] font-semibold text-[#18181B]' : 'hover:bg-[#F7F6F3]'
+                      }`}
+                    >
+                      <button
+                        type="button"
+                        onClick={() => {
+                          switchVariant(variant.id);
+                          setVariantsOpen(false);
+                        }}
+                        className="flex min-w-0 flex-1 items-center gap-2 text-left"
+                      >
+                        <Check
+                          className={`h-3.5 w-3.5 shrink-0 ${
+                            isActive ? 'text-[#1E7F5C] opacity-100' : 'opacity-0'
+                          }`}
+                        />
+                        <span className="truncate">{variant.name}</span>
+                      </button>
+                      <span className="font-mono-num shrink-0 text-[11px] text-[#57534E]">
+                        {formatPriceCents(varBom.totalPricedCents, varBom.currency)}
+                      </span>
+                      <button
+                        type="button"
+                        title="Rename variant"
+                        aria-label={`Rename ${variant.name}`}
+                        onClick={() => {
+                          setAddingVariant(false);
+                          setRenamingVariantId(variant.id);
+                          setRenameDraft(variant.name);
+                        }}
+                        className="rounded p-1 text-[#8C877E] hover:bg-[#EFECE6] hover:text-[#18181B]"
+                      >
+                        <Pencil className="h-3 w-3" />
+                      </button>
+                      <button
+                        type="button"
+                        title="Duplicate variant"
+                        onClick={() => {
+                          createVariant(`${variant.name} Copy`, variant.id);
+                          setVariantsOpen(false);
+                        }}
+                        className="rounded p-1 text-[#8C877E] hover:bg-[#EFECE6] hover:text-[#18181B]"
+                      >
+                        <Copy className="h-3 w-3" />
+                      </button>
+                      {normalized.variants.length > 1 && (
+                        <button
+                          type="button"
+                          title="Delete variant"
+                          onClick={() => deleteVariant(variant.id)}
+                          className="rounded p-1 text-[#8C877E] hover:bg-[#EFECE6] hover:text-[#C83232]"
+                        >
+                          <Trash2 className="h-3 w-3" />
+                        </button>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+
+              <div className="mt-2 border-t border-[#E5E2DC] pt-2">
+                {addingVariant ? (
+                  <form
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      if (!newVariantName.trim()) return;
+                      createVariant(newVariantName, activeVariant.id);
+                      setNewVariantName('');
+                      setAddingVariant(false);
+                      setVariantsOpen(false);
+                    }}
+                    className="flex gap-1"
+                  >
+                    <input
+                      type="text"
+                      autoFocus
+                      value={newVariantName}
+                      onChange={(e) => setNewVariantName(e.target.value)}
+                      placeholder="Option C: Open Island"
+                      className="min-w-0 flex-1 rounded-md border border-[#2F5FD0] px-2 py-1 text-[12px] text-[#18181B]"
+                    />
+                    <button
+                      type="submit"
+                      className="rounded-md bg-[#1C1917] px-2.5 py-1 text-[11.5px] font-medium text-white"
+                    >
+                      Add
+                    </button>
+                  </form>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setRenamingVariantId(null);
+                      setNewVariantName(`Option ${String.fromCharCode(65 + normalized.variants.length)}: Layout`);
+                      setAddingVariant(true);
+                    }}
+                    className="flex w-full items-center gap-1.5 rounded-lg px-2 py-1.5 text-[12px] font-medium text-[#57534E] hover:bg-[#F7F6F3] hover:text-[#18181B]"
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                    New Variant (Clone Active)
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
+        </div>
       </div>
 
       {/* Center: Compact Tool Dock + Undo/Redo */}
@@ -153,15 +388,16 @@ export function TopToolbar() {
                 type="button"
                 onClick={() => setTool(t.id)}
                 title={`${t.label} (${t.keyHint})`}
+                aria-label={t.label}
                 aria-pressed={active}
-                className={`flex items-center gap-1 rounded-md px-2 py-1 text-[12px] font-medium transition-all ${
+                className={`flex items-center gap-1 rounded-md px-1.5 py-1 text-[11.5px] font-medium transition-all ${
                   active
                     ? 'bg-[#1C1917] text-white shadow-xs'
                     : 'text-[#57534E] hover:text-[#18181B]'
                 }`}
               >
                 <Icon className="h-3.5 w-3.5 shrink-0" />
-                <span className="hidden lg:inline">{t.label}</span>
+                <span className="hidden min-[1380px]:inline">{t.label}</span>
               </button>
             );
           })}
@@ -191,14 +427,14 @@ export function TopToolbar() {
         </div>
       </div>
 
-      {/* Right: Camera Switch, Fit, Units, Shortcuts, Zen */}
-      <div className="flex shrink-0 items-center gap-1.5">
+      {/* Right: Camera Switch, Fit, BOM Pill, Units, Shortcuts, Zen */}
+      <div className="flex shrink-0 items-center gap-1">
         <div className="flex items-center rounded-lg bg-[#EFECE6] p-0.5">
           <button
             type="button"
             onClick={() => setCameraMode('orbit')}
             aria-pressed={cameraMode === 'orbit'}
-            className={`rounded-md px-2.5 py-1 text-[12px] font-medium transition-all ${
+            className={`rounded-md px-2 py-1 text-[11.5px] font-medium transition-all ${
               cameraMode === 'orbit'
                 ? 'bg-[#FFFFFF] text-[#18181B] shadow-xs'
                 : 'text-[#57534E] hover:text-[#18181B]'
@@ -210,7 +446,7 @@ export function TopToolbar() {
             type="button"
             onClick={() => setCameraMode('top')}
             aria-pressed={cameraMode === 'top'}
-            className={`rounded-md px-2.5 py-1 text-[12px] font-medium transition-all ${
+            className={`rounded-md px-2 py-1 text-[11.5px] font-medium transition-all ${
               cameraMode === 'top'
                 ? 'bg-[#FFFFFF] text-[#18181B] shadow-xs'
                 : 'text-[#57534E] hover:text-[#18181B]'
@@ -230,11 +466,32 @@ export function TopToolbar() {
           <Maximize2 className="h-3.5 w-3.5" />
         </button>
 
+        <button
+          type="button"
+          onClick={() => setBomDrawerOpen(!bomDrawerOpen)}
+          aria-label="Toggle Shopping BOM"
+          aria-pressed={bomDrawerOpen}
+          className={`flex h-8 items-center gap-1.5 rounded-md border px-2 text-[11.5px] font-semibold transition-colors ${
+            bomDrawerOpen
+              ? 'border-[#1C1917] bg-[#1C1917] text-white'
+              : 'border-[#E5E2DC] bg-[#FFFFFF] text-[#18181B] hover:border-[#D4D0C7] hover:bg-[#F7F6F3]'
+          }`}
+        >
+          <span
+            className={`h-1.5 w-1.5 rounded-full ${
+              bomDrawerOpen ? 'bg-[#4ADE80]' : 'bg-[#1E7F5C]'
+            }`}
+          />
+          <span className="font-mono-num whitespace-nowrap">
+            BOM · {formatPriceCents(activeBom.totalPricedCents, activeBom.currency)}
+          </span>
+        </button>
+
         <select
           aria-label="Measurement Unit"
           value={project.unitSystem}
           onChange={(e) => setUnitSystem(e.target.value as UnitSystem)}
-          className="font-mono-num h-8 rounded-md border border-[#E5E2DC] bg-[#FFFFFF] px-2 text-[12px] font-medium text-[#18181B] hover:border-[#D4D0C7]"
+          className="font-mono-num h-8 rounded-md border border-[#E5E2DC] bg-[#FFFFFF] px-1.5 text-[11.5px] font-medium text-[#18181B] hover:border-[#D4D0C7]"
         >
           <option value="cm">cm</option>
           <option value="m">m</option>
@@ -256,10 +513,11 @@ export function TopToolbar() {
           type="button"
           onClick={toggleZenMode}
           title="Zen Mode (Tab)"
-          className="flex h-8 items-center gap-1 rounded-md border border-[#E5E2DC] bg-[#FFFFFF] px-2.5 text-[12px] font-medium text-[#57534E] hover:bg-[#F7F6F3] hover:text-[#18181B]"
+          aria-label="Zen Mode"
+          className="flex h-8 items-center gap-1 rounded-md border border-[#E5E2DC] bg-[#FFFFFF] px-2 text-[11.5px] font-medium text-[#57534E] hover:bg-[#F7F6F3] hover:text-[#18181B]"
         >
           <EyeOff className="h-3.5 w-3.5" />
-          <span className="hidden xl:inline">Zen</span>
+          <span className="hidden min-[1380px]:inline">Zen</span>
         </button>
       </div>
     </header>

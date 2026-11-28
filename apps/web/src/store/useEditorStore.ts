@@ -2,29 +2,49 @@ import { create } from 'zustand';
 import {
   computeBlueprintCalibration,
   createDefaultFloor,
+  createPlacedItemFromCatalog,
+  ensureProjectVariants,
   formatFloorName,
+  getActiveVariant,
+  getFloorPlacedItems,
+  normalizeAngleDeg,
   validateAndClampOpening,
   wallAngleDeg,
   wallDirection,
   wallLengthMm,
   type BlueprintUnderlay,
+  type CatalogItem,
+  type CreateCatalogItemInput,
   type Floor,
+  type LayoutVariant,
   type Opening,
   type OpeningKind,
+  type PlacedItem,
   type Point2DMm,
+  type Point3DMm,
   type Project,
   type SlabCutout,
+  type SnapGuideSegment,
   type Stair,
   type UnitSystem,
+  type UpdateCatalogItemInput,
   type Wall,
   type WallKind,
 } from '@house-plan/shared';
 import { apiClient } from '../api/client';
 import { prepareBlueprintFile } from '../utils/pdfToPng';
 
-export type ToolId = 'select' | 'wall' | 'room' | 'door' | 'window' | 'stair' | 'cutout';
+export type ToolId =
+  | 'select'
+  | 'wall'
+  | 'room'
+  | 'door'
+  | 'window'
+  | 'stair'
+  | 'cutout'
+  | 'measure';
 export type CameraMode = 'orbit' | 'top';
-export type LeftTab = 'floors' | 'blueprint';
+export type LeftTab = 'floors' | 'blueprint' | 'catalog';
 
 export type Selection =
   | { kind: 'wall'; id: string }
@@ -32,7 +52,38 @@ export type Selection =
   | { kind: 'stair'; id: string }
   | { kind: 'cutout'; id: string }
   | { kind: 'room'; id: string }
+  | { kind: 'item'; id: string }
   | null;
+
+export interface PlacingPreviewState {
+  position: Point2DMm;
+  elevationMm: number;
+  rotationDeg: number;
+  snapLabel: string | null;
+}
+
+export type PlacedItemPatch = Partial<
+  Pick<
+    PlacedItem,
+    | 'name'
+    | 'position'
+    | 'elevationMm'
+    | 'rotationDeg'
+    | 'widthMm'
+    | 'depthMm'
+    | 'heightMm'
+    | 'primaryColor'
+    | 'accentColor'
+    | 'materialSpec'
+    | 'priceCents'
+    | 'currency'
+    | 'brand'
+    | 'store'
+    | 'productUrl'
+    | 'notes'
+    | 'locked'
+  >
+>;
 
 export type SaveState = 'idle' | 'saving' | 'saved' | 'error';
 
@@ -56,6 +107,7 @@ export interface DisplaySettings {
   showGrid: boolean;
   gridSnapEnabled: boolean;
   gridStepMm: number;
+  showClearances: boolean;
 }
 
 const MAX_HISTORY_STEPS = 100;
@@ -86,6 +138,18 @@ function updateActiveFloorInProject(
   };
 }
 
+function updateActiveVariantInProject(
+  project: Project,
+  updater: (variant: LayoutVariant) => LayoutVariant,
+): Project {
+  const normalized = ensureProjectVariants(project);
+  const active = getActiveVariant(normalized);
+  return {
+    ...normalized,
+    variants: normalized.variants.map((v) => (v.id === active.id ? updater(v) : v)),
+  };
+}
+
 function isSelectionValid(project: Project, selection: Selection): boolean {
   if (!selection) return true;
   const floor = getActiveFloorFromProject(project);
@@ -98,6 +162,8 @@ function isSelectionValid(project: Project, selection: Selection): boolean {
       return floor.stairs.some((s) => s.id === selection.id);
     case 'cutout':
       return floor.slabCutouts.some((c) => c.id === selection.id);
+    case 'item':
+      return getFloorPlacedItems(project, floor.id).some((item) => item.id === selection.id);
     case 'room':
       return true;
   }
@@ -130,6 +196,20 @@ export interface EditorState {
   wallChainStart: Point2DMm | null;
   typedLengthBuffer: string;
   isDraggingHandle: boolean;
+  hoveringSelectedObject: boolean;
+
+  catalogItems: CatalogItem[];
+  catalogLoading: boolean;
+  placingCatalogItemId: string | null;
+  placingRotationDeg: number;
+  placingPreview: PlacingPreviewState | null;
+  bomDrawerOpen: boolean;
+  createCatalogModalOpen: boolean;
+  editingCatalogItemId: string | null;
+  measureStart: Point3DMm | null;
+  measureEnd: Point3DMm | null;
+  measureHover: Point3DMm | null;
+  activeSnapGuides: SnapGuideSegment[];
 
   toasts: ToastItem[];
 
@@ -156,6 +236,7 @@ export interface EditorState {
   setLeftTab: (tab: LeftTab) => void;
   setSelection: (selection: Selection) => void;
   setDraggingHandle: (dragging: boolean) => void;
+  setHoveringSelectedObject: (hovering: boolean) => void;
   setDisplayOption: <K extends keyof DisplaySettings>(key: K, value: DisplaySettings[K]) => void;
   setCommandPaletteOpen: (open: boolean) => void;
   setShortcutsOpen: (open: boolean) => void;
@@ -203,6 +284,49 @@ export interface EditorState {
 
   setRoomName: (roomId: string, name: string, anchor: Point2DMm) => void;
   deleteSelected: () => void;
+
+  // Catalog CRUD
+  loadCatalog: () => Promise<void>;
+  createCatalogItem: (input: CreateCatalogItemInput) => Promise<CatalogItem | null>;
+  updateCatalogItem: (id: string, patch: UpdateCatalogItemInput) => Promise<CatalogItem | null>;
+  deleteCatalogItem: (id: string) => Promise<void>;
+
+  // Placed item placement & editing
+  startPlacingCatalogItem: (catalogItemId: string) => void;
+  cancelPlacingCatalogItem: () => void;
+  rotatePlacingItem: (deltaDeg?: number) => void;
+  setPlacingPreview: (preview: PlacingPreviewState | null) => void;
+  setActiveSnapGuides: (guides: SnapGuideSegment[]) => void;
+  placeCatalogItem: (
+    catalogItemId: string,
+    position: Point2DMm,
+    overrides?: Partial<Pick<PlacedItem, 'rotationDeg' | 'elevationMm' | 'widthMm' | 'depthMm' | 'heightMm' | 'locked'>>,
+  ) => PlacedItem | null;
+  updatePlacedItem: (itemId: string, patch: PlacedItemPatch) => void;
+  movePlacedItem: (
+    itemId: string,
+    position: Point2DMm,
+    elevationMm: number,
+    rotationDeg: number,
+    pushHistory?: boolean,
+  ) => void;
+  rotatePlacedItem: (itemId: string, deltaDeg?: number) => void;
+  duplicatePlacedItem: (itemId: string) => void;
+  deletePlacedItem: (itemId: string) => void;
+
+  // Layout variants & right-edge BOM drawer
+  switchVariant: (variantId: string) => void;
+  createVariant: (name: string, duplicateFromId?: string) => void;
+  renameVariant: (variantId: string, name: string) => void;
+  deleteVariant: (variantId: string) => void;
+  setBomDrawerOpen: (open: boolean) => void;
+  openCreateCatalogModal: (editId?: string | null) => void;
+  closeCreateCatalogModal: () => void;
+
+  // 3D tape measure
+  recordMeasurePoint: (pt: Point3DMm) => void;
+  setMeasureHover: (pt: Point3DMm | null) => void;
+  clearMeasure: () => void;
 
   // Blueprint operations
   uploadBlueprintToActiveFloor: (file: File) => Promise<void>;
@@ -274,6 +398,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     showGrid: true,
     gridSnapEnabled: true,
     gridStepMm: 50,
+    showClearances: true,
   },
 
   calibration: {
@@ -286,12 +411,27 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   wallChainStart: null,
   typedLengthBuffer: '',
   isDraggingHandle: false,
+  hoveringSelectedObject: false,
+
+  catalogItems: [],
+  catalogLoading: false,
+  placingCatalogItemId: null,
+  placingRotationDeg: 0,
+  placingPreview: null,
+  bomDrawerOpen: false,
+  createCatalogModalOpen: false,
+  editingCatalogItemId: null,
+  measureStart: null,
+  measureEnd: null,
+  measureHover: null,
+  activeSnapGuides: [],
+
   toasts: [],
 
   async loadProject(id: string) {
     set({ loadingProject: true, saveError: null });
     try {
-      const loaded = await apiClient.getProject(id);
+      const loaded = ensureProjectVariants(await apiClient.getProject(id));
       set({
         project: loaded,
         loadingProject: false,
@@ -303,10 +443,22 @@ export const useEditorStore = create<EditorState>((set, get) => ({
         cameraMode: 'orbit',
         wallChainStart: null,
         typedLengthBuffer: '',
+        placingCatalogItemId: null,
+        placingPreview: null,
+        activeSnapGuides: [],
+        bomDrawerOpen: false,
+        createCatalogModalOpen: false,
+        editingCatalogItemId: null,
+        measureStart: null,
+        measureEnd: null,
+        measureHover: null,
         calibration: { active: false, p1Px: null, p2Px: null, autoDeskew: false },
         calibrationModalOpen: false,
         cameraFitTick: get().cameraFitTick + 1,
       });
+      if (get().catalogItems.length === 0) {
+        void get().loadCatalog();
+      }
     } catch (err) {
       set({ loadingProject: false });
       get().pushToast('error', err instanceof Error ? err.message : 'Could not load project.');
@@ -319,8 +471,9 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       clearTimeout(pendingSaveTimer);
       pendingSaveTimer = null;
     }
+    const normalized = ensureProjectVariants(project);
     set({
-      project,
+      project: normalized,
       loadingProject: false,
       saveState: 'saved',
       saveError: null,
@@ -332,10 +485,22 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       leftTab: options?.leftTab ?? 'floors',
       wallChainStart: null,
       typedLengthBuffer: '',
+      placingCatalogItemId: null,
+      placingPreview: null,
+      activeSnapGuides: [],
+      bomDrawerOpen: false,
+      createCatalogModalOpen: false,
+      editingCatalogItemId: null,
+      measureStart: null,
+      measureEnd: null,
+      measureHover: null,
       calibration: { active: false, p1Px: null, p2Px: null, autoDeskew: false },
       calibrationModalOpen: false,
       cameraFitTick: get().cameraFitTick + 1,
     });
+    if (get().catalogItems.length === 0) {
+      void get().loadCatalog();
+    }
   },
 
   async flushSave() {
@@ -359,10 +524,20 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     set({
       project: null,
       selection: null,
+      hoveringSelectedObject: false,
       past: [],
       future: [],
       wallChainStart: null,
       typedLengthBuffer: '',
+      placingCatalogItemId: null,
+      placingPreview: null,
+      activeSnapGuides: [],
+      bomDrawerOpen: false,
+      createCatalogModalOpen: false,
+      editingCatalogItemId: null,
+      measureStart: null,
+      measureEnd: null,
+      measureHover: null,
       calibrationModalOpen: false,
       calibration: { active: false, p1Px: null, p2Px: null, autoDeskew: false },
     });
@@ -420,11 +595,18 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   },
 
   setTool(tool) {
-    set({
+    set((s) => ({
       activeTool: tool,
+      hoveringSelectedObject: false,
       wallChainStart: null,
       typedLengthBuffer: '',
-    });
+      placingCatalogItemId: null,
+      placingPreview: null,
+      activeSnapGuides: [],
+      measureStart: tool === 'measure' ? s.measureStart : null,
+      measureEnd: tool === 'measure' ? s.measureEnd : null,
+      measureHover: tool === 'measure' ? s.measureHover : null,
+    }));
   },
 
   setCameraMode(mode) {
@@ -456,11 +638,19 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   },
 
   setSelection(selection) {
-    set({ selection });
+    set((s) => ({
+      selection,
+      hoveringSelectedObject: selection === null ? false : s.hoveringSelectedObject,
+      bomDrawerOpen: selection !== null ? false : s.bomDrawerOpen,
+    }));
   },
 
   setDraggingHandle(isDraggingHandle) {
     set({ isDraggingHandle });
+  },
+
+  setHoveringSelectedObject(hoveringSelectedObject) {
+    set({ hoveringSelectedObject });
   },
 
   setDisplayOption(key, value) {
@@ -511,6 +701,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     set({
       project: { ...project, activeFloorId: floorId },
       selection: null,
+      hoveringSelectedObject: false,
       wallChainStart: null,
       typedLengthBuffer: '',
     });
@@ -1093,10 +1284,409 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       case 'cutout':
         get().deleteSlabCutout(selection.id);
         break;
+      case 'item':
+        get().deletePlacedItem(selection.id);
+        break;
       case 'room':
         set({ selection: null });
         break;
     }
+  },
+
+  async loadCatalog() {
+    set({ catalogLoading: true });
+    try {
+      const catalogItems = await apiClient.listCatalog();
+      set({ catalogItems, catalogLoading: false });
+    } catch (err) {
+      set({ catalogLoading: false });
+      get().pushToast(
+        'error',
+        err instanceof Error ? err.message : 'Could not load personal catalog.',
+      );
+    }
+  },
+
+  async createCatalogItem(input) {
+    try {
+      const created = await apiClient.createCatalogItem(input);
+      set((s) => ({
+        catalogItems: [created, ...s.catalogItems],
+      }));
+      get().pushToast('success', `Added "${created.name}" to catalog.`);
+      return created;
+    } catch (err) {
+      get().pushToast(
+        'error',
+        err instanceof Error ? err.message : 'Could not create catalog item.',
+      );
+      return null;
+    }
+  },
+
+  async updateCatalogItem(id, patch) {
+    try {
+      const updated = await apiClient.updateCatalogItem(id, patch);
+      set((s) => ({
+        catalogItems: s.catalogItems.map((c) => (c.id === id ? updated : c)),
+      }));
+      get().pushToast('success', `Updated "${updated.name}".`);
+      return updated;
+    } catch (err) {
+      get().pushToast(
+        'error',
+        err instanceof Error ? err.message : 'Could not update catalog item.',
+      );
+      return null;
+    }
+  },
+
+  async deleteCatalogItem(id) {
+    try {
+      await apiClient.deleteCatalogItem(id);
+      set((s) => ({
+        catalogItems: s.catalogItems.filter((c) => c.id !== id),
+        placingCatalogItemId: s.placingCatalogItemId === id ? null : s.placingCatalogItemId,
+      }));
+      get().pushToast('info', 'Removed item from catalog.');
+    } catch (err) {
+      get().pushToast(
+        'error',
+        err instanceof Error ? err.message : 'Could not delete catalog item.',
+      );
+    }
+  },
+
+  startPlacingCatalogItem(catalogItemId) {
+    set({
+      placingCatalogItemId: catalogItemId,
+      placingRotationDeg: 0,
+      placingPreview: null,
+      activeTool: 'select',
+      selection: null,
+      bomDrawerOpen: false,
+      activeSnapGuides: [],
+    });
+  },
+
+  cancelPlacingCatalogItem() {
+    set({
+      placingCatalogItemId: null,
+      placingPreview: null,
+      activeSnapGuides: [],
+    });
+  },
+
+  rotatePlacingItem(deltaDeg = 90) {
+    set((s) => {
+      const nextRot = normalizeAngleDeg(s.placingRotationDeg + deltaDeg);
+      return {
+        placingRotationDeg: nextRot,
+        placingPreview: s.placingPreview ? { ...s.placingPreview, rotationDeg: nextRot } : null,
+      };
+    });
+  },
+
+  setPlacingPreview(placingPreview) {
+    set({ placingPreview });
+  },
+
+  setActiveSnapGuides(activeSnapGuides) {
+    set({ activeSnapGuides });
+  },
+
+  placeCatalogItem(catalogItemId, position, overrides = {}) {
+    const { project, catalogItems, placingRotationDeg } = get();
+    if (!project) return null;
+    const catItem = catalogItems.find((c) => c.id === catalogItemId);
+    if (!catItem) return null;
+    const activeFloor = getActiveFloorFromProject(project);
+
+    const placed = createPlacedItemFromCatalog(
+      catItem,
+      makeId('item'),
+      activeFloor.id,
+      position,
+      {
+        rotationDeg: overrides.rotationDeg ?? placingRotationDeg,
+        elevationMm: overrides.elevationMm,
+        widthMm: overrides.widthMm,
+        depthMm: overrides.depthMm,
+        heightMm: overrides.heightMm,
+        locked: overrides.locked,
+      },
+    );
+
+    get().mutateProject((p) =>
+      updateActiveVariantInProject(p, (variant) => ({
+        ...variant,
+        items: [...variant.items, placed],
+      })),
+    );
+    set({
+      placingCatalogItemId: null,
+      placingPreview: null,
+      activeSnapGuides: [],
+      selection: { kind: 'item', id: placed.id },
+      bomDrawerOpen: false,
+    });
+    return placed;
+  },
+
+  updatePlacedItem(itemId, patch) {
+    let blockedLocked = false;
+    get().mutateProject((p) =>
+      updateActiveVariantInProject(p, (variant) => ({
+        ...variant,
+        items: variant.items.map((item) => {
+          if (item.id !== itemId) return item;
+          if (item.locked && patch.locked === undefined) {
+            blockedLocked = true;
+            return item;
+          }
+          return {
+            ...item,
+            ...patch,
+            widthMm:
+              patch.widthMm !== undefined
+                ? Math.max(50, Math.round(patch.widthMm))
+                : item.widthMm,
+            depthMm:
+              patch.depthMm !== undefined
+                ? Math.max(50, Math.round(patch.depthMm))
+                : item.depthMm,
+            heightMm:
+              patch.heightMm !== undefined
+                ? Math.max(50, Math.round(patch.heightMm))
+                : item.heightMm,
+            elevationMm:
+              patch.elevationMm !== undefined
+                ? Math.max(0, Math.round(patch.elevationMm))
+                : item.elevationMm,
+            rotationDeg:
+              patch.rotationDeg !== undefined
+                ? normalizeAngleDeg(patch.rotationDeg)
+                : item.rotationDeg,
+          };
+        }),
+      })),
+    );
+    if (blockedLocked) {
+      get().pushToast('warning', 'Item is locked — unlock it in the Inspector to edit.');
+    }
+  },
+
+  movePlacedItem(itemId, position, elevationMm, rotationDeg, pushHistory = false) {
+    get().mutateProject(
+      (p) =>
+        updateActiveVariantInProject(p, (variant) => ({
+          ...variant,
+          items: variant.items.map((item) => {
+            if (item.id !== itemId || item.locked) return item;
+            return {
+              ...item,
+              position: { x: Math.round(position.x), z: Math.round(position.z) },
+              elevationMm: Math.max(0, Math.round(elevationMm)),
+              rotationDeg: normalizeAngleDeg(rotationDeg),
+            };
+          }),
+        })),
+      { pushHistory },
+    );
+  },
+
+  rotatePlacedItem(itemId, deltaDeg = 90) {
+    let blockedLocked = false;
+    get().mutateProject((p) =>
+      updateActiveVariantInProject(p, (variant) => ({
+        ...variant,
+        items: variant.items.map((item) => {
+          if (item.id !== itemId) return item;
+          if (item.locked) {
+            blockedLocked = true;
+            return item;
+          }
+          return {
+            ...item,
+            rotationDeg: normalizeAngleDeg(item.rotationDeg + deltaDeg),
+          };
+        }),
+      })),
+    );
+    if (blockedLocked) {
+      get().pushToast('warning', 'Item is locked — unlock it in the Inspector to rotate.');
+    }
+  },
+
+  duplicatePlacedItem(itemId) {
+    const project = get().project;
+    if (!project) return;
+    const activeVar = getActiveVariant(project);
+    const source = activeVar.items.find((i) => i.id === itemId);
+    if (!source) return;
+    const clone: PlacedItem = {
+      ...source,
+      id: makeId('item'),
+      position: { x: source.position.x + 250, z: source.position.z + 250 },
+      locked: false,
+      clearanceZones: { ...source.clearanceZones },
+    };
+    get().mutateProject((p) =>
+      updateActiveVariantInProject(p, (variant) => ({
+        ...variant,
+        items: [...variant.items, clone],
+      })),
+    );
+    set({ selection: { kind: 'item', id: clone.id }, bomDrawerOpen: false });
+  },
+
+  deletePlacedItem(itemId) {
+    const project = get().project;
+    if (project) {
+      const target = getActiveVariant(project).items.find((i) => i.id === itemId);
+      if (target?.locked) {
+        get().pushToast('warning', 'Item is locked — unlock it in the Inspector before deleting.');
+        return;
+      }
+    }
+    get().mutateProject((p) =>
+      updateActiveVariantInProject(p, (variant) => ({
+        ...variant,
+        items: variant.items.filter((i) => i.id !== itemId),
+      })),
+    );
+    set((s) => (s.selection?.kind === 'item' && s.selection.id === itemId ? { selection: null } : s));
+  },
+
+  switchVariant(variantId) {
+    const project = get().project;
+    if (!project) return;
+    const normalized = ensureProjectVariants(project);
+    if (!normalized.variants.some((v) => v.id === variantId)) return;
+    get().mutateProject((p) => ({
+      ...ensureProjectVariants(p),
+      activeVariantId: variantId,
+    }));
+    set((s) => ({
+      activeSnapGuides: [],
+      selection: s.selection?.kind === 'item' ? null : s.selection,
+    }));
+  },
+
+  createVariant(name, duplicateFromId) {
+    const trimmed = name.trim();
+    if (!trimmed) return;
+    const newId = makeId('var');
+    get().mutateProject((p) => {
+      const normalized = ensureProjectVariants(p);
+      const source = duplicateFromId
+        ? normalized.variants.find((v) => v.id === duplicateFromId)
+        : undefined;
+      const clonedItems: PlacedItem[] = source
+        ? source.items.map((item) => ({
+            ...item,
+            id: makeId('item'),
+            clearanceZones: { ...item.clearanceZones },
+          }))
+        : [];
+      const nextVar: LayoutVariant = {
+        id: newId,
+        name: trimmed,
+        items: clonedItems,
+      };
+      return {
+        ...normalized,
+        activeVariantId: newId,
+        variants: [...normalized.variants, nextVar],
+      };
+    });
+    set((s) => ({
+      activeSnapGuides: [],
+      selection: s.selection?.kind === 'item' ? null : s.selection,
+    }));
+    get().pushToast('success', `Switched to "${trimmed}".`);
+  },
+
+  renameVariant(variantId, name) {
+    const trimmed = name.trim();
+    if (!trimmed) return;
+    get().mutateProject((p) => {
+      const normalized = ensureProjectVariants(p);
+      return {
+        ...normalized,
+        variants: normalized.variants.map((v) =>
+          v.id === variantId ? { ...v, name: trimmed } : v,
+        ),
+      };
+    });
+  },
+
+  deleteVariant(variantId) {
+    const project = get().project;
+    if (!project) return;
+    const normalized = ensureProjectVariants(project);
+    if (normalized.variants.length <= 1) {
+      get().pushToast('warning', 'At least one layout variant is required.');
+      return;
+    }
+    const remaining = normalized.variants.filter((v) => v.id !== variantId);
+    const nextActiveId =
+      normalized.activeVariantId === variantId ? remaining[0]!.id : normalized.activeVariantId;
+    get().mutateProject((p) => {
+      const n = ensureProjectVariants(p);
+      return {
+        ...n,
+        variants: n.variants.filter((v) => v.id !== variantId),
+        activeVariantId: nextActiveId,
+      };
+    });
+    set((s) => ({
+      activeSnapGuides: [],
+      selection: s.selection?.kind === 'item' ? null : s.selection,
+    }));
+  },
+
+  setBomDrawerOpen(bomDrawerOpen) {
+    set((s) => ({
+      bomDrawerOpen,
+      selection: bomDrawerOpen ? null : s.selection,
+    }));
+  },
+
+  openCreateCatalogModal(editId = null) {
+    set({
+      createCatalogModalOpen: true,
+      editingCatalogItemId: editId ?? null,
+    });
+  },
+
+  closeCreateCatalogModal() {
+    set({
+      createCatalogModalOpen: false,
+      editingCatalogItemId: null,
+    });
+  },
+
+  recordMeasurePoint(pt) {
+    const { measureStart, measureEnd } = get();
+    const rounded: Point3DMm = {
+      x: Math.round(pt.x),
+      y: Math.round(pt.y),
+      z: Math.round(pt.z),
+    };
+    if (!measureStart || measureEnd) {
+      set({ measureStart: rounded, measureEnd: null });
+    } else {
+      set({ measureEnd: rounded });
+    }
+  },
+
+  setMeasureHover(measureHover) {
+    set({ measureHover });
+  },
+
+  clearMeasure() {
+    set({ measureStart: null, measureEnd: null, measureHover: null });
   },
 
   async uploadBlueprintToActiveFloor(file) {

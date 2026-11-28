@@ -59,7 +59,9 @@ export function SceneCameraRig() {
   const activeTool = useEditorStore((s) => s.activeTool);
   const cameraFitTick = useEditorStore((s) => s.cameraFitTick);
   const calibrationActive = useEditorStore((s) => s.calibration.active);
+  const placingCatalogItemId = useEditorStore((s) => s.placingCatalogItemId);
   const isDraggingHandle = useEditorStore((s) => s.isDraggingHandle);
+  const hoveringSelectedObject = useEditorStore((s) => s.hoveringSelectedObject);
 
   const controlsRef = useRef<OrbitControlsImpl | null>(null);
   const perspRef = useRef<THREE.PerspectiveCamera | null>(null);
@@ -189,8 +191,9 @@ export function SceneCameraRig() {
     }
   });
 
-  // Left-click acts as CAD drawing tool whenever a drawing tool or calibration is active.
-  const isDrawingMode = activeTool !== 'select' || calibrationActive;
+  // Left-click acts as CAD drawing tool whenever a drawing tool, placement, or calibration is active.
+  const isDrawingMode = activeTool !== 'select' || calibrationActive || Boolean(placingCatalogItemId);
+  const disableLeftOrbit = isDrawingMode || hoveringSelectedObject;
 
   return (
     <>
@@ -230,12 +233,12 @@ export function SceneCameraRig() {
         mouseButtons={
           cameraMode === 'top'
             ? {
-                LEFT: isDrawingMode ? undefined : THREE.MOUSE.PAN,
+                LEFT: disableLeftOrbit ? undefined : THREE.MOUSE.PAN,
                 MIDDLE: THREE.MOUSE.PAN,
                 RIGHT: THREE.MOUSE.PAN,
               }
             : {
-                LEFT: isDrawingMode ? undefined : THREE.MOUSE.ROTATE,
+                LEFT: disableLeftOrbit ? undefined : THREE.MOUSE.ROTATE,
                 MIDDLE: THREE.MOUSE.PAN,
                 RIGHT: THREE.MOUSE.PAN,
               }

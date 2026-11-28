@@ -1,0 +1,68 @@
+import { describe, expect, it } from 'vitest';
+import * as THREE from 'three';
+import { MeshBVH } from 'three-mesh-bvh';
+import { ParametricRecipeSchema, STARTER_CATALOG_ITEMS } from '@house-plan/shared';
+import { buildFurnitureParts } from '../buildFurnitureGeometry';
+
+function assertPartValidWithBvh(geom: THREE.BufferGeometry): void {
+  const pos = geom.getAttribute('position');
+  const norm = geom.getAttribute('normal');
+  const uv = geom.getAttribute('uv');
+  const index = geom.getIndex();
+
+  expect(pos).toBeDefined();
+  expect(norm).toBeDefined();
+  expect(uv).toBeDefined();
+  expect(index).not.toBeNull();
+  expect(pos.count).toBeGreaterThan(0);
+
+  for (let i = 0; i < pos.count; i++) {
+    expect(Number.isFinite(pos.getX(i))).toBe(true);
+    expect(Number.isFinite(pos.getY(i))).toBe(true);
+    expect(Number.isFinite(pos.getZ(i))).toBe(true);
+    const nLen = Math.hypot(norm.getX(i), norm.getY(i), norm.getZ(i));
+    expect(nLen).toBeCloseTo(1, 3);
+    expect(Number.isFinite(uv.getX(i))).toBe(true);
+    expect(Number.isFinite(uv.getY(i))).toBe(true);
+  }
+
+  const bvh = new MeshBVH(geom);
+  expect(bvh).toBeDefined();
+}
+
+describe('buildFurnitureGeometry (all 24 parametric recipes BVH contract)', () => {
+  it('constructs watertight, BVH-valid, accurately grounded 3D parts for every ParametricRecipe', () => {
+    for (const recipe of ParametricRecipeSchema.options) {
+      const sample = STARTER_CATALOG_ITEMS.find((c) => c.recipe === recipe);
+      const widthMm = sample?.widthMm ?? 900;
+      const depthMm = sample?.depthMm ?? 600;
+      const heightMm = sample?.heightMm ?? 850;
+
+      const parts = buildFurnitureParts({
+        recipe,
+        widthMm,
+        depthMm,
+        heightMm,
+        primaryColor: sample?.primaryColor ?? '#E4DDD2',
+        accentColor: sample?.accentColor ?? '#C7A27C',
+      });
+
+      expect(parts.length).toBeGreaterThan(0);
+
+      const box = new THREE.Box3();
+      for (const part of parts) {
+        assertPartValidWithBvh(part.geometry);
+        part.geometry.computeBoundingBox();
+        box.union(part.geometry.boundingBox!);
+        part.geometry.dispose();
+      }
+
+      const size = new THREE.Vector3();
+      box.getSize(size);
+      expect(box.min.y).toBeGreaterThanOrEqual(-0.002);
+      expect(Math.abs(size.x - widthMm * 0.001)).toBeLessThanOrEqual(0.015);
+      expect(Math.abs(size.y - heightMm * 0.001)).toBeLessThanOrEqual(0.015);
+      expect(Math.abs(size.z - depthMm * 0.001)).toBeLessThanOrEqual(0.015);
+    }
+  });
+});

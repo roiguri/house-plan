@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import {
   CheckCircle2,
   Crosshair,
@@ -9,30 +9,58 @@ import {
   Lock,
   PanelLeftClose,
   PanelLeftOpen,
+  Pencil,
   Plus,
+  Search,
   Trash2,
   Unlock,
 } from 'lucide-react';
 import {
+  CatalogCategorySchema,
   computeFloorElevationsMm,
   detectRooms,
+  evaluateFloorClearances,
   formatLength,
+  formatPriceCents,
+  getFloorPlacedItems,
+  type CatalogCategory,
 } from '@house-plan/shared';
 import { useEditorStore } from '../store/useEditorStore';
+import { CatalogThumbnail } from './CatalogThumbnail';
 import { LengthInput } from './LengthInput';
 
 function ToggleRow({
   label,
   checked,
   onChange,
+  badgeText,
+  badgeTone,
 }: {
   label: string;
   checked: boolean;
   onChange: (next: boolean) => void;
+  badgeText?: string;
+  badgeTone?: 'warning' | 'danger' | 'neutral';
 }) {
+  const badgeClass =
+    badgeTone === 'danger'
+      ? 'bg-[#C83232]/12 text-[#C83232] border-[#C83232]/25'
+      : badgeTone === 'warning'
+        ? 'bg-[#B45309]/12 text-[#B45309] border-[#B45309]/25'
+        : 'bg-[#EFECE6] text-[#57534E] border-[#E5E2DC]';
+
   return (
-    <label className="flex cursor-pointer items-center justify-between py-1 text-[12px] text-[#57534E] hover:text-[#18181B]">
-      <span>{label}</span>
+    <label className="flex cursor-pointer items-center justify-between gap-2 py-1 text-[12px] text-[#57534E] hover:text-[#18181B]">
+      <span className="flex items-center gap-1.5 truncate">
+        <span>{label}</span>
+        {badgeText && (
+          <span
+            className={`font-mono-num rounded border px-1.5 py-0.2 text-[10px] font-semibold ${badgeClass}`}
+          >
+            {badgeText}
+          </span>
+        )}
+      </span>
       <button
         type="button"
         role="switch"
@@ -72,6 +100,17 @@ export function LeftSidebar() {
   const startCalibration = useEditorStore((s) => s.startCalibration);
   const cancelCalibration = useEditorStore((s) => s.cancelCalibration);
 
+  const catalogItems = useEditorStore((s) => s.catalogItems);
+  const catalogLoading = useEditorStore((s) => s.catalogLoading);
+  const placingCatalogItemId = useEditorStore((s) => s.placingCatalogItemId);
+  const startPlacingCatalogItem = useEditorStore((s) => s.startPlacingCatalogItem);
+  const cancelPlacingCatalogItem = useEditorStore((s) => s.cancelPlacingCatalogItem);
+  const openCreateCatalogModal = useEditorStore((s) => s.openCreateCatalogModal);
+  const deleteCatalogItem = useEditorStore((s) => s.deleteCatalogItem);
+
+  const [catalogQuery, setCatalogQuery] = useState('');
+  const [catalogCategory, setCatalogCategory] = useState<'all' | CatalogCategory>('all');
+
   const sortedFloors = useMemo(() => {
     if (!project) return [];
     return [...project.floors].sort((a, b) => b.levelIndex - a.levelIndex);
@@ -81,6 +120,30 @@ export function LeftSidebar() {
     () => (project ? computeFloorElevationsMm(project.floors) : new Map<string, number>()),
     [project],
   );
+
+  const filteredCatalog = useMemo(() => {
+    const q = catalogQuery.trim().toLowerCase();
+    return catalogItems.filter((item) => {
+      if (catalogCategory !== 'all' && item.category !== catalogCategory) return false;
+      if (!q) return true;
+      const hay = `${item.name} ${item.brand ?? ''} ${item.store ?? ''} ${item.tags.join(' ')}`.toLowerCase();
+      return hay.includes(q);
+    });
+  }, [catalogItems, catalogQuery, catalogCategory]);
+
+  const activeFloorForBadge =
+    project?.floors.find((f) => f.id === project.activeFloorId) ?? project?.floors[0] ?? null;
+
+  const clearanceSummary = useMemo(() => {
+    if (!project || !activeFloorForBadge) return { count: 0, hasError: false };
+    const items = getFloorPlacedItems(project, activeFloorForBadge.id);
+    if (items.length === 0) return { count: 0, hasError: false };
+    const issues = evaluateFloorClearances(activeFloorForBadge, items);
+    return {
+      count: issues.length,
+      hasError: issues.some((i) => i.severity === 'error'),
+    };
+  }, [project, activeFloorForBadge]);
 
   if (!project) return null;
 
@@ -103,16 +166,19 @@ export function LeftSidebar() {
   const activeFloor =
     project.floors.find((f) => f.id === project.activeFloorId) ?? project.floors[0]!;
   const bp = activeFloor.blueprint;
+  const placingItem = placingCatalogItemId
+    ? catalogItems.find((c) => c.id === placingCatalogItemId) ?? null
+    : null;
 
   return (
     <aside className="z-20 flex h-full w-[260px] shrink-0 flex-col border-r border-[#E5E2DC] bg-[#F7F6F3]">
       {/* Segmented Workspace Tabs + Collapse button */}
       <div className="flex items-center gap-1.5 border-b border-[#E5E2DC] px-3 py-2.5">
-        <div className="grid flex-1 grid-cols-2 gap-0.5 rounded-lg bg-[#EFECE6] p-0.5">
+        <div className="grid flex-1 grid-cols-3 gap-0.5 rounded-lg bg-[#EFECE6] p-0.5">
           <button
             type="button"
             onClick={() => setLeftTab('floors')}
-            className={`rounded-md py-1 text-[12px] font-medium transition-all ${
+            className={`rounded-md py-1 text-[11.5px] font-medium transition-all ${
               leftTab === 'floors'
                 ? 'bg-[#FFFFFF] text-[#18181B] shadow-xs'
                 : 'text-[#57534E] hover:text-[#18181B]'
@@ -123,13 +189,24 @@ export function LeftSidebar() {
           <button
             type="button"
             onClick={() => setLeftTab('blueprint')}
-            className={`rounded-md py-1 text-[12px] font-medium transition-all ${
+            className={`rounded-md py-1 text-[11.5px] font-medium transition-all ${
               leftTab === 'blueprint'
                 ? 'bg-[#FFFFFF] text-[#18181B] shadow-xs'
                 : 'text-[#57534E] hover:text-[#18181B]'
             }`}
           >
             Blueprint
+          </button>
+          <button
+            type="button"
+            onClick={() => setLeftTab('catalog')}
+            className={`rounded-md py-1 text-[11.5px] font-medium transition-all ${
+              leftTab === 'catalog'
+                ? 'bg-[#FFFFFF] text-[#18181B] shadow-xs'
+                : 'text-[#57534E] hover:text-[#18181B]'
+            }`}
+          >
+            Catalog
           </button>
         </div>
         <button
@@ -145,7 +222,142 @@ export function LeftSidebar() {
 
       {/* Scrollable Active Tab Content */}
       <div className="flex-1 overflow-y-auto px-3 py-3">
-        {leftTab === 'floors' ? (
+        {leftTab === 'catalog' ? (
+          <div className="space-y-2.5">
+            <div className="relative">
+              <Search className="pointer-events-none absolute top-2 left-2.5 h-3.5 w-3.5 text-[#8C877E]" />
+              <input
+                type="text"
+                value={catalogQuery}
+                onChange={(e) => setCatalogQuery(e.target.value)}
+                placeholder="Search catalog…"
+                aria-label="Search catalog"
+                className="w-full rounded-lg border border-[#E5E2DC] bg-[#FFFFFF] py-1.5 pr-2.5 pl-7 text-[12px] text-[#18181B] placeholder:text-[#8C877E] focus:border-[#2F5FD0] focus:outline-none"
+              />
+            </div>
+
+            <div className="flex gap-1 overflow-x-auto pb-1">
+              <button
+                type="button"
+                onClick={() => setCatalogCategory('all')}
+                className={`shrink-0 rounded-full px-2.5 py-0.5 text-[11px] font-medium transition-colors ${
+                  catalogCategory === 'all'
+                    ? 'bg-[#1C1917] text-white'
+                    : 'border border-[#E5E2DC] bg-[#FFFFFF] text-[#57534E] hover:text-[#18181B]'
+                }`}
+              >
+                All
+              </button>
+              {CatalogCategorySchema.options.map((cat) => (
+                <button
+                  key={cat}
+                  type="button"
+                  onClick={() => setCatalogCategory(cat)}
+                  className={`shrink-0 rounded-full px-2.5 py-0.5 text-[11px] font-medium capitalize transition-colors ${
+                    catalogCategory === cat
+                      ? 'bg-[#1C1917] text-white'
+                      : 'border border-[#E5E2DC] bg-[#FFFFFF] text-[#57534E] hover:text-[#18181B]'
+                  }`}
+                >
+                  {cat}
+                </button>
+              ))}
+            </div>
+
+            <button
+              type="button"
+              onClick={() => openCreateCatalogModal(null)}
+              className="flex w-full items-center justify-center gap-1.5 rounded-lg bg-[#1C1917] py-1.5 text-[12px] font-medium text-white transition-colors hover:bg-[#2F2A27]"
+            >
+              <Plus className="h-3.5 w-3.5" />
+              Create Item
+            </button>
+
+            {placingItem && (
+              <div className="flex items-center justify-between gap-2 rounded-lg border border-[#1E7F5C]/30 bg-[#1E7F5C]/10 px-2.5 py-1.5 text-[11px] text-[#1E7F5C]">
+                <span className="truncate font-medium">
+                  Placing {placingItem.name} · R Rotate
+                </span>
+                <button
+                  type="button"
+                  onClick={cancelPlacingCatalogItem}
+                  className="shrink-0 font-semibold underline"
+                >
+                  Cancel
+                </button>
+              </div>
+            )}
+
+            {catalogLoading ? (
+              <div className="py-6 text-center text-[12px] text-[#8C877E]">
+                Loading catalog…
+              </div>
+            ) : filteredCatalog.length === 0 ? (
+              <div className="rounded-lg border border-dashed border-[#D4D0C7] p-4 text-center text-[12px] text-[#57534E]">
+                No catalog items match your search.
+              </div>
+            ) : (
+              <div className="grid grid-cols-2 gap-1.5">
+                {filteredCatalog.map((item) => {
+                  const isPlacing = placingCatalogItemId === item.id;
+                  return (
+                    <div
+                      key={item.id}
+                      className={`group relative flex flex-col rounded-xl border p-2 transition-all ${
+                        isPlacing
+                          ? 'border-[#1E7F5C] bg-[#FFFFFF] ring-1 ring-[#1E7F5C]'
+                          : 'border-[#E5E2DC] bg-[#FFFFFF] hover:border-[#2F5FD0]'
+                      }`}
+                    >
+                      <button
+                        type="button"
+                        onClick={() => startPlacingCatalogItem(item.id)}
+                        className="flex flex-1 flex-col items-start text-left"
+                      >
+                        <div className="mb-1.5 flex h-[68px] w-full items-center justify-center rounded-lg border border-[#E5E2DC]/70 bg-[#F7F6F3] p-1 text-[#57534E]">
+                          <CatalogThumbnail item={item} alt={item.name} />
+                        </div>
+                        <span className="line-clamp-1 w-full text-[11.5px] font-semibold text-[#18181B]">
+                          {item.name}
+                        </span>
+                        <span className="font-mono-num mt-0.5 text-[10px] text-[#57534E]">
+                          {Math.round(item.widthMm / 10)}×{Math.round(item.depthMm / 10)}×
+                          {Math.round(item.heightMm / 10)} cm
+                        </span>
+                        {item.priceCents !== undefined && (
+                          <span className="font-mono-num mt-1 rounded bg-[#F7F6F3] px-1.5 py-0.2 text-[10px] font-semibold text-[#18181B]">
+                            {formatPriceCents(item.priceCents, item.currency)}
+                          </span>
+                        )}
+                      </button>
+
+                      {!item.isBuiltIn && (
+                        <div className="absolute top-1.5 right-1.5 hidden items-center gap-0.5 rounded bg-[#FFFFFF]/95 p-0.5 shadow-xs group-hover:flex">
+                          <button
+                            type="button"
+                            title="Edit catalog item"
+                            onClick={() => openCreateCatalogModal(item.id)}
+                            className="rounded p-0.5 text-[#57534E] hover:text-[#2F5FD0]"
+                          >
+                            <Pencil className="h-3 w-3" />
+                          </button>
+                          <button
+                            type="button"
+                            title="Delete catalog item"
+                            onClick={() => void deleteCatalogItem(item.id)}
+                            className="rounded p-0.5 text-[#57534E] hover:text-[#C83232]"
+                          >
+                            <Trash2 className="h-3 w-3" />
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        ) : leftTab === 'floors' ? (
           <div className="space-y-4">
             <div className="flex items-center justify-between">
               <span className="text-[11px] font-semibold tracking-[0.06em] text-[#57534E] uppercase">
@@ -431,6 +643,17 @@ export function LeftSidebar() {
           Display
         </div>
         <ToggleRow
+          label="Clearance Alerts"
+          checked={display.showClearances}
+          onChange={(v) => setDisplayOption('showClearances', v)}
+          badgeText={
+            clearanceSummary.count > 0
+              ? `${clearanceSummary.count} ${clearanceSummary.count === 1 ? 'warn' : 'warns'}`
+              : undefined
+          }
+          badgeTone={clearanceSummary.hasError ? 'danger' : 'warning'}
+        />
+        <ToggleRow
           label="Ghost Floor Below"
           checked={display.ghostFloorBelow}
           onChange={(v) => setDisplayOption('ghostFloorBelow', v)}
@@ -456,25 +679,35 @@ export function LeftSidebar() {
           onChange={(v) => setDisplayOption('gridSnapEnabled', v)}
         />
         {display.gridSnapEnabled && (
-          <div className="mt-1 grid grid-cols-3 gap-1 rounded-md bg-[#EFECE6] p-0.5">
-            {[
-              { mm: 50, label: '5 cm' },
-              { mm: 100, label: '10 cm' },
-              { mm: 250, label: '25 cm' },
-            ].map((step) => (
-              <button
-                key={step.mm}
-                type="button"
-                onClick={() => setDisplayOption('gridStepMm', step.mm)}
-                className={`font-mono-num rounded py-0.5 text-[11px] font-medium transition-colors ${
-                  display.gridStepMm === step.mm
-                    ? 'bg-[#FFFFFF] text-[#18181B] shadow-xs'
-                    : 'text-[#57534E] hover:text-[#18181B]'
-                }`}
-              >
-                {step.label}
-              </button>
-            ))}
+          <div
+            className="mt-1 ml-1 border-l-2 border-[#E5E2DC] pl-2.5"
+            title="Rounds drawn walls and placed/moved furniture to this increment when Grid Snap is on (hold Shift for free move)"
+          >
+            <div className="mb-1 flex items-center justify-between text-[10.5px] font-medium text-[#57534E]">
+              <span>Snap Step</span>
+              <span className="text-[10px] text-[#8C877E]">Shift = Free</span>
+            </div>
+            <div className="grid grid-cols-3 gap-1 rounded-md bg-[#EFECE6] p-0.5">
+              {[
+                { mm: 50, label: '5 cm' },
+                { mm: 100, label: '10 cm' },
+                { mm: 250, label: '25 cm' },
+              ].map((step) => (
+                <button
+                  key={step.mm}
+                  type="button"
+                  title={`Snap increment: ${step.label} (hold Shift for free move)`}
+                  onClick={() => setDisplayOption('gridStepMm', step.mm)}
+                  className={`font-mono-num rounded py-0.5 text-[11px] font-medium transition-colors ${
+                    display.gridStepMm === step.mm
+                      ? 'bg-[#FFFFFF] text-[#18181B] shadow-xs'
+                      : 'text-[#57534E] hover:text-[#18181B]'
+                  }`}
+                >
+                  {step.label}
+                </button>
+              ))}
+            </div>
           </div>
         )}
       </div>

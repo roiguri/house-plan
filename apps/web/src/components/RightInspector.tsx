@@ -2,6 +2,8 @@ import { useMemo } from 'react';
 import {
   AlertTriangle,
   CheckCircle2,
+  Copy,
+  ExternalLink,
   FlipHorizontal,
   FlipVertical,
   Lock,
@@ -12,9 +14,13 @@ import {
 } from 'lucide-react';
 import {
   computeStairMetrics,
+  computeVariantBom,
   detectRooms,
   formatArea,
   formatLength,
+  formatPriceCents,
+  getActiveVariant,
+  getFloorPlacedItems,
   wallAngleDeg,
   wallLengthMm,
   type WallKind,
@@ -35,6 +41,12 @@ export function RightInspector() {
   const deleteStair = useEditorStore((s) => s.deleteStair);
   const updateSlabCutout = useEditorStore((s) => s.updateSlabCutout);
   const deleteSlabCutout = useEditorStore((s) => s.deleteSlabCutout);
+  const updatePlacedItem = useEditorStore((s) => s.updatePlacedItem);
+  const rotatePlacedItem = useEditorStore((s) => s.rotatePlacedItem);
+  const duplicatePlacedItem = useEditorStore((s) => s.duplicatePlacedItem);
+  const deletePlacedItem = useEditorStore((s) => s.deletePlacedItem);
+  const openCreateCatalogModal = useEditorStore((s) => s.openCreateCatalogModal);
+  const catalogItems = useEditorStore((s) => s.catalogItems);
   const setRoomName = useEditorStore((s) => s.setRoomName);
 
   const activeFloor =
@@ -70,8 +82,12 @@ export function RightInspector() {
       : null;
   const selectedRoom =
     selection.kind === 'room' ? rooms.find((r) => r.id === selection.id) ?? null : null;
+  const selectedItem =
+    selection.kind === 'item'
+      ? getFloorPlacedItems(project, activeFloor.id).find((i) => i.id === selection.id) ?? null
+      : null;
 
-  if (!selectedWall && !selectedOpening && !selectedStair && !selectedCutout && !selectedRoom) {
+  if (!selectedWall && !selectedOpening && !selectedStair && !selectedCutout && !selectedRoom && !selectedItem) {
     return null;
   }
 
@@ -87,9 +103,11 @@ export function RightInspector() {
         ? 'Staircase'
         : selectedCutout
           ? 'Slab Cutout'
-          : 'Room Details';
+          : selectedItem
+            ? selectedItem.name
+            : 'Room Details';
 
-  const lockableItem = selectedWall ?? selectedOpening ?? selectedStair ?? selectedCutout;
+  const lockableItem = selectedWall ?? selectedOpening ?? selectedStair ?? selectedCutout ?? selectedItem;
   const isLocked = lockableItem?.locked === true;
 
   const handleToggleLock = () => {
@@ -97,6 +115,7 @@ export function RightInspector() {
     else if (selectedOpening) updateOpening(selectedOpening.id, { locked: !isLocked });
     else if (selectedStair) updateStair(selectedStair.id, { locked: !isLocked });
     else if (selectedCutout) updateSlabCutout(selectedCutout.id, { locked: !isLocked });
+    else if (selectedItem) updatePlacedItem(selectedItem.id, { locked: !isLocked });
   };
 
   return (
@@ -656,6 +675,171 @@ export function RightInspector() {
             </div>
           </div>
         )}
+
+        {selectedItem && (() => {
+          const activeVariant = getActiveVariant(project);
+          const bom = computeVariantBom(activeVariant);
+          const matchingLine = bom.lines.find((line) => line.itemIds.includes(selectedItem.id));
+          const hasCatalogEntry = catalogItems.some((c) => c.id === selectedItem.catalogItemId);
+
+          return (
+            <>
+              <div className="flex items-center gap-1.5">
+                <span className="rounded border border-[#E5E2DC] bg-[#F7F6F3] px-2 py-0.5 text-[10.5px] font-semibold capitalize text-[#57534E]">
+                  {selectedItem.category}
+                </span>
+                <span className="rounded border border-[#E5E2DC] bg-[#F7F6F3] px-2 py-0.5 text-[10.5px] font-medium capitalize text-[#8C877E]">
+                  {selectedItem.mountType}
+                </span>
+              </div>
+
+              <div className="space-y-2.5 border-t border-[#E5E2DC] pt-3.5">
+                <div className="text-[11px] font-semibold tracking-[0.06em] text-[#57534E] uppercase">
+                  Dimensions &amp; Pose
+                </div>
+                <LengthInput
+                  label="Width (X)"
+                  valueMm={selectedItem.widthMm}
+                  unitSystem={unit}
+                  minMm={100}
+                  maxMm={6000}
+                  stepMm={10}
+                  disabled={isLocked}
+                  onChangeMm={(mm) => updatePlacedItem(selectedItem.id, { widthMm: mm })}
+                />
+                <LengthInput
+                  label="Depth (Z)"
+                  valueMm={selectedItem.depthMm}
+                  unitSystem={unit}
+                  minMm={100}
+                  maxMm={4000}
+                  stepMm={10}
+                  disabled={isLocked}
+                  onChangeMm={(mm) => updatePlacedItem(selectedItem.id, { depthMm: mm })}
+                />
+                <LengthInput
+                  label="Height (Y)"
+                  valueMm={selectedItem.heightMm}
+                  unitSystem={unit}
+                  minMm={100}
+                  maxMm={3500}
+                  stepMm={10}
+                  disabled={isLocked}
+                  onChangeMm={(mm) => updatePlacedItem(selectedItem.id, { heightMm: mm })}
+                />
+                <LengthInput
+                  label="Elevation"
+                  valueMm={selectedItem.elevationMm}
+                  unitSystem={unit}
+                  minMm={0}
+                  maxMm={2700}
+                  stepMm={10}
+                  disabled={isLocked}
+                  onChangeMm={(mm) => updatePlacedItem(selectedItem.id, { elevationMm: mm })}
+                />
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[12px] font-medium text-[#57534E]">Rotation (°)</span>
+                  <div className="flex items-center gap-1">
+                    <input
+                      type="number"
+                      step="15"
+                      disabled={isLocked}
+                      value={Math.round(selectedItem.rotationDeg)}
+                      onChange={(e) =>
+                        updatePlacedItem(selectedItem.id, {
+                          rotationDeg: Number(e.target.value) || 0,
+                        })
+                      }
+                      className="font-mono-num w-[76px] rounded-md border border-[#E5E2DC] bg-[#F7F6F3] px-2 py-1 text-right text-[12.5px] font-medium text-[#18181B] disabled:cursor-not-allowed disabled:opacity-55"
+                    />
+                    <button
+                      type="button"
+                      disabled={isLocked}
+                      onClick={() => rotatePlacedItem(selectedItem.id, 90)}
+                      title="Rotate 90° (R)"
+                      aria-label="Rotate 90 degrees"
+                      className="rounded-md border border-[#E5E2DC] bg-[#F7F6F3] p-1.5 text-[#18181B] hover:bg-[#EFECE6] disabled:cursor-not-allowed disabled:opacity-55"
+                    >
+                      <RotateCw className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              <div className="space-y-2 rounded-xl border border-[#E5E2DC] bg-[#F7F6F3]/75 p-3">
+                <div className="flex items-center justify-between">
+                  <span className="text-[10.5px] font-semibold tracking-[0.06em] text-[#57534E] uppercase">
+                    Shopping &amp; BOM
+                  </span>
+                  <span className="h-2 w-2 rounded-full bg-[#1E7F5C]" />
+                </div>
+                <div className="flex items-baseline justify-between">
+                  <span className="font-mono-num text-[15px] font-semibold text-[#18181B]">
+                    {selectedItem.priceCents !== undefined
+                      ? formatPriceCents(selectedItem.priceCents, selectedItem.currency)
+                      : '—'}
+                  </span>
+                  <span className="font-mono-num text-[11px] font-medium text-[#57534E]">
+                    Qty: {matchingLine?.quantity ?? 1}
+                  </span>
+                </div>
+                {(selectedItem.store || selectedItem.brand) && (
+                  <div className="text-[11.5px] text-[#57534E]">
+                    <div className="text-[10px] text-[#8C877E]">Supplier</div>
+                    <div className="font-medium text-[#18181B]">
+                      {selectedItem.store ?? selectedItem.brand}
+                    </div>
+                  </div>
+                )}
+                {selectedItem.productUrl && (
+                  <a
+                    href={selectedItem.productUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center gap-1 text-[11.5px] font-medium text-[#2F5FD0] hover:underline"
+                  >
+                    Product Link
+                    <ExternalLink className="h-3 w-3" />
+                  </a>
+                )}
+                {selectedItem.materialSpec && (
+                  <div className="border-t border-[#E5E2DC]/70 pt-1.5 text-[11px] text-[#57534E]">
+                    {selectedItem.materialSpec}
+                  </div>
+                )}
+                {hasCatalogEntry && (
+                  <button
+                    type="button"
+                    onClick={() => openCreateCatalogModal(selectedItem.catalogItemId)}
+                    className="mt-1 text-[11px] font-medium text-[#2F5FD0] hover:underline"
+                  >
+                    Edit Catalog Spec →
+                  </button>
+                )}
+              </div>
+
+              <div className="grid grid-cols-2 gap-2 border-t border-[#E5E2DC] pt-3.5">
+                <button
+                  type="button"
+                  onClick={() => duplicatePlacedItem(selectedItem.id)}
+                  className="flex items-center justify-center gap-1.5 rounded-lg border border-[#E5E2DC] bg-[#F7F6F3] py-2 text-[12px] font-medium text-[#18181B] hover:bg-[#EFECE6]"
+                >
+                  <Copy className="h-3.5 w-3.5" />
+                  Duplicate
+                </button>
+                <button
+                  type="button"
+                  disabled={isLocked}
+                  onClick={() => deletePlacedItem(selectedItem.id)}
+                  className="flex items-center justify-center gap-1.5 rounded-lg border border-[#C83232]/25 bg-[#C83232]/8 py-2 text-[12px] font-medium text-[#C83232] hover:bg-[#C83232]/15 disabled:cursor-not-allowed disabled:opacity-45"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                  Delete
+                </button>
+              </div>
+            </>
+          );
+        })()}
       </div>
     </aside>
   );

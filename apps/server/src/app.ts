@@ -5,6 +5,7 @@ import Fastify, { type FastifyInstance } from 'fastify';
 import type Database from 'better-sqlite3';
 import { ensureAssetDirs, loadConfig } from './config.js';
 import { openDatabase } from './db/database.js';
+import { registerCatalogRoutes, seedStarterCatalog } from './routes/catalog.js';
 import { registerProjectRoutes } from './routes/projects.js';
 
 export interface BuildServerOptions {
@@ -26,6 +27,7 @@ export async function buildServer(options: BuildServerOptions = {}): Promise<App
 
   ensureAssetDirs(assetsDir);
   const db = openDatabase(dbPath);
+  seedStarterCatalog(db);
 
   const app = Fastify({
     logger: options.logger ?? false,
@@ -45,6 +47,7 @@ export async function buildServer(options: BuildServerOptions = {}): Promise<App
   });
 
   registerProjectRoutes(app, db, assetsDir);
+  registerCatalogRoutes(app, db);
 
   app.addHook('onClose', async () => {
     db.close();

@@ -6,6 +6,8 @@ import { ProjectsDashboard } from './components/ProjectsDashboard';
 import { TopToolbar } from './components/TopToolbar';
 import { LeftSidebar } from './components/LeftSidebar';
 import { RightInspector } from './components/RightInspector';
+import { BomDrawer } from './components/BomDrawer';
+import { CreateCatalogItemModal } from './components/CreateCatalogItemModal';
 import { CalibrationModal } from './components/CalibrationModal';
 import { BottomHintBar } from './components/BottomHintBar';
 import { EmptyCanvasOverlay } from './components/EmptyCanvasOverlay';
@@ -60,6 +62,12 @@ function StudioWorkspace() {
           store.setCommandPaletteOpen(false);
         } else if (store.shortcutsOpen) {
           store.setShortcutsOpen(false);
+        } else if (store.createCatalogModalOpen) {
+          store.closeCreateCatalogModal();
+        } else if (store.placingCatalogItemId) {
+          store.cancelPlacingCatalogItem();
+        } else if (store.activeTool === 'measure' && store.measureStart) {
+          store.clearMeasure();
         } else if (store.calibration.active || store.calibrationModalOpen) {
           store.cancelCalibration();
         } else if (store.wallChainStart) {
@@ -68,6 +76,8 @@ function StudioWorkspace() {
           store.setTool('select');
         } else if (store.selection) {
           store.setSelection(null);
+        } else if (store.bomDrawerOpen) {
+          store.setBomDrawerOpen(false);
         } else if (store.zenMode) {
           store.setZenMode(false);
         }
@@ -110,7 +120,16 @@ function StudioWorkspace() {
           store.setTool('wall');
           break;
         case 'r':
-          store.setTool('room');
+          if (store.placingCatalogItemId) {
+            store.rotatePlacingItem(90);
+          } else if (store.selection?.kind === 'item') {
+            store.rotatePlacedItem(store.selection.id, 90);
+          } else {
+            store.setTool('room');
+          }
+          break;
+        case 'm':
+          store.setTool('measure');
           break;
         case 'd':
           store.setTool('door');
@@ -166,10 +185,12 @@ function StudioWorkspace() {
         </main>
 
         {!zenMode && <RightInspector />}
+        {!zenMode && <BomDrawer />}
       </div>
 
       <CommandPalette />
       <ShortcutsModal />
+      <CreateCatalogItemModal />
     </div>
   );
 }

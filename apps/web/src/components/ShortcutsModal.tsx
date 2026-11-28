@@ -3,16 +3,15 @@ import { useEditorStore } from '../store/useEditorStore';
 
 const SHORTCUT_GROUPS = [
   {
-    title: 'Drawing Tools',
+    title: 'Drawing & CAD Tools',
     items: [
       ['Select Tool', 'V'],
       ['Draw Wall (Type length + Enter)', 'W'],
-      ['Draw Room Rectangle', 'R'],
-      ['Place Door', 'D'],
-      ['Place Window', 'N'],
-      ['Place Straight Stair', 'S'],
-      ['Place Slab Cutout', 'C'],
-      ['Constrain Angle (15°)', 'Hold Shift'],
+      ['Draw Room Rectangle / Rotate Item', 'R'],
+      ['Place Door / Window', 'D / N'],
+      ['Place Stair / Slab Cutout', 'S / C'],
+      ['3D Tape Measure', 'M'],
+      ['Free Move / 15° Angle', 'Hold Shift'],
     ],
   },
   {

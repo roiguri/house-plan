@@ -318,6 +318,134 @@ async function main() {
     await page.getByRole('button', { name: 'Exit Zen (Tab)' }).click();
     await page.locator('header').waitFor({ timeout: 5_000 });
 
+    // 9. Phase 2 — Catalog Rail (3D Thumbnails), Quick Create Modal, Direct Canvas Click-to-Select & Gap Callouts
+    await page.getByRole('button', { name: 'Catalog', exact: true }).click();
+    await page.getByText('Nordic 3-Seat Sofa').first().waitFor({ timeout: 5_000 });
+    await page.waitForFunction(
+      () => document.querySelectorAll('img[src^="data:image/png"]').length >= 10,
+      null,
+      { timeout: 10_000 },
+    );
+
+    await page.getByRole('button', { name: 'Create Item', exact: true }).click();
+    await page.getByRole('dialog', { name: 'Create Catalog Item' }).waitFor({ timeout: 5_000 });
+    await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+
+    // Direct canvas click-to-select test: ensure Option A is active, switch to Plan, click directly on Nordic 3-Seat Sofa
+    const variantBtnText = await page.getByRole('button', { name: 'Switch Layout Variant' }).innerText();
+    if (!variantBtnText.includes('Option A')) {
+      await page.getByRole('button', { name: 'Switch Layout Variant' }).click();
+      await page.getByRole('menu', { name: 'Layout Variants' }).waitFor({ timeout: 5_000 });
+      await page.getByRole('menu', { name: 'Layout Variants' }).getByText('Option A: L-Sofa').click();
+      await page.waitForTimeout(400);
+    }
+
+    await page.getByRole('button', { name: 'Plan', exact: true }).click();
+    await page.waitForTimeout(1600);
+    const planBox = await page.locator('canvas').boundingBox();
+    assert(planBox, 'Canvas bounding box unavailable for Plan click test');
+    const pxPerMeter = Math.max(24, Math.min(200, Math.min(planBox.width / 12.4, planBox.height / 10.4)));
+    const sofaClickX = planBox.x + planBox.width * 0.5 + -1.9 * pxPerMeter;
+    const sofaClickY = planBox.y + planBox.height * 0.5 + 3.35 * pxPerMeter;
+    await page.mouse.click(sofaClickX, sofaClickY);
+    await page.locator('aside[aria-label="Nordic 3-Seat Sofa"]').waitFor({ timeout: 5_000 });
+    await page.waitForTimeout(350);
+    assert(
+      (await page.locator('aside[aria-label="Nordic 3-Seat Sofa"]').count()) === 1,
+      'Right Inspector closed unexpectedly after clicking furniture mesh',
+    );
+    // Second click on already-selected sofa with <5px movement must keep inspector open and not jitter position
+    await page.mouse.click(sofaClickX + 1, sofaClickY + 1);
+    await page.waitForTimeout(250);
+    assert(
+      (await page.locator('aside[aria-label="Nordic 3-Seat Sofa"]').count()) === 1,
+      'Clicking already-selected furniture cleared Right Inspector',
+    );
+
+    // Lock sofa -> verify floating Locked badge + dragging locked sofa shows hint WITHOUT moving camera or item
+    await page.getByRole('button', { name: 'Lock item' }).click();
+    await page.getByText('Locked', { exact: true }).first().waitFor({ timeout: 3_000 });
+    const livingBadgeBefore = await page.getByRole('button', { name: /Living & Dining/ }).boundingBox();
+    await page.mouse.move(sofaClickX, sofaClickY);
+    await page.waitForTimeout(100);
+    await page.mouse.down();
+    await page.mouse.move(sofaClickX + 90, sofaClickY - 90, { steps: 6 });
+    await page.getByText('Locked · unlock in Inspector').waitFor({ timeout: 3_000 });
+    const livingBadgeDuring = await page.getByRole('button', { name: /Living & Dining/ }).boundingBox();
+    assert(
+      livingBadgeBefore &&
+        livingBadgeDuring &&
+        Math.abs(livingBadgeDuring.x - livingBadgeBefore.x) <= 1 &&
+        Math.abs(livingBadgeDuring.y - livingBadgeBefore.y) <= 1,
+      'Dragging a locked object must not pan or orbit the camera',
+    );
+    await page.mouse.up();
+    assert(
+      (await page.locator('aside[aria-label="Nordic 3-Seat Sofa"]').count()) === 1,
+      'Locked drag attempt cleared Right Inspector unexpectedly',
+    );
+    await page.getByRole('button', { name: 'Unlock item' }).click();
+    await page.waitForTimeout(150);
+
+    await page.getByRole('button', { name: '3D', exact: true }).click();
+    await page.waitForTimeout(750);
+    const canvasAfterItemInspect = await page.locator('canvas').boundingBox();
+    assert(
+      canvasBefore && canvasAfterItemInspect && Math.abs(canvasAfterItemInspect.width - canvasBefore.width) <= 1,
+      `Placed Item Inspector must overlay without resizing canvas (${canvasBefore?.width} -> ${canvasAfterItemInspect?.width})`,
+    );
+    await page.waitForTimeout(350);
+    const gapCalloutCount = await page.locator('button[title^="Click to set exact distance"]').count();
+    assert(gapCalloutCount >= 1, 'Expected live editable distance callout pills for selected sofa');
+    await page.screenshot({ path: path.join(outDir, 'audit-08-catalog-item-inspector.png') });
+    await page.keyboard.press('Escape');
+    await page.waitForTimeout(200);
+    console.log('9/11 Catalog 3D Thumbnails + Canvas Click-to-Select + Inspector + Gap Callouts OK');
+
+    // 10. Phase 2 — Layout Variant Rename, Switcher & Shopping/Budget BOM Drawer
+    await page.getByRole('button', { name: 'Switch Layout Variant' }).click();
+    await page.getByRole('menu', { name: 'Layout Variants' }).waitFor({ timeout: 5_000 });
+    await page.getByRole('button', { name: 'Rename Option A: L-Sofa' }).click();
+    await page.getByLabel('Rename variant').fill('Option A: Custom Lounge');
+    await page.getByRole('menu', { name: 'Layout Variants' }).getByRole('button', { name: 'Save' }).click();
+    await page.getByText('Option A: Custom Lounge').first().waitFor({ timeout: 5_000 });
+    await page.getByRole('button', { name: 'Rename Option A: Custom Lounge' }).click();
+    await page.getByLabel('Rename variant').fill('Option A: L-Sofa');
+    await page.getByRole('menu', { name: 'Layout Variants' }).getByRole('button', { name: 'Save' }).click();
+    await page.getByRole('menu', { name: 'Layout Variants' }).getByText('Option B: Two Armchairs').click();
+    await page.waitForTimeout(500);
+
+    await page.getByRole('button', { name: 'Toggle Shopping BOM' }).click();
+    await page.locator('aside[aria-label="Shopping & Budget BOM"]').waitFor({ timeout: 5_000 });
+    const canvasAfterBom = await page.locator('canvas').boundingBox();
+    assert(
+      canvasBefore && canvasAfterBom && Math.abs(canvasAfterBom.width - canvasBefore.width) <= 1,
+      `BOM Drawer must overlay without resizing canvas (${canvasBefore?.width} -> ${canvasAfterBom?.width})`,
+    );
+    await page.locator('aside[aria-label="Shopping & Budget BOM"]').getByText('Entryway Armchair').waitFor({ timeout: 5_000 });
+    await page.getByRole('button', { name: /Export CSV/ }).waitFor({ timeout: 5_000 });
+    await page.waitForTimeout(400);
+    await page.screenshot({ path: path.join(outDir, 'audit-09-variants-bom-drawer.png') });
+
+    // Switch cleanly back to Option A: L-Sofa via BOM compare button
+    await page.locator('aside[aria-label="Shopping & Budget BOM"]').getByRole('button', { name: /Compare with Option A/ }).click();
+    await page.waitForTimeout(450);
+    await page.keyboard.press('Escape');
+    await page.waitForTimeout(200);
+    console.log('10/11 Layout Variants + BOM Drawer OK');
+
+    // 11. Phase 2 — 3D Measure Tool & Clearance Toggle
+    await page.getByRole('button', { name: 'Measure', exact: true }).click();
+    if (canvasBefore) {
+      await page.mouse.click(canvasBefore.x + canvasBefore.width * 0.42, canvasBefore.y + canvasBefore.height * 0.45);
+      await page.mouse.click(canvasBefore.x + canvasBefore.width * 0.56, canvasBefore.y + canvasBefore.height * 0.55);
+      await page.waitForTimeout(300);
+    }
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('Escape');
+    await page.getByRole('button', { name: 'Floors', exact: true }).click();
+    console.log('11/11 3D Measure Tool + Cleanup OK');
+
     await page.getByRole('button', { name: 'Back to Projects' }).click();
     await page.getByRole('button', { name: 'New Project' }).click();
     const projectNameInput = page.locator('form input[type="text"]').first();

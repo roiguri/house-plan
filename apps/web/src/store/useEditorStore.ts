@@ -196,6 +196,7 @@ export interface EditorState {
   wallChainStart: Point2DMm | null;
   typedLengthBuffer: string;
   isDraggingHandle: boolean;
+  hoveringSelectedObject: boolean;
 
   catalogItems: CatalogItem[];
   catalogLoading: boolean;
@@ -235,6 +236,7 @@ export interface EditorState {
   setLeftTab: (tab: LeftTab) => void;
   setSelection: (selection: Selection) => void;
   setDraggingHandle: (dragging: boolean) => void;
+  setHoveringSelectedObject: (hovering: boolean) => void;
   setDisplayOption: <K extends keyof DisplaySettings>(key: K, value: DisplaySettings[K]) => void;
   setCommandPaletteOpen: (open: boolean) => void;
   setShortcutsOpen: (open: boolean) => void;
@@ -409,6 +411,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   wallChainStart: null,
   typedLengthBuffer: '',
   isDraggingHandle: false,
+  hoveringSelectedObject: false,
 
   catalogItems: [],
   catalogLoading: false,
@@ -521,6 +524,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     set({
       project: null,
       selection: null,
+      hoveringSelectedObject: false,
       past: [],
       future: [],
       wallChainStart: null,
@@ -593,6 +597,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   setTool(tool) {
     set((s) => ({
       activeTool: tool,
+      hoveringSelectedObject: false,
       wallChainStart: null,
       typedLengthBuffer: '',
       placingCatalogItemId: null,
@@ -635,12 +640,17 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   setSelection(selection) {
     set((s) => ({
       selection,
+      hoveringSelectedObject: selection === null ? false : s.hoveringSelectedObject,
       bomDrawerOpen: selection !== null ? false : s.bomDrawerOpen,
     }));
   },
 
   setDraggingHandle(isDraggingHandle) {
     set({ isDraggingHandle });
+  },
+
+  setHoveringSelectedObject(hoveringSelectedObject) {
+    set({ hoveringSelectedObject });
   },
 
   setDisplayOption(key, value) {
@@ -691,6 +701,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     set({
       project: { ...project, activeFloorId: floorId },
       selection: null,
+      hoveringSelectedObject: false,
       wallChainStart: null,
       typedLengthBuffer: '',
     });

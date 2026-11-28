@@ -11,6 +11,7 @@ import {
   Maximize2,
   MousePointer2,
   PenLine,
+  Pencil,
   Plus,
   Redo2,
   Ruler,
@@ -78,6 +79,7 @@ export function TopToolbar() {
   const setBomDrawerOpen = useEditorStore((s) => s.setBomDrawerOpen);
   const switchVariant = useEditorStore((s) => s.switchVariant);
   const createVariant = useEditorStore((s) => s.createVariant);
+  const renameVariant = useEditorStore((s) => s.renameVariant);
   const deleteVariant = useEditorStore((s) => s.deleteVariant);
 
   const [editingName, setEditingName] = useState(false);
@@ -85,6 +87,8 @@ export function TopToolbar() {
   const [variantsOpen, setVariantsOpen] = useState(false);
   const [addingVariant, setAddingVariant] = useState(false);
   const [newVariantName, setNewVariantName] = useState('');
+  const [renamingVariantId, setRenamingVariantId] = useState<string | null>(null);
+  const [renameDraft, setRenameDraft] = useState('');
   const variantMenuRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
@@ -93,6 +97,7 @@ export function TopToolbar() {
       if (variantMenuRef.current && !variantMenuRef.current.contains(e.target as Node)) {
         setVariantsOpen(false);
         setAddingVariant(false);
+        setRenamingVariantId(null);
       }
     };
     window.addEventListener('mousedown', onDown);
@@ -184,7 +189,15 @@ export function TopToolbar() {
         <div ref={variantMenuRef} className="relative">
           <button
             type="button"
-            onClick={() => setVariantsOpen((o) => !o)}
+            onClick={() => {
+              setVariantsOpen((o) => {
+                if (o) {
+                  setAddingVariant(false);
+                  setRenamingVariantId(null);
+                }
+                return !o;
+              });
+            }}
             aria-label="Switch Layout Variant"
             aria-expanded={variantsOpen}
             className="flex h-7 items-center gap-1.5 rounded-full border border-[#E5E2DC] bg-[#F7F6F3] px-2.5 text-[11.5px] font-medium text-[#18181B] hover:border-[#D4D0C7] hover:bg-[#EFECE6]"
@@ -209,7 +222,44 @@ export function TopToolbar() {
               <div className="mt-1 space-y-1">
                 {normalized.variants.map((variant) => {
                   const isActive = variant.id === activeVariant.id;
+                  const isRenaming = renamingVariantId === variant.id;
                   const varBom = computeVariantBom(variant);
+                  if (isRenaming) {
+                    return (
+                      <form
+                        key={variant.id}
+                        onSubmit={(e) => {
+                          e.preventDefault();
+                          if (renameDraft.trim()) {
+                            renameVariant(variant.id, renameDraft);
+                          }
+                          setRenamingVariantId(null);
+                        }}
+                        className="flex items-center gap-1 rounded-lg bg-[#F7F6F3] px-1.5 py-1"
+                      >
+                        <input
+                          type="text"
+                          autoFocus
+                          aria-label="Rename variant"
+                          value={renameDraft}
+                          onChange={(e) => setRenameDraft(e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Escape') {
+                              e.stopPropagation();
+                              setRenamingVariantId(null);
+                            }
+                          }}
+                          className="min-w-0 flex-1 rounded border border-[#2F5FD0] bg-[#FFFFFF] px-2 py-0.5 text-[12px] text-[#18181B]"
+                        />
+                        <button
+                          type="submit"
+                          className="rounded bg-[#1C1917] px-2 py-0.5 text-[11px] font-medium text-white"
+                        >
+                          Save
+                        </button>
+                      </form>
+                    );
+                  }
                   return (
                     <div
                       key={variant.id}
@@ -235,6 +285,19 @@ export function TopToolbar() {
                       <span className="font-mono-num shrink-0 text-[11px] text-[#57534E]">
                         {formatPriceCents(varBom.totalPricedCents, varBom.currency)}
                       </span>
+                      <button
+                        type="button"
+                        title="Rename variant"
+                        aria-label={`Rename ${variant.name}`}
+                        onClick={() => {
+                          setAddingVariant(false);
+                          setRenamingVariantId(variant.id);
+                          setRenameDraft(variant.name);
+                        }}
+                        className="rounded p-1 text-[#8C877E] hover:bg-[#EFECE6] hover:text-[#18181B]"
+                      >
+                        <Pencil className="h-3 w-3" />
+                      </button>
                       <button
                         type="button"
                         title="Duplicate variant"
@@ -293,6 +356,7 @@ export function TopToolbar() {
                   <button
                     type="button"
                     onClick={() => {
+                      setRenamingVariantId(null);
                       setNewVariantName(`Option ${String.fromCharCode(65 + normalized.variants.length)}: Layout`);
                       setAddingVariant(true);
                     }}

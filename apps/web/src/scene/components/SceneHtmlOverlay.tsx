@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { Lock } from 'lucide-react';
 import { useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
 import {
@@ -28,6 +29,7 @@ export interface LiveDrawBadgeState {
   worldPos: [number, number, number];
   text: string;
   accentText?: string;
+  tone?: 'default' | 'warning';
 }
 
 type DrawBadgeListener = (badge: LiveDrawBadgeState | null) => void;
@@ -279,8 +281,18 @@ export function SceneHtmlOverlay() {
             ((selectedWall.start.z + selectedWall.end.z) * 0.5) * MM_TO_M,
           ]}
         >
-          <div className="font-mono-num rounded border border-[#2F5FD0]/35 bg-[#FFFFFF]/95 px-2 py-0.5 text-[11px] font-medium text-[#2F5FD0] shadow-xs whitespace-nowrap">
-            {formatLength(wallLengthMm(selectedWall), unitSystem)} · {selectedWall.thicknessMm / 10} cm
+          <div
+            className={`font-mono-num inline-flex items-center gap-1 rounded border px-2 py-0.5 text-[11px] font-medium shadow-xs whitespace-nowrap ${
+              selectedWall.locked
+                ? 'border-[#B45309]/45 bg-[#FFFBEB]/95 text-[#B45309]'
+                : 'border-[#2F5FD0]/35 bg-[#FFFFFF]/95 text-[#2F5FD0]'
+            }`}
+          >
+            {selectedWall.locked && <Lock className="h-3 w-3 shrink-0" />}
+            <span>
+              {selectedWall.locked ? 'Locked · ' : ''}
+              {formatLength(wallLengthMm(selectedWall), unitSystem)} · {selectedWall.thicknessMm / 10} cm
+            </span>
           </div>
         </ProjectedPin>
       )}
@@ -324,6 +336,22 @@ export function SceneHtmlOverlay() {
           </>
         );
       })()}
+
+      {/* Selected Item Lock Badge */}
+      {selectedItem?.locked && (
+        <ProjectedPin
+          position={[
+            selectedItem.position.x * MM_TO_M,
+            yM + (selectedItem.elevationMm + selectedItem.heightMm) * MM_TO_M + 0.22,
+            selectedItem.position.z * MM_TO_M,
+          ]}
+        >
+          <div className="inline-flex items-center gap-1 rounded-full border border-[#B45309]/45 bg-[#FFFBEB]/96 px-2 py-0.5 text-[11px] font-semibold text-[#B45309] shadow-xs whitespace-nowrap">
+            <Lock className="h-3 w-3 shrink-0" />
+            <span>Locked</span>
+          </div>
+        </ProjectedPin>
+      )}
 
       {/* Live Clickable & Editable Distance Callout Pills for Selected Item */}
       {selectedItem &&
@@ -436,16 +464,23 @@ export function SceneHtmlOverlay() {
         );
       })()}
 
-      {/* Live Wall/Room Drawing Dimension Badge */}
+      {/* Live Wall/Room Drawing Dimension or Lock Feedback Badge */}
       {drawBadge && (
         <ProjectedPin position={drawBadge.worldPos}>
-          <div className="font-mono-num rounded-md border border-[#1C1917]/20 bg-[#1C1917]/90 px-2 py-0.5 text-[11px] font-medium text-white shadow-sm whitespace-nowrap">
-            {drawBadge.accentText ? (
-              <span className="text-[#4ADE80]">{drawBadge.accentText}</span>
-            ) : (
-              drawBadge.text
-            )}
-          </div>
+          {drawBadge.tone === 'warning' ? (
+            <div className="inline-flex items-center gap-1 rounded-full border border-[#B45309]/45 bg-[#FFFBEB]/96 px-2.5 py-0.5 text-[11px] font-semibold text-[#B45309] shadow-sm whitespace-nowrap">
+              <Lock className="h-3 w-3 shrink-0" />
+              <span>{drawBadge.text}</span>
+            </div>
+          ) : (
+            <div className="font-mono-num rounded-md border border-[#1C1917]/20 bg-[#1C1917]/90 px-2 py-0.5 text-[11px] font-medium text-white shadow-sm whitespace-nowrap">
+              {drawBadge.accentText ? (
+                <span className="text-[#4ADE80]">{drawBadge.accentText}</span>
+              ) : (
+                drawBadge.text
+              )}
+            </div>
+          )}
         </ProjectedPin>
       )}
     </div>

@@ -27,6 +27,7 @@ interface SinglePlacedItemMeshProps {
     startClientX: number,
     startClientY: number,
   ) => void;
+  onLockedDragAttempt: (item: PlacedItem, startClientX: number, startClientY: number) => void;
   onMeasureHit: (worldPt: THREE.Vector3) => void;
   onMeasureHover: (worldPt: THREE.Vector3) => void;
 }
@@ -38,10 +39,16 @@ function SinglePlacedItemMesh({
   preview = false,
   onSelect,
   onPrepareDrag,
+  onLockedDragAttempt,
   onMeasureHit,
   onMeasureHover,
 }: SinglePlacedItemMeshProps) {
   const activeTool = useEditorStore((s) => s.activeTool);
+  const setHoveringSelectedObject = useEditorStore((s) => s.setHoveringSelectedObject);
+  const hoveredRef = useRef(false);
+  const ownsHoverLockRef = useRef(false);
+  const lockedAttemptCleanupRef = useRef<(() => void) | null>(null);
+  const isLockedSelection = selected && Boolean(item.locked) && !ghost && !preview;
   const parts = useMemo(
     () =>
       buildFurnitureParts({
@@ -62,7 +69,8 @@ function SinglePlacedItemMesh({
   }, [parts]);
 
   const materials = useMemo(() => {
-    const selectionBlue = new THREE.Color('#DCE7FD');
+    const selectionTint = new THREE.Color(isLockedSelection ? '#FEF3C7' : '#DCE7FD');
+    const selectionEmissive = isLockedSelection ? '#B45309' : '#2F5FD0';
     return parts.map((p) => {
       if (ghost) {
         return new THREE.MeshStandardMaterial({
@@ -86,12 +94,12 @@ function SinglePlacedItemMesh({
       const isTransparent = Boolean(p.transparent);
       const baseColor = new THREE.Color(p.color);
       if (selected) {
-        baseColor.lerp(selectionBlue, 0.26);
+        baseColor.lerp(selectionTint, isLockedSelection ? 0.24 : 0.26);
       }
       return new THREE.MeshStandardMaterial({
         color: baseColor,
-        emissive: selected ? '#2F5FD0' : '#000000',
-        emissiveIntensity: selected ? 0.14 : 0,
+        emissive: selected ? selectionEmissive : '#000000',
+        emissiveIntensity: selected ? (isLockedSelection ? 0.1 : 0.14) : 0,
         roughness: p.roughness,
         metalness: p.metalness,
         transparent: isTransparent,
@@ -99,7 +107,7 @@ function SinglePlacedItemMesh({
         depthWrite: !isTransparent,
       });
     });
-  }, [parts, ghost, preview, selected]);
+  }, [parts, ghost, preview, selected, isLockedSelection]);
 
   useEffect(() => {
     return () => {
@@ -164,19 +172,48 @@ function SinglePlacedItemMesh({
       onSelect();
       return;
     }
-    if (!item.locked) {
-      const hitXMm = Math.round(e.point.x / MM_TO_M);
-      const hitZMm = Math.round(e.point.z / MM_TO_M);
-      onPrepareDrag(
-        item,
-        {
-          x: item.position.x - hitXMm,
-          z: item.position.z - hitZMm,
-        },
-        e.clientX,
-        e.clientY,
-      );
+    if (item.locked) {
+      lockedAttemptCleanupRef.current?.();
+      const startX = e.clientX;
+      const startY = e.clientY;
+      let shown = false;
+      const onMove = (ev: PointerEvent) => {
+        if (!shown && Math.hypot(ev.clientX - startX, ev.clientY - startY) >= 5) {
+          shown = true;
+          onLockedDragAttempt(item, startX, startY);
+        }
+      };
+      const cleanup = () => {
+        window.removeEventListener('pointermove', onMove);
+        window.removeEventListener('pointerup', cleanup);
+        if (shown) publishLiveDrawBadge(null);
+        if (!hoveredRef.current && ownsHoverLockRef.current) {
+          ownsHoverLockRef.current = false;
+          setHoveringSelectedObject(false);
+        }
+        if (!hoveredRef.current && document.body.style.cursor === 'not-allowed') {
+          document.body.style.cursor = '';
+        }
+        if (lockedAttemptCleanupRef.current === cleanup) {
+          lockedAttemptCleanupRef.current = null;
+        }
+      };
+      lockedAttemptCleanupRef.current = cleanup;
+      window.addEventListener('pointermove', onMove);
+      window.addEventListener('pointerup', cleanup);
+      return;
     }
+    const hitXMm = Math.round(e.point.x / MM_TO_M);
+    const hitZMm = Math.round(e.point.z / MM_TO_M);
+    onPrepareDrag(
+      item,
+      {
+        x: item.position.x - hitXMm,
+        z: item.position.z - hitZMm,
+      },
+      e.clientX,
+      e.clientY,
+    );
   };
 
   const handleClick = (e: ThreeEvent<MouseEvent>) => {
@@ -194,27 +231,68 @@ function SinglePlacedItemMesh({
     onMeasureHover(e.point);
   };
 
+  useEffect(() => {
+    if (!ghost && !preview && activeTool === 'select' && hoveredRef.current && selected) {
+      ownsHoverLockRef.current = true;
+      setHoveringSelectedObject(true);
+      if (document.body.style.cursor !== 'grabbing') {
+        document.body.style.cursor = item.locked ? 'not-allowed' : 'grab';
+      }
+    } else if (ownsHoverLockRef.current) {
+      ownsHoverLockRef.current = false;
+      setHoveringSelectedObject(false);
+    }
+  }, [selected, item.locked, activeTool, ghost, preview, setHoveringSelectedObject]);
+
   const handlePointerOver = (e: ThreeEvent<PointerEvent>) => {
     if (ghost || preview || activeTool !== 'select') return;
     e.stopPropagation();
+    hoveredRef.current = true;
+    if (selected) {
+      ownsHoverLockRef.current = true;
+      setHoveringSelectedObject(true);
+    }
     if (document.body.style.cursor !== 'grabbing') {
-      document.body.style.cursor = selected && !item.locked ? 'grab' : 'pointer';
+      document.body.style.cursor = selected ? (item.locked ? 'not-allowed' : 'grab') : 'pointer';
     }
   };
 
-  const handlePointerOut = () => {
-    if (document.body.style.cursor === 'pointer' || document.body.style.cursor === 'grab') {
+  const handlePointerOut = (e: ThreeEvent<PointerEvent>) => {
+    hoveredRef.current = false;
+    if (ownsHoverLockRef.current && !(e.buttons & 1)) {
+      ownsHoverLockRef.current = false;
+      setHoveringSelectedObject(false);
+    }
+    if (
+      !(e.buttons & 1) &&
+      (document.body.style.cursor === 'pointer' ||
+        document.body.style.cursor === 'grab' ||
+        document.body.style.cursor === 'not-allowed')
+    ) {
       document.body.style.cursor = '';
     }
   };
 
   useEffect(() => {
     return () => {
-      if (document.body.style.cursor === 'pointer' || document.body.style.cursor === 'grab') {
+      lockedAttemptCleanupRef.current?.();
+      lockedAttemptCleanupRef.current = null;
+      hoveredRef.current = false;
+      if (ownsHoverLockRef.current) {
+        ownsHoverLockRef.current = false;
+        setHoveringSelectedObject(false);
+      }
+      if (
+        document.body.style.cursor === 'pointer' ||
+        document.body.style.cursor === 'grab' ||
+        document.body.style.cursor === 'not-allowed'
+      ) {
         document.body.style.cursor = '';
       }
     };
-  }, []);
+  }, [setHoveringSelectedObject]);
+
+  const highlightColor = preview ? '#1E7F5C' : isLockedSelection ? '#B45309' : '#2F5FD0';
 
   return (
     <group
@@ -240,17 +318,17 @@ function SinglePlacedItemMesh({
         <group>
           {selected && !preview && (
             <lineSegments geometry={bboxEdges} raycast={() => null}>
-              <lineBasicMaterial color="#2F5FD0" />
+              <lineBasicMaterial color={highlightColor} />
             </lineSegments>
           )}
           <Line
             points={footprintPts}
-            color={preview ? '#1E7F5C' : '#2F5FD0'}
+            color={highlightColor}
             lineWidth={2.4}
           />
           <Line
             points={frontChevronPts}
-            color={preview ? '#1E7F5C' : '#2F5FD0'}
+            color={highlightColor}
             lineWidth={2.2}
           />
         </group>
@@ -470,6 +548,17 @@ export function PlacedItemsMesh({ floor, elevationMm, ghost = false }: PlacedIte
             };
             setDraggingId(target.id);
           }}
+          onLockedDragAttempt={(target) => {
+            publishLiveDrawBadge({
+              worldPos: [
+                target.position.x * MM_TO_M,
+                (elevationMm + target.elevationMm + target.heightMm + 180) * MM_TO_M,
+                target.position.z * MM_TO_M,
+              ],
+              text: 'Locked · unlock in Inspector',
+              tone: 'warning',
+            });
+          }}
           onMeasureHit={(worldPt) =>
             recordMeasurePoint({
               x: Math.round(worldPt.x / MM_TO_M),
@@ -495,6 +584,7 @@ export function PlacedItemsMesh({ floor, elevationMm, ghost = false }: PlacedIte
           preview
           onSelect={() => {}}
           onPrepareDrag={() => {}}
+          onLockedDragAttempt={() => {}}
           onMeasureHit={() => {}}
           onMeasureHover={() => {}}
         />

@@ -679,25 +679,35 @@ export function LeftSidebar() {
           onChange={(v) => setDisplayOption('gridSnapEnabled', v)}
         />
         {display.gridSnapEnabled && (
-          <div className="mt-1 grid grid-cols-3 gap-1 rounded-md bg-[#EFECE6] p-0.5">
-            {[
-              { mm: 50, label: '5 cm' },
-              { mm: 100, label: '10 cm' },
-              { mm: 250, label: '25 cm' },
-            ].map((step) => (
-              <button
-                key={step.mm}
-                type="button"
-                onClick={() => setDisplayOption('gridStepMm', step.mm)}
-                className={`font-mono-num rounded py-0.5 text-[11px] font-medium transition-colors ${
-                  display.gridStepMm === step.mm
-                    ? 'bg-[#FFFFFF] text-[#18181B] shadow-xs'
-                    : 'text-[#57534E] hover:text-[#18181B]'
-                }`}
-              >
-                {step.label}
-              </button>
-            ))}
+          <div
+            className="mt-1 ml-1 border-l-2 border-[#E5E2DC] pl-2.5"
+            title="Rounds drawn walls and placed/moved furniture to this increment when Grid Snap is on (hold Shift for free move)"
+          >
+            <div className="mb-1 flex items-center justify-between text-[10.5px] font-medium text-[#57534E]">
+              <span>Snap Step</span>
+              <span className="text-[10px] text-[#8C877E]">Shift = Free</span>
+            </div>
+            <div className="grid grid-cols-3 gap-1 rounded-md bg-[#EFECE6] p-0.5">
+              {[
+                { mm: 50, label: '5 cm' },
+                { mm: 100, label: '10 cm' },
+                { mm: 250, label: '25 cm' },
+              ].map((step) => (
+                <button
+                  key={step.mm}
+                  type="button"
+                  title={`Snap increment: ${step.label} (hold Shift for free move)`}
+                  onClick={() => setDisplayOption('gridStepMm', step.mm)}
+                  className={`font-mono-num rounded py-0.5 text-[11px] font-medium transition-colors ${
+                    display.gridStepMm === step.mm
+                      ? 'bg-[#FFFFFF] text-[#18181B] shadow-xs'
+                      : 'text-[#57534E] hover:text-[#18181B]'
+                  }`}
+                >
+                  {step.label}
+                </button>
+              ))}
+            </div>
           </div>
         )}
       </div>

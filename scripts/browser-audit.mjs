@@ -362,6 +362,31 @@ async function main() {
       'Clicking already-selected furniture cleared Right Inspector',
     );
 
+    // Lock sofa -> verify floating Locked badge + dragging locked sofa shows hint WITHOUT moving camera or item
+    await page.getByRole('button', { name: 'Lock item' }).click();
+    await page.getByText('Locked', { exact: true }).first().waitFor({ timeout: 3_000 });
+    const livingBadgeBefore = await page.getByRole('button', { name: /Living & Dining/ }).boundingBox();
+    await page.mouse.move(sofaClickX, sofaClickY);
+    await page.waitForTimeout(100);
+    await page.mouse.down();
+    await page.mouse.move(sofaClickX + 90, sofaClickY - 90, { steps: 6 });
+    await page.getByText('Locked · unlock in Inspector').waitFor({ timeout: 3_000 });
+    const livingBadgeDuring = await page.getByRole('button', { name: /Living & Dining/ }).boundingBox();
+    assert(
+      livingBadgeBefore &&
+        livingBadgeDuring &&
+        Math.abs(livingBadgeDuring.x - livingBadgeBefore.x) <= 1 &&
+        Math.abs(livingBadgeDuring.y - livingBadgeBefore.y) <= 1,
+      'Dragging a locked object must not pan or orbit the camera',
+    );
+    await page.mouse.up();
+    assert(
+      (await page.locator('aside[aria-label="Nordic 3-Seat Sofa"]').count()) === 1,
+      'Locked drag attempt cleared Right Inspector unexpectedly',
+    );
+    await page.getByRole('button', { name: 'Unlock item' }).click();
+    await page.waitForTimeout(150);
+
     await page.getByRole('button', { name: '3D', exact: true }).click();
     await page.waitForTimeout(750);
     const canvasAfterItemInspect = await page.locator('canvas').boundingBox();
@@ -377,9 +402,16 @@ async function main() {
     await page.waitForTimeout(200);
     console.log('9/11 Catalog 3D Thumbnails + Canvas Click-to-Select + Inspector + Gap Callouts OK');
 
-    // 10. Phase 2 — Layout Variant Switcher & Shopping/Budget BOM Drawer
+    // 10. Phase 2 — Layout Variant Rename, Switcher & Shopping/Budget BOM Drawer
     await page.getByRole('button', { name: 'Switch Layout Variant' }).click();
     await page.getByRole('menu', { name: 'Layout Variants' }).waitFor({ timeout: 5_000 });
+    await page.getByRole('button', { name: 'Rename Option A: L-Sofa' }).click();
+    await page.getByLabel('Rename variant').fill('Option A: Custom Lounge');
+    await page.getByRole('menu', { name: 'Layout Variants' }).getByRole('button', { name: 'Save' }).click();
+    await page.getByText('Option A: Custom Lounge').first().waitFor({ timeout: 5_000 });
+    await page.getByRole('button', { name: 'Rename Option A: Custom Lounge' }).click();
+    await page.getByLabel('Rename variant').fill('Option A: L-Sofa');
+    await page.getByRole('menu', { name: 'Layout Variants' }).getByRole('button', { name: 'Save' }).click();
     await page.getByRole('menu', { name: 'Layout Variants' }).getByText('Option B: Two Armchairs').click();
     await page.waitForTimeout(500);
 

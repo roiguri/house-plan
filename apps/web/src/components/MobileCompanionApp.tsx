@@ -5,21 +5,28 @@ import {
   Compass,
   FolderKanban,
   Loader2,
+  RotateCcw,
   Send,
   Sparkles,
+  Trash2,
   Wifi,
 } from 'lucide-react';
 import {
   formatArea,
   formatLength,
   formatPriceCents,
+  type DetectedSceneItem,
   type MobileInboxItem,
   type MobileUploadKind,
   type ProjectSummary,
+  type VisionItemProposal,
 } from '@house-plan/shared';
 import { apiClient } from '../api/client';
 import { useEditorStore } from '../store/useEditorStore';
+import { CatalogThumbnail } from './CatalogThumbnail';
 import { Mobile3DViewer } from './Mobile3DViewer';
+
+type FurnitureStep = 'pick' | 'select_box' | 'preview';
 
 export function MobileCompanionApp() {
   const pushToast = useEditorStore((s) => s.pushToast);
@@ -27,13 +34,26 @@ export function MobileCompanionApp() {
   const [bottomTab, setBottomTab] = useState<'snap' | 'projects'>('snap');
   const [kind, setKind] = useState<MobileUploadKind>('furniture_photo');
   const [label, setLabel] = useState('');
-  const [autoExtract, setAutoExtract] = useState(true);
   const [priceStr, setPriceStr] = useState('');
   const [storeName, setStoreName] = useState('');
-  const [selectedFile, setSelectedFile] = useState<File | Blob | null>(null);
-  const [selectedFileName, setSelectedFileName] = useState('');
+  const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
-  const [submitting, setSubmitting] = useState(false);
+  const [busyMessage, setBusyMessage] = useState<string | null>(null);
+
+  // Furniture Preview-Before-Send state
+  const [furnitureStep, setFurnitureStep] = useState<FurnitureStep>('pick');
+  const [uploadedPhotoUrl, setUploadedPhotoUrl] = useState<string | null>(null);
+  const [detectedItems, setDetectedItems] = useState<DetectedSceneItem[]>([]);
+  const [selectedBoxIndex, setSelectedBoxIndex] = useState(0);
+  const [proposal, setProposal] = useState<VisionItemProposal | null>(null);
+  const [widthCmStr, setWidthCmStr] = useState('');
+  const [depthCmStr, setDepthCmStr] = useState('');
+  const [heightCmStr, setHeightCmStr] = useState('');
+
+  // Material Preview-Before-Send state
+  const [tileWidthCm, setTileWidthCm] = useState('60');
+  const [tileHeightCm, setTileHeightCm] = useState('120');
+  const [groutWidthMm, setGroutWidthMm] = useState(2);
 
   const [inbox, setInbox] = useState<MobileInboxItem[]>([]);
   const [projects, setProjects] = useState<ProjectSummary[]>([]);
@@ -62,47 +82,198 @@ export function MobileCompanionApp() {
     };
   }, [previewUrl]);
 
+  const resetDraft = () => {
+    if (previewUrl) URL.revokeObjectURL(previewUrl);
+    setSelectedFile(null);
+    setPreviewUrl(null);
+    setLabel('');
+    setPriceStr('');
+    setFurnitureStep('pick');
+    setUploadedPhotoUrl(null);
+    setDetectedItems([]);
+    setSelectedBoxIndex(0);
+    setProposal(null);
+    setWidthCmStr('');
+    setDepthCmStr('');
+    setHeightCmStr('');
+  };
+
   const handleFilePicked = (file: File) => {
     if (previewUrl) URL.revokeObjectURL(previewUrl);
     setSelectedFile(file);
-    setSelectedFileName(file.name);
     setPreviewUrl(URL.createObjectURL(file));
+    setFurnitureStep('pick');
+    setUploadedPhotoUrl(null);
+    setDetectedItems([]);
+    setProposal(null);
     if (!label.trim()) {
-      setLabel(file.name.replace(/\.[a-z0-9]+$/i, '').replace(/[_-]+/g, ' ') || 'Captured Item');
+      const base = file.name.replace(/\.[a-z0-9]+$/i, '').replace(/[_-]+/g, ' ');
+      setLabel(base.length > 2 ? base.charAt(0).toUpperCase() + base.slice(1) : '');
     }
   };
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!selectedFile) return;
-    setSubmitting(true);
+  // Step 1 -> 2: Upload photo & detect items in frame
+  const handleDetectItems = async () => {
+    if (!selectedFile || busyMessage) return;
+    setBusyMessage('Detecting items in photo…');
     try {
-      const fileToUpload = selectedFile;
-      const fileName = selectedFileName || 'mobile-capture.jpg';
+      const uploaded = await apiClient.uploadPhoto(selectedFile, selectedFile.name || 'mobile.jpg');
+      setUploadedPhotoUrl(uploaded.url);
+      const detected = await apiClient.detectVisionScene({
+        photoUrl: uploaded.url,
+        hintText: label.trim() || undefined,
+      });
+      setDetectedItems(detected.items);
+      const primaryIdx = Math.min(detected.primaryIndex, Math.max(0, detected.items.length - 1));
+      setSelectedBoxIndex(primaryIdx);
+      setFurnitureStep('select_box');
+    } catch (err) {
+      pushToast('error', err instanceof Error ? err.message : 'Item detection failed.');
+    } finally {
+      setBusyMessage(null);
+    }
+  };
 
+  // Step 2 -> 3: Extract focused 3D item preview
+  const handleExtractPreview = async () => {
+    if (!uploadedPhotoUrl || busyMessage) return;
+    const chosen = detectedItems[selectedBoxIndex];
+    setBusyMessage(`Extracting "${chosen?.label ?? 'item'}"…`);
+    try {
+      const extracted = await apiClient.extractVisionItem({
+        photoUrl: uploadedPhotoUrl,
+        hintText: label.trim() || chosen?.label || undefined,
+        bboxNorm: chosen?.bboxNorm,
+        selectedLabel: chosen?.label,
+        surfaceQuadNorm: chosen?.surfaceQuadNorm,
+      });
+      setProposal(extracted);
+      setLabel(extracted.name);
+      setWidthCmStr(String(Math.round(extracted.widthMm / 10)));
+      setDepthCmStr(String(Math.round(extracted.depthMm / 10)));
+      setHeightCmStr(String(Math.round(extracted.heightMm / 10)));
+      setFurnitureStep('preview');
+    } catch (err) {
+      pushToast('error', err instanceof Error ? err.message : 'Preview extraction failed.');
+    } finally {
+      setBusyMessage(null);
+    }
+  };
+
+  // Step 3: Approve & Save directly to My Items in Catalog
+  const handleSaveFurnitureToCatalog = async () => {
+    if (!proposal || busyMessage) return;
+    setBusyMessage('Saving to My Items…');
+    try {
+      const widthMm = Math.max(50, Math.round((parseFloat(widthCmStr) || proposal.widthMm / 10) * 10));
+      const depthMm = Math.max(50, Math.round((parseFloat(depthCmStr) || proposal.depthMm / 10) * 10));
+      const heightMm = Math.max(10, Math.round((parseFloat(heightCmStr) || proposal.heightMm / 10) * 10));
+      const parsedPrice = parseFloat(priceStr);
+      const priceCents =
+        Number.isFinite(parsedPrice) && parsedPrice >= 0
+          ? Math.round(parsedPrice * 100)
+          : proposal.priceCents;
+
+      const created = await apiClient.createCatalogItem({
+        name: label.trim() || proposal.name,
+        category: proposal.category,
+        recipe: proposal.recipe,
+        widthMm,
+        depthMm,
+        heightMm,
+        mountType: proposal.mountType,
+        defaultElevationMm: proposal.defaultElevationMm,
+        primaryColor: proposal.primaryColor,
+        accentColor: proposal.accentColor,
+        materialSpec: proposal.materialSpec,
+        priceCents,
+        currency: 'EUR',
+        brand: proposal.brand,
+        store: storeName.trim() || proposal.store,
+        productUrl: proposal.productUrl,
+        clearanceZones: proposal.clearanceZones,
+        renderMode: proposal.recommendedMode,
+        compoundParts: proposal.compoundParts,
+        photoTextureUrl: proposal.photoTextureUrl,
+        sourcePhotoUrl: uploadedPhotoUrl ?? proposal.sourcePhotoUrl,
+        tags: ['mobile-capture'],
+      });
+      pushToast('success', `Saved "${created.name}" to My Items!`);
+      resetDraft();
+    } catch (err) {
+      pushToast('error', err instanceof Error ? err.message : 'Could not save to catalog.');
+    } finally {
+      setBusyMessage(null);
+    }
+  };
+
+  // Material: Save directly to PBR Materials
+  const handleSaveMaterial = async () => {
+    if (!selectedFile || busyMessage) return;
+    setBusyMessage('Saving material sample…');
+    try {
+      const wMm = Math.max(50, Math.round((parseFloat(tileWidthCm) || 60) * 10));
+      const hMm = Math.max(50, Math.round((parseFloat(tileHeightCm) || 120) * 10));
+      const fd = new FormData();
+      fd.append('file', selectedFile);
+      fd.append('name', label.trim() || 'Mobile Tile Sample');
+      fd.append('category', 'tile');
+      fd.append('tileWidthMm', String(wMm));
+      fd.append('tileHeightMm', String(hMm));
+      fd.append('groutWidthMm', String(groutWidthMm));
+      fd.append('groutColorHex', '#D1CCC3');
+      fd.append('roughness', '0.52');
+      fd.append('metalness', '0');
+
+      const created = await apiClient.uploadCustomMaterialPhoto(fd);
+      pushToast('success', `Saved "${created.name}" to PBR Materials!`);
+      resetDraft();
+    } catch (err) {
+      pushToast('error', err instanceof Error ? err.message : 'Material upload failed.');
+    } finally {
+      setBusyMessage(null);
+    }
+  };
+
+  // Quick Raw Send to Desktop Inbox (Plan Sketch or quick store furniture snap)
+  const handleQuickSendInbox = async () => {
+    if (!selectedFile || busyMessage) return;
+    setBusyMessage('Sending to Desktop Inbox…');
+    try {
       const fd = new FormData();
       fd.append('kind', kind);
       fd.append('label', label.trim() || 'Phone Capture');
-      fd.append('autoExtract', autoExtract ? 'true' : 'false');
+      fd.append('autoExtract', 'false');
       if (priceStr.trim()) fd.append('price', priceStr.trim());
       fd.append('currency', 'EUR');
       if (storeName.trim()) fd.append('store', storeName.trim());
-      fd.append('file', fileToUpload, fileName);
+      fd.append('file', selectedFile, selectedFile.name || 'mobile-capture.jpg');
 
       const saved = await apiClient.uploadMobileInboxItem(fd);
       setInbox((prev) => [saved, ...prev]);
-      setSelectedFile(null);
-      setSelectedFileName('');
-      setPreviewUrl(null);
-      setLabel('');
-      setPriceStr('');
       pushToast('success', `Sent "${saved.label}" to Desktop Studio!`);
+      resetDraft();
     } catch (err) {
       pushToast('error', err instanceof Error ? err.message : 'Upload failed.');
     } finally {
-      setSubmitting(false);
+      setBusyMessage(null);
     }
   };
+
+  const previewSpec = proposal
+    ? {
+        id: 'mobile-preview',
+        recipe: proposal.recipe,
+        widthMm: Math.max(50, Math.round((parseFloat(widthCmStr) || proposal.widthMm / 10) * 10)),
+        depthMm: Math.max(50, Math.round((parseFloat(depthCmStr) || proposal.depthMm / 10) * 10)),
+        heightMm: Math.max(10, Math.round((parseFloat(heightCmStr) || proposal.heightMm / 10) * 10)),
+        primaryColor: proposal.primaryColor,
+        accentColor: proposal.accentColor,
+        renderMode: proposal.recommendedMode,
+        compoundParts: proposal.compoundParts,
+        photoTextureUrl: proposal.photoTextureUrl,
+      }
+    : null;
 
   return (
     <div className="mx-auto flex min-h-screen max-w-md flex-col bg-[#F7F6F3] text-[#18181B]">
@@ -118,12 +289,12 @@ export function MobileCompanionApp() {
                 HOUSE PLAN
               </span>
               <span className="rounded bg-[#EFECE6] px-1.5 py-0.2 text-[10px] font-semibold text-[#57534E]">
-                LAN
+                MOBILE
               </span>
             </div>
             <div className="flex items-center gap-1 text-[11px] font-medium text-[#1E7F5C]">
               <Wifi className="h-3 w-3" />
-              <span>Home Wi-Fi · Connected</span>
+              <span>Studio Connected</span>
             </div>
           </div>
         </div>
@@ -143,13 +314,18 @@ export function MobileCompanionApp() {
             <div className="grid grid-cols-3 gap-1 rounded-xl border border-[#E5E2DC] bg-[#EFECE6] p-1">
               {[
                 { id: 'furniture_photo' as const, label: 'Furniture' },
-                { id: 'blueprint_sketch' as const, label: 'Plan Sketch' },
                 { id: 'material_photo' as const, label: 'Material' },
+                { id: 'blueprint_sketch' as const, label: 'Plan Sketch' },
               ].map((opt) => (
                 <button
                   key={opt.id}
                   type="button"
-                  onClick={() => setKind(opt.id)}
+                  onClick={() => {
+                    setKind(opt.id);
+                    setFurnitureStep('pick');
+                    setProposal(null);
+                    setDetectedItems([]);
+                  }}
                   className={`rounded-lg py-1.5 text-[12px] font-medium transition-all ${
                     kind === opt.id
                       ? 'bg-[#FFFFFF] text-[#18181B] shadow-xs'
@@ -161,160 +337,435 @@ export function MobileCompanionApp() {
               ))}
             </div>
 
-            <form
-              onSubmit={(e) => void handleSubmit(e)}
-              className="space-y-3 rounded-2xl border border-[#E5E2DC] bg-[#FFFFFF] p-3.5 shadow-xs"
-            >
-              {/* Camera Capture / Photo Drop Card */}
-              <div className="relative flex h-44 w-full flex-col items-center justify-center overflow-hidden rounded-xl border border-dashed border-[#D4D0C7] bg-[#F7F6F3]">
-                {previewUrl ? (
-                  <img
-                    src={previewUrl}
-                    alt="Captured preview"
-                    className="h-full w-full object-contain"
-                  />
-                ) : (
-                  <div className="px-4 text-center">
-                    <Camera className="mx-auto mb-1.5 h-7 w-7 text-[#57534E]" />
-                    <p className="text-[12.5px] font-medium text-[#18181B]">
-                      Tap below to snap with Android Camera
-                    </p>
-                    <p className="text-[11px] text-[#8C877E]">
-                      Or choose any real photo from Gallery
-                    </p>
+            <div className="space-y-3 rounded-2xl border border-[#E5E2DC] bg-[#FFFFFF] p-3.5 shadow-xs">
+              {/* FURNITURE STEP 2: Tap Detected Item Box */}
+              {kind === 'furniture_photo' && furnitureStep === 'select_box' && previewUrl ? (
+                <div className="space-y-3">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[12px] font-semibold text-[#18181B]">
+                      Tap the item to extract ({detectedItems.length} found)
+                    </span>
+                    <button
+                      type="button"
+                      onClick={resetDraft}
+                      className="inline-flex items-center gap-1 text-[11px] font-medium text-[#C83232]"
+                    >
+                      <Trash2 className="h-3 w-3" /> Discard
+                    </button>
                   </div>
-                )}
 
-                <div className="absolute right-2 bottom-2 left-2 flex items-center justify-between gap-2">
-                  <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-[#E5E2DC] bg-[#FFFFFF]/95 px-2.5 py-1.5 text-[11.5px] font-medium text-[#57534E] shadow-xs hover:text-[#18181B]">
-                    <span>Gallery / File</span>
-                    <input
-                      type="file"
-                      accept="image/*"
-                      data-testid="mobile-gallery-input"
-                      className="hidden"
-                      onChange={(e) => {
-                        const f = e.target.files?.[0];
-                        if (f) handleFilePicked(f);
-                        e.target.value = '';
-                      }}
+                  <div className="relative mx-auto overflow-hidden rounded-xl border border-[#E5E2DC] bg-[#18181B]/5">
+                    <img
+                      src={previewUrl}
+                      alt="Detected items"
+                      className="block max-h-72 w-full object-contain"
                     />
-                  </label>
-                  <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-[#E5E2DC] bg-[#FFFFFF]/95 px-3 py-1.5 text-[12px] font-medium text-[#18181B] shadow-xs">
-                    <Camera className="h-3.5 w-3.5" />
-                    <span>{previewUrl ? 'Retake Photo' : 'Take Photo'}</span>
-                    <input
-                      type="file"
-                      accept="image/*"
-                      capture="environment"
-                      className="hidden"
-                      onChange={(e) => {
-                        const f = e.target.files?.[0];
-                        if (f) handleFilePicked(f);
-                        e.target.value = '';
-                      }}
-                    />
-                  </label>
-                </div>
-              </div>
+                    {detectedItems.map((det, idx) => {
+                      const isPicked = idx === selectedBoxIndex;
+                      const b = det.bboxNorm;
+                      return (
+                        <button
+                          key={`${det.label}-${idx}`}
+                          type="button"
+                          onClick={() => setSelectedBoxIndex(idx)}
+                          style={{
+                            left: `${b.xMin * 100}%`,
+                            top: `${b.yMin * 100}%`,
+                            width: `${(b.xMax - b.xMin) * 100}%`,
+                            height: `${(b.yMax - b.yMin) * 100}%`,
+                          }}
+                          className={`absolute rounded border-2 transition-all ${
+                            isPicked
+                              ? 'border-[#1E7F5C] bg-[#1E7F5C]/15 shadow-sm'
+                              : 'border-dashed border-white/90 bg-black/15'
+                          }`}
+                        >
+                          <span
+                            className={`absolute top-1 left-1 rounded px-1.5 py-0.5 text-[10px] font-bold ${
+                              isPicked ? 'bg-[#1E7F5C] text-white' : 'bg-black/75 text-white'
+                            }`}
+                          >
+                            {idx + 1}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
 
-              <div>
-                <label className="mb-1 block text-[10.5px] font-semibold tracking-[0.06em] text-[#57534E] uppercase">
-                  Item / Sketch Name
-                </label>
-                <input
-                  type="text"
-                  required
-                  value={label}
-                  onChange={(e) => setLabel(e.target.value)}
-                  placeholder="e.g. Living Room Rug, Sketch"
-                  className="w-full rounded-xl border border-[#E5E2DC] bg-[#F7F6F3] px-3 py-2 text-[13.5px] font-medium text-[#18181B] focus:border-[#2F5FD0] focus:bg-[#FFFFFF]"
-                />
-              </div>
+                  {/* Tappable Item Chips */}
+                  <div className="flex flex-wrap gap-1.5">
+                    {detectedItems.map((det, idx) => (
+                      <button
+                        key={`${det.label}-chip-${idx}`}
+                        type="button"
+                        onClick={() => setSelectedBoxIndex(idx)}
+                        className={`rounded-full border px-2.5 py-1 text-[11.5px] font-medium ${
+                          idx === selectedBoxIndex
+                            ? 'border-[#1E7F5C] bg-[#1E7F5C]/12 text-[#1E7F5C]'
+                            : 'border-[#E5E2DC] bg-[#F7F6F3] text-[#57534E]'
+                        }`}
+                      >
+                        {idx + 1}. {det.label}
+                      </button>
+                    ))}
+                  </div>
 
-              {kind === 'furniture_photo' && (
-                <label className="flex cursor-pointer items-center justify-between rounded-xl border border-[#E5E2DC] bg-[#F7F6F3]/80 px-3 py-2.5">
-                  <div className="flex items-center gap-2.5">
-                    <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-[#1E7F5C]/12 text-[#1E7F5C]">
+                  <button
+                    type="button"
+                    disabled={Boolean(busyMessage)}
+                    onClick={() => void handleExtractPreview()}
+                    className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#2F5FD0] py-3 text-[13.5px] font-semibold text-white disabled:opacity-50"
+                  >
+                    {busyMessage ? (
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                    ) : (
                       <Sparkles className="h-4 w-4" />
+                    )}
+                    <span>{busyMessage ?? 'Extract & Preview 3D'}</span>
+                  </button>
+                </div>
+              ) : kind === 'furniture_photo' && furnitureStep === 'preview' && proposal && previewSpec ? (
+                /* FURNITURE STEP 3: Preview Result, Name, Edit Dims & Approve/Discard */
+                <div className="space-y-3">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[12px] font-semibold text-[#1E7F5C]">
+                      Preview Ready · Review before saving
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setFurnitureStep('select_box')}
+                      className="inline-flex items-center gap-1 text-[11px] font-medium text-[#2F5FD0]"
+                    >
+                      <RotateCcw className="h-3 w-3" /> Pick Other
+                    </button>
+                  </div>
+
+                  {/* Live 3D Extracted Preview */}
+                  <div className="flex h-44 w-full items-center justify-center rounded-xl border border-[#E5E2DC] bg-[#F7F6F3] p-2">
+                    <CatalogThumbnail
+                      item={previewSpec}
+                      alt={label || proposal.name}
+                      className="h-40 w-40"
+                    />
+                  </div>
+
+                  {/* Editable Item Name */}
+                  <div>
+                    <label className="mb-1 block text-[10.5px] font-semibold tracking-[0.06em] text-[#57534E] uppercase">
+                      Furniture Name
+                    </label>
+                    <input
+                      type="text"
+                      value={label}
+                      onChange={(e) => setLabel(e.target.value)}
+                      placeholder="Name this item…"
+                      className="w-full rounded-xl border border-[#E5E2DC] bg-[#F7F6F3] px-3 py-2 text-[13.5px] font-semibold text-[#18181B] focus:border-[#2F5FD0] focus:bg-[#FFFFFF]"
+                    />
+                  </div>
+
+                  {/* Editable W x D x H (cm) */}
+                  <div className="grid grid-cols-3 gap-2">
+                    {[
+                      ['Width (cm)', widthCmStr, setWidthCmStr],
+                      ['Depth (cm)', depthCmStr, setDepthCmStr],
+                      ['Height (cm)', heightCmStr, setHeightCmStr],
+                    ].map(([lbl, val, setter]) => (
+                      <div key={lbl as string}>
+                        <label className="mb-0.5 block text-[10px] font-semibold text-[#57534E] uppercase">
+                          {lbl as string}
+                        </label>
+                        <input
+                          type="number"
+                          min="1"
+                          value={val as string}
+                          onChange={(e) => (setter as (v: string) => void)(e.target.value)}
+                          className="font-mono-num w-full rounded-lg border border-[#E5E2DC] bg-[#F7F6F3] px-2.5 py-1.5 text-[13px] font-medium text-[#18181B]"
+                        />
+                      </div>
+                    ))}
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-2">
+                    <div>
+                      <label className="mb-0.5 block text-[10px] font-semibold text-[#57534E] uppercase">
+                        Price (€)
+                      </label>
+                      <input
+                        type="number"
+                        min="0"
+                        value={priceStr}
+                        onChange={(e) => setPriceStr(e.target.value)}
+                        placeholder="Optional"
+                        className="font-mono-num w-full rounded-lg border border-[#E5E2DC] bg-[#F7F6F3] px-2.5 py-1.5 text-[12.5px]"
+                      />
                     </div>
                     <div>
-                      <div className="text-[12.5px] font-semibold text-[#18181B]">
-                        Auto-extract W×D×H with AI
-                      </div>
-                      <div className="text-[11px] text-[#57534E]">
-                        Estimates dimensions &amp; material on upload
-                      </div>
+                      <label className="mb-0.5 block text-[10px] font-semibold text-[#57534E] uppercase">
+                        Store
+                      </label>
+                      <input
+                        type="text"
+                        value={storeName}
+                        onChange={(e) => setStoreName(e.target.value)}
+                        placeholder="Optional"
+                        className="w-full rounded-lg border border-[#E5E2DC] bg-[#F7F6F3] px-2.5 py-1.5 text-[12.5px]"
+                      />
                     </div>
                   </div>
-                  <input
-                    type="checkbox"
-                    checked={autoExtract}
-                    onChange={(e) => setAutoExtract(e.target.checked)}
-                    className="h-4 w-4 accent-[#1E7F5C]"
-                  />
-                </label>
-              )}
 
-              <div className="grid grid-cols-2 gap-2">
-                <div>
-                  <label className="mb-1 block text-[10.5px] font-semibold tracking-[0.06em] text-[#57534E] uppercase">
-                    Est. Price (€)
-                  </label>
-                  <input
-                    type="number"
-                    min="0"
-                    value={priceStr}
-                    onChange={(e) => setPriceStr(e.target.value)}
-                    placeholder="Optional"
-                    className="font-mono-num w-full rounded-xl border border-[#E5E2DC] bg-[#F7F6F3] px-3 py-2 text-[13px] text-[#18181B]"
-                  />
-                </div>
-                <div>
-                  <label className="mb-1 block text-[10.5px] font-semibold tracking-[0.06em] text-[#57534E] uppercase">
-                    Store / Source
-                  </label>
-                  <input
-                    type="text"
-                    value={storeName}
-                    onChange={(e) => setStoreName(e.target.value)}
-                    placeholder="e.g. Store name"
-                    className="w-full rounded-xl border border-[#E5E2DC] bg-[#F7F6F3] px-3 py-2 text-[13px] text-[#18181B]"
-                  />
-                </div>
-              </div>
-
-              <button
-                type="submit"
-                disabled={submitting || !selectedFile}
-                className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#1C1917] py-3 text-[13.5px] font-semibold text-white transition-colors hover:bg-[#2F2A27] disabled:opacity-50"
-              >
-                {submitting ? (
-                  <Loader2 className="h-4 w-4 animate-spin" />
-                ) : (
-                  <Send className="h-4 w-4" />
-                )}
-                <span>{submitting ? 'Sending…' : 'Send to Desktop Catalog'}</span>
-              </button>
-            </form>
-
-            {/* Recently Synced List */}
-            <div className="space-y-2">
-              <div className="flex items-center justify-between px-1">
-                <span className="text-[11px] font-semibold tracking-[0.06em] text-[#57534E] uppercase">
-                  Recently Synced · Studio LAN
-                </span>
-                <span className="font-mono-num text-[11px] text-[#8C877E]">
-                  {inbox.length} items
-                </span>
-              </div>
-
-              {inbox.length === 0 ? (
-                <div className="rounded-xl border border-dashed border-[#D4D0C7] bg-[#FFFFFF]/70 p-4 text-center text-[12px] text-[#57534E]">
-                  Photos captured here appear immediately in your desktop Studio’s Phone Sync inbox.
+                  <div className="grid grid-cols-2 gap-2 pt-1">
+                    <button
+                      type="button"
+                      disabled={Boolean(busyMessage)}
+                      onClick={resetDraft}
+                      className="flex items-center justify-center gap-1.5 rounded-xl border border-[#C83232]/30 bg-[#C83232]/8 py-2.5 text-[12.5px] font-semibold text-[#C83232]"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                      Discard
+                    </button>
+                    <button
+                      type="button"
+                      disabled={Boolean(busyMessage)}
+                      onClick={() => void handleSaveFurnitureToCatalog()}
+                      className="flex items-center justify-center gap-1.5 rounded-xl bg-[#1E7F5C] py-2.5 text-[12.5px] font-semibold text-white disabled:opacity-50"
+                    >
+                      {busyMessage ? (
+                        <Loader2 className="h-4 w-4 animate-spin" />
+                      ) : (
+                        <Check className="h-4 w-4" />
+                      )}
+                      <span>{busyMessage ? 'Saving…' : 'Save to My Items'}</span>
+                    </button>
+                  </div>
                 </div>
               ) : (
-                inbox.map((item) => (
+                /* STEP 1: Pick Photo (and live 2x2 tile preview for Material) */
+                <>
+                  <div className="relative flex h-44 w-full flex-col items-center justify-center overflow-hidden rounded-xl border border-dashed border-[#D4D0C7] bg-[#F7F6F3]">
+                    {previewUrl && kind === 'material_photo' ? (
+                      <div
+                        className="grid h-full w-full grid-cols-2 grid-rows-2"
+                        style={{
+                          backgroundColor: '#D1CCC3',
+                          gap: `${Math.max(0, groutWidthMm)}px`,
+                          padding: `${Math.max(0, groutWidthMm)}px`,
+                        }}
+                      >
+                        {[0, 1, 2, 3].map((idx) => (
+                          <div
+                            key={idx}
+                            className="h-full w-full bg-cover bg-center"
+                            style={{ backgroundImage: `url(${previewUrl})` }}
+                          />
+                        ))}
+                      </div>
+                    ) : previewUrl ? (
+                      <img
+                        src={previewUrl}
+                        alt="Captured preview"
+                        className="h-full w-full object-contain"
+                      />
+                    ) : (
+                      <div className="px-4 text-center">
+                        <Camera className="mx-auto mb-1.5 h-7 w-7 text-[#57534E]" />
+                        <p className="text-[12.5px] font-medium text-[#18181B]">
+                          Tap below to snap with Camera
+                        </p>
+                        <p className="text-[11px] text-[#8C877E]">
+                          Preview &amp; confirm before saving to your studio
+                        </p>
+                      </div>
+                    )}
+
+                    <div className="absolute right-2 bottom-2 left-2 flex items-center justify-between gap-2">
+                      <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-[#E5E2DC] bg-[#FFFFFF]/95 px-2.5 py-1.5 text-[11.5px] font-medium text-[#57534E] shadow-xs hover:text-[#18181B]">
+                        <span>Gallery / File</span>
+                        <input
+                          type="file"
+                          accept="image/*"
+                          data-testid="mobile-gallery-input"
+                          className="hidden"
+                          onChange={(e) => {
+                            const f = e.target.files?.[0];
+                            if (f) handleFilePicked(f);
+                            e.target.value = '';
+                          }}
+                        />
+                      </label>
+                      <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-[#E5E2DC] bg-[#FFFFFF]/95 px-3 py-1.5 text-[12px] font-medium text-[#18181B] shadow-xs">
+                        <Camera className="h-3.5 w-3.5" />
+                        <span>{previewUrl ? 'Retake' : 'Take Photo'}</span>
+                        <input
+                          type="file"
+                          accept="image/*"
+                          capture="environment"
+                          className="hidden"
+                          onChange={(e) => {
+                            const f = e.target.files?.[0];
+                            if (f) handleFilePicked(f);
+                            e.target.value = '';
+                          }}
+                        />
+                      </label>
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="mb-1 block text-[10.5px] font-semibold tracking-[0.06em] text-[#57534E] uppercase">
+                      {kind === 'material_photo'
+                        ? 'Material Name'
+                        : kind === 'blueprint_sketch'
+                          ? 'Sketch Name'
+                          : 'Furniture Name (Optional — editable in preview)'}
+                    </label>
+                    <input
+                      type="text"
+                      value={label}
+                      onChange={(e) => setLabel(e.target.value)}
+                      placeholder={
+                        kind === 'material_photo'
+                          ? 'e.g. Bathroom Travertine Tile'
+                          : kind === 'blueprint_sketch'
+                            ? 'e.g. Ground Floor Sketch'
+                            : 'e.g. Living Room Shelf'
+                      }
+                      className="w-full rounded-xl border border-[#E5E2DC] bg-[#F7F6F3] px-3 py-2 text-[13.5px] font-medium text-[#18181B] focus:border-[#2F5FD0] focus:bg-[#FFFFFF]"
+                    />
+                  </div>
+
+                  {/* Material Tile Size & Grout Preview Controls */}
+                  {kind === 'material_photo' && (
+                    <div className="grid grid-cols-3 gap-2">
+                      <div>
+                        <label className="mb-0.5 block text-[10px] font-semibold text-[#57534E] uppercase">
+                          Width (cm)
+                        </label>
+                        <input
+                          type="number"
+                          min="5"
+                          value={tileWidthCm}
+                          onChange={(e) => setTileWidthCm(e.target.value)}
+                          className="font-mono-num w-full rounded-lg border border-[#E5E2DC] bg-[#F7F6F3] px-2.5 py-1.5 text-[12.5px]"
+                        />
+                      </div>
+                      <div>
+                        <label className="mb-0.5 block text-[10px] font-semibold text-[#57534E] uppercase">
+                          Length (cm)
+                        </label>
+                        <input
+                          type="number"
+                          min="5"
+                          value={tileHeightCm}
+                          onChange={(e) => setTileHeightCm(e.target.value)}
+                          className="font-mono-num w-full rounded-lg border border-[#E5E2DC] bg-[#F7F6F3] px-2.5 py-1.5 text-[12.5px]"
+                        />
+                      </div>
+                      <div>
+                        <label className="mb-0.5 block text-[10px] font-semibold text-[#57534E] uppercase">
+                          Grout (mm)
+                        </label>
+                        <input
+                          type="number"
+                          min="0"
+                          max="8"
+                          value={groutWidthMm}
+                          onChange={(e) => setGroutWidthMm(Number(e.target.value))}
+                          className="font-mono-num w-full rounded-lg border border-[#E5E2DC] bg-[#F7F6F3] px-2.5 py-1.5 text-[12.5px]"
+                        />
+                      </div>
+                    </div>
+                  )}
+
+                  {kind === 'furniture_photo' ? (
+                    <div className="space-y-2">
+                      <button
+                        type="button"
+                        disabled={Boolean(busyMessage) || !selectedFile}
+                        onClick={() => void handleDetectItems()}
+                        className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#2F5FD0] py-3 text-[13.5px] font-semibold text-white transition-colors hover:bg-[#244EB2] disabled:opacity-50"
+                      >
+                        {busyMessage ? (
+                          <Loader2 className="h-4 w-4 animate-spin" />
+                        ) : (
+                          <Sparkles className="h-4 w-4" />
+                        )}
+                        <span>{busyMessage ?? 'Detect & Preview Before Saving'}</span>
+                      </button>
+                      {selectedFile && !busyMessage && (
+                        <div className="flex items-center justify-between px-1">
+                          <button
+                            type="button"
+                            onClick={resetDraft}
+                            className="text-[11.5px] font-medium text-[#C83232]"
+                          >
+                            Discard Photo
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => void handleQuickSendInbox()}
+                            className="text-[11.5px] font-medium text-[#57534E] underline"
+                          >
+                            Quick Send Raw to Inbox
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  ) : kind === 'material_photo' ? (
+                    <div className="grid grid-cols-2 gap-2">
+                      <button
+                        type="button"
+                        disabled={!selectedFile || Boolean(busyMessage)}
+                        onClick={resetDraft}
+                        className="flex items-center justify-center gap-1.5 rounded-xl border border-[#C83232]/30 bg-[#C83232]/8 py-2.5 text-[12.5px] font-semibold text-[#C83232] disabled:opacity-40"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                        Discard
+                      </button>
+                      <button
+                        type="button"
+                        disabled={!selectedFile || Boolean(busyMessage)}
+                        onClick={() => void handleSaveMaterial()}
+                        className="flex items-center justify-center gap-1.5 rounded-xl bg-[#1E7F5C] py-2.5 text-[12.5px] font-semibold text-white disabled:opacity-50"
+                      >
+                        {busyMessage ? (
+                          <Loader2 className="h-4 w-4 animate-spin" />
+                        ) : (
+                          <Check className="h-4 w-4" />
+                        )}
+                        <span>{busyMessage ? 'Saving…' : 'Save Material'}</span>
+                      </button>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      disabled={Boolean(busyMessage) || !selectedFile}
+                      onClick={() => void handleQuickSendInbox()}
+                      className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#1C1917] py-3 text-[13.5px] font-semibold text-white transition-colors hover:bg-[#2F2A27] disabled:opacity-50"
+                    >
+                      {busyMessage ? (
+                        <Loader2 className="h-4 w-4 animate-spin" />
+                      ) : (
+                        <Send className="h-4 w-4" />
+                      )}
+                      <span>{busyMessage ?? 'Send Sketch to Desktop Studio'}</span>
+                    </button>
+                  )}
+                </>
+              )}
+            </div>
+
+            {/* Recently Synced Inbox List */}
+            {inbox.length > 0 && (
+              <div className="space-y-2">
+                <div className="flex items-center justify-between px-1">
+                  <span className="text-[11px] font-semibold tracking-[0.06em] text-[#57534E] uppercase">
+                    Desktop Inbox Queue
+                  </span>
+                  <span className="font-mono-num text-[11px] text-[#8C877E]">
+                    {inbox.length} items
+                  </span>
+                </div>
+                {inbox.map((item) => (
                   <div
                     key={item.id}
                     className="flex items-center gap-3 rounded-xl border border-[#E5E2DC] bg-[#FFFFFF] p-2.5"
@@ -341,9 +792,9 @@ export function MobileCompanionApp() {
                       <Check className="h-3 w-3" /> Synced
                     </span>
                   </div>
-                ))
-              )}
-            </div>
+                ))}
+              </div>
+            )}
           </>
         ) : (
           <div className="space-y-2.5">
@@ -385,7 +836,7 @@ export function MobileCompanionApp() {
           }`}
         >
           <Camera className="h-4 w-4" />
-          <span>Snap to Catalog</span>
+          <span>Snap &amp; Preview</span>
         </button>
         <button
           type="button"
@@ -398,6 +849,7 @@ export function MobileCompanionApp() {
           <span>3D Projects</span>
         </button>
       </nav>
+
       {viewingProjectId && (
         <Mobile3DViewer
           projectId={viewingProjectId}

@@ -23,6 +23,7 @@ export function StudioCanvas() {
   const display = useEditorStore((s) => s.display);
   const setSelection = useEditorStore((s) => s.setSelection);
   const activeTool = useEditorStore((s) => s.activeTool);
+  const readOnlyMode = useEditorStore((s) => s.readOnlyMode);
   const calibrationActive = useEditorStore((s) => s.calibration.active);
   const placingCatalogItemId = useEditorStore((s) => s.placingCatalogItemId);
   const pointerDownPosRef = useRef<{ x: number; y: number } | null>(null);
@@ -159,8 +160,8 @@ export function StudioCanvas() {
           placedItems={activeFloorItems}
         />
 
-        {/* CAD interaction hit plane, snap indicators, wall-end handles */}
-        <InteractionLayer floor={activeFloor} elevationMm={activeElevationMm} />
+        {/* CAD interaction hit plane, snap indicators, wall-end handles (disabled in view-only mode) */}
+        {!readOnlyMode && <InteractionLayer floor={activeFloor} elevationMm={activeElevationMm} />}
       </Canvas>
 
       {/* Projected 2D DOM overlay for room labels, selected badges, and drawing callouts */}

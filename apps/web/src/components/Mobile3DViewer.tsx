@@ -39,13 +39,16 @@ export function Mobile3DViewer({ projectId, onBack }: Mobile3DViewerProps) {
   const setDisplayOption = useEditorStore((s) => s.setDisplayOption);
   const selection = useEditorStore((s) => s.selection);
   const setSelection = useEditorStore((s) => s.setSelection);
+  const setReadOnlyMode = useEditorStore((s) => s.setReadOnlyMode);
 
   useEffect(() => {
+    setReadOnlyMode(true);
     void loadProject(projectId);
     return () => {
+      setReadOnlyMode(false);
       void closeProject();
     };
-  }, [projectId, loadProject, closeProject]);
+  }, [projectId, loadProject, closeProject, setReadOnlyMode]);
 
   const normalized = useMemo(
     () => (project ? ensureProjectVariants(project) : null),

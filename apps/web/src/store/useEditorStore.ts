@@ -276,6 +276,7 @@ export interface EditorState {
   leftSidebarWidthPx: number;
   rightInspectorWidthPx: number;
   bomDrawerWidthPx: number;
+  readOnlyMode: boolean;
 
   toasts: ToastItem[];
 
@@ -461,6 +462,7 @@ export interface EditorState {
   setLeftSidebarWidthPx: (px: number) => void;
   setRightInspectorWidthPx: (px: number) => void;
   setBomDrawerWidthPx: (px: number) => void;
+  setReadOnlyMode: (value: boolean) => void;
   nudgeSelectedItem: (dxMm: number, dzMm: number) => void;
 
   // Toasts
@@ -573,6 +575,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   leftSidebarWidthPx: 260,
   rightInspectorWidthPx: 276,
   bomDrawerWidthPx: 340,
+  readOnlyMode: false,
 
   toasts: [],
 
@@ -698,6 +701,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   },
 
   mutateProject(updater, options) {
+    if (get().readOnlyMode) return;
     const pushHistory = options?.pushHistory ?? true;
     const current = get().project;
     if (!current) return;
@@ -859,7 +863,9 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       wallChainStart: null,
       typedLengthBuffer: '',
     });
-    scheduleAutosave(get, set);
+    if (!get().readOnlyMode) {
+      scheduleAutosave(get, set);
+    }
   },
 
   addFloor() {
@@ -2774,6 +2780,10 @@ export const useEditorStore = create<EditorState>((set, get) => ({
 
   setBomDrawerWidthPx(px) {
     set({ bomDrawerWidthPx: Math.max(280, Math.min(520, Math.round(px))) });
+  },
+
+  setReadOnlyMode(value) {
+    set({ readOnlyMode: value });
   },
 
   nudgeSelectedItem(dxMm, dzMm) {

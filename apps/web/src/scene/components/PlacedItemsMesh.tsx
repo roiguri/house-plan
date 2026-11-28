@@ -214,8 +214,9 @@ function SinglePlacedItemMesh({
     [halfW, halfD],
   );
 
+  const readOnlyMode = useEditorStore((s) => s.readOnlyMode);
   const handlePointerDown = (e: ThreeEvent<PointerEvent>) => {
-    if (ghost || preview) return;
+    if (ghost || preview || readOnlyMode) return;
     if (activeTool === 'measure') {
       if (e.button === 0) {
         e.stopPropagation();

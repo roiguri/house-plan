@@ -44,9 +44,9 @@
 ---
 
 ## Phase 3 Verification Gate (Definition of Done)
-- [x] `npm run check` passes (`0` TS errors, `0` lint errors, `13` Vitest test files / `46` tests passing cleanly offline in `2.69s`)
-- [x] `npm run build` succeeds across all 3 workspaces (`@house-plan/shared`, `@house-plan/server`, `@house-plan/web`)
-- [x] `npm run seed:demo` populates clean demo & starter catalog idempotently (`Demo — Two-Story Residence`, 2 floors, `160.0 m²`)
-- [x] Headless Chrome & Visual UX Audit (`1440×900`, `1280×800`, and `/mobile` `390×844` viewport): `"status": "PASS"`, `0` console/WebGL/network errors across all 15 checkpoints including Quick Item Studio Photo-to-Furniture, async HD 3D mesh hot-swap, `.glb` turntable import, Auto-Trace Draft Walls, and Mobile Companion upload → desktop catalog sync
-- [ ] Optional live provider smoke test (`npm run test:ai:live`) — skipped offline (no external keys configured in `.env`; server defaults cleanly to `OFFLINE_MOCK_READY`)
-- [x] Publish `phase_3_review.md` on `phase-3-ai-items-mobile` and **stop** for user sign-off
+- [x] `npm run check` passes (`0` TS errors, `0` lint warnings/errors, `14` Vitest test files / `51` tests passing cleanly offline in `3.85s`)
+- [x] `npm run build` succeeds across all 3 workspaces (`@house-plan/shared`, `@house-plan/server`, `@house-plan/web`, `2219` Vite modules)
+- [x] `npm run seed:demo -w @house-plan/server` populates clean demo & starter catalog idempotently (`Demo — Two-Story Residence`, 2 floors, `160.0 m²`)
+- [x] Headless Chrome & Visual UX Audit (`1440×900`, `1280×800`, and `/mobile` `390×844` viewport): `"status": "PASS"`, `0` console/WebGL/network errors across all 15 checkpoints including 2-step Mark & Extract, Photo-Textured 3D rectilinear blocks & thumbnails, 4-corner planar dewarp, `AI Clean / Straighten` (`gemini-3.1-flash-image`), async HD 3D mesh hot-swap, `.glb` turntable import, Auto-Trace Draft Walls, and Mobile Companion upload → desktop catalog sync
+- [x] Live provider smoke test (`npm run test:ai:live`) passed against `gemini-3.8-flash` (Step-1 detect, Step-2 focused extract, multi-item scene, 8-wall auto-trace) and `gemini-3.1-flash-image` (`cleanExtractItemImage`)
+- [x] Published `phase_3_review.md` on `phase-3-ai-items-mobile` and received user sign-off

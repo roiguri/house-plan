@@ -32,7 +32,7 @@ export function loadConfig(): ServerConfig {
 }
 
 export function ensureAssetDirs(assetsDir: string): void {
-  for (const sub of ['blueprints', 'models', 'materials', 'renders']) {
+  for (const sub of ['blueprints', 'models', 'materials', 'renders', 'uploads']) {
     fs.mkdirSync(path.join(assetsDir, sub), { recursive: true });
   }
 }

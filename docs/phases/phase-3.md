@@ -28,9 +28,9 @@
 - [x] Deterministic Vitest tests (`assetMath.test.ts`)
 
 ### Slice 2 — `apps/server` Asset Storage, Pluggable AI Adapters, Async 3D Queue & LAN Companion API
-- [ ] SQLite migration v3 (`asset_jobs` + `mobile_uploads` tables) + `uploads` disk directory (`DATA_DIR/assets/uploads`)
-- [ ] `glbUtils.ts`: `.glb` binary / `.obj` validation, triangle & AABB inspector, plus valid procedural sculpted `.glb` generator (`buildMockSculptedGlb`) for offline/mock async jobs
-- [ ] `routes/assets.ts` (`/api/assets/photos`, `/api/assets/models`), `ai/providers.ts` + `routes/ai.ts` (`/api/ai/status`, `/api/ai/vision-item`, `/api/ai/auto-trace-walls`, async `POST /api/ai/jobs/image-to-3d` with hot-swap catalog update, `GET /api/ai/jobs`), `routes/companion.ts` (`/api/companion/info`, `/api/companion/inbox`), `npm run test:ai:live` + `phase3.test.ts` Fastify integration tests
+- [x] SQLite migration v3 (`asset_jobs` + `mobile_uploads` tables) + `uploads` disk directory (`DATA_DIR/assets/uploads`)
+- [x] `glbUtils.ts`: `.glb` binary / `.obj` validation, triangle & AABB inspector, plus valid procedural sculpted `.glb` generator (`buildMockSculptedGlb`) for offline/mock async jobs
+- [x] `routes/assets.ts` (`/api/assets/photos`, `/api/assets/models`), `ai/providers.ts` + `routes/ai.ts` (`/api/ai/status`, `/api/ai/vision-item`, `/api/ai/auto-trace-walls`, async `POST /api/ai/jobs/image-to-3d` with hot-swap catalog update, `GET /api/ai/jobs`), `routes/companion.ts` (`/api/companion/info`, `/api/companion/inbox`), `npm run test:ai:live` + `phase3.test.ts` Fastify integration tests
 
 ### Slice 3 — `apps/web` Quick Item Studio (`10–11.png`), Sculpted 3D / `.glb` Renderer & Auto-Trace Draft Walls
 - [ ] Upgrade `buildFurnitureGeometry.ts` (beveled `RoundedBoxGeometry` cushions/sculpted presets + `buildCompoundFurnitureParts`), `PlacedItemsMesh.tsx` (compound parts, photo-mapped textures, normalized `.glb`/`.obj` loading via `GLTFLoader`/`OBJLoader`, `MeshBVH` safety, async job badge), and offscreen `renderCatalogThumbnail.ts`

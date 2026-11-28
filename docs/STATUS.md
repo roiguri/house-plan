@@ -1,9 +1,9 @@
 # House Plan — Software Factory Status Board
 
-- **Current Phase:** Phase 4 — PBR Materials, Lighting, Walkthrough & MEP
-- **Active Branch:** `phase-4-pbr-lighting-mep`
-- **Last Verified Gate:** Phase 3 Quick Item Studio, 2-Step Photo-to-Furniture & Mobile Companion (`v0.3-phase-3` merged on `main`, commit `ec302c8`)
-- **External API Keys Required Now:** None required; optional public CC0 PBR asset fetch (AmbientCG / Poly Haven) in Phase 4 plus existing optional `GEMINI_API_KEY` and Image-to-3D keys (`FAL_KEY` / `TRIPO_API_KEY` / `MESHY_API_KEY`)
+- **Current Phase:** Phase 5 — On-Demand Browser GPU Path Tracing ("Render Photoreal")
+- **Active Branch:** `phase-5-pathtracer`
+- **Last Verified Gate:** Phase 4 PBR Materials, Custom Material Builder, Physical Lighting, Walkthrough & MEP (`v0.4-phase-4` merged on `main`, commit `2e268a7`)
+- **External API Keys Required Now:** None required; Phase 5 runs 100% locally in the browser GPU via WebGL2 `three-gpu-pathtracer`
 
 ## Phase Roadmap Tracker
 
@@ -13,17 +13,16 @@
 | **Phase 1** — Multi-Floor 3D Shell | `phase-1-shell` | Complete | `v0.1-phase-1` | Merged `65a5340`; see [phase-1.md](./phases/phase-1.md) |
 | **Phase 2** — CAD Snapping, Clearances, Variants & Catalog | `phase-2-cad-catalog` | Complete | `v0.2-phase-2` | Merged `41d1ae2`; see [phase-2.md](./phases/phase-2.md) |
 | **Phase 3** — Quick Item Studio (AI / `.glb`) & Mobile Companion | `phase-3-ai-items-mobile` | Complete | `v0.3-phase-3` | Merged `ec302c8`; see [phase-3.md](./phases/phase-3.md) |
-| **Phase 4** — PBR Materials, Lighting, Walkthrough & MEP | `phase-4-pbr-lighting-mep` | In Progress | — | See [phase-4.md](./phases/phase-4.md); live CC0 PBR fetch test |
-| **Phase 5** — On-Demand Browser GPU Path Tracing | `phase-5-pathtracer` | Pending | — | Uses `three-gpu-pathtracer` |
+| **Phase 4** — PBR Materials, Lighting, Walkthrough & MEP | `phase-4-pbr-lighting-mep` | Complete | `v0.4-phase-4` | Merged `2e268a7`; see [phase-4.md](./phases/phase-4.md) |
+| **Phase 5** — On-Demand Browser GPU Path Tracing | `phase-5-pathtracer` | In Progress | — | See [phase-5.md](./phases/phase-5.md); uses `three-gpu-pathtracer` |
 | **Phase 6** — True-Scale 2D PDF/SVG Exports & `.zip` Backups | `phase-6-exports` | Pending | — | Pure vector SVG → PDF + BOM CSV + `.zip` |
 
-## Phase 4 Slice Progress
+## Phase 5 Slice Progress
 
-- [x] **Slice 1:** `packages/shared` PBR material library & custom tile/baseboard schemas (`60 × 120 cm`, grout), partial dropped-ceiling/soffit & lighting fixture schemas, MEP point schemas (`electrical_outlet`, `light_switch`, `ac_indoor`, `ac_outdoor`, `water_supply`, `drain`), sun-position & world-scale tiling math + Vitest unit tests
-- [x] **Slice 2:** `apps/server` SQLite migration v4 (`materials` table + disk cache under `data/assets/materials/`), AmbientCG / Poly Haven CC0 PBR browser/downloader proxy with offline fallback, custom photo-to-material upload route, and integration tests
-- [x] **Slice 3:** `apps/web` Hybrid PBR Materials rail (`13.png`), Custom Photo-to-Material modal (matched floor tiles & wall skirting/baseboards), per-wall/per-floor/per-ceiling surface painting, transmissive window glass, and partial dropped ceilings/soffits
-- [x] **Slice 4:** `apps/web` Physical Sun/Sky compass & time-of-day lighting, emissive indoor fixtures, Eye-Level 1st-Person Walkthrough (`WASD` + mouse look + height/FOV), toggleable MEP technical layer (`15.png`), plus scheduled UX ergonomics (arrow-key nudging, view-angle cutaway walls, resizable panels, structural columns)
-- [x] **Phase 4 Gate:** Full 4-layer audit (`npm run check`, `npm run build`, headless Chrome audit across `1440×900` & `1280×800`) & `phase_4_review.md` published — **awaiting user sign-off**
+- [ ] **Slice 1:** `packages/shared` camera bookmark & render studio settings schemas (`CameraBookmarkSchema`, `RenderStudioSettingsSchema`, resolution presets, exposure/bounces/samples) + pure aspect/resolution math & Vitest tests
+- [ ] **Slice 2:** `apps/web` `three-gpu-pathtracer` integration (`PathTracerViewport` engine syncing live scene BVH, PBR materials, transmissive glass, physical sun/sky & indoor lights, with safe WebGL2 fallback & clean GPU disposal)
+- [ ] **Slice 3:** `apps/web` Render Studio UI (`16-render-studio-pathtracer.png`): saved camera bookmarks (capture/jump/delete), resolution & aspect presets, live progressive sample counter (`spp`), exposure/bounces/environment controls, Start/Pause/Reset, and high-res PNG snapshot download
+- [ ] **Phase 5 Gate:** Full 4-layer audit (`npm run check`, `npm run build`, non-destructive headless Chrome audit across `1440×900` & `1280×800`) & `phase_5_review.md` published
 
 ## Planned UX & Structural Enhancements (Backlog)
 

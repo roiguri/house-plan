@@ -5,7 +5,9 @@ import * as THREE from 'three';
 import {
   getFloorPlacedItems,
   isPlacedItemInRoom,
+  snapItemOnHostWall,
   snapPlacedItem,
+  wallLeftNormal,
   type DetectedRoom,
   type FaceTextures,
   type Floor,
@@ -601,6 +603,8 @@ function SinglePlacedItemMesh({
 
 interface HostWallLock {
   wallId: string;
+  wall: Wall;
+  sideSign: 1 | -1;
   ax: number;
   az: number;
   dirX: number;
@@ -631,15 +635,14 @@ function findHostWallForItem(
 
     const dirX = dx / lenMm;
     const dirZ = dz / lenMm;
-    const perpX = -dirZ;
-    const perpZ = dirX;
+    const leftN = wallLeftNormal(wall);
 
     const vx = pos.x - wall.start.x;
     const vz = pos.z - wall.start.z;
     const along = vx * dirX + vz * dirZ;
     if (along < -300 || along > lenMm + 300) continue;
 
-    const signedDist = vx * perpX + vz * perpZ;
+    const signedDist = vx * leftN.x + vz * leftN.z;
     const absDist = Math.abs(signedDist);
     const expectedOffset = wall.thicknessMm / 2 + depthMm / 2;
     const delta = Math.abs(absDist - expectedOffset);
@@ -647,11 +650,13 @@ function findHostWallForItem(
 
     if (delta < bestScore) {
       bestScore = delta;
-      const side = signedDist >= 0 ? 1 : -1;
-      const normalX = perpX * side;
-      const normalZ = perpZ * side;
+      const sideSign: 1 | -1 = signedDist >= 0 ? 1 : -1;
+      const normalX = leftN.x * sideSign;
+      const normalZ = leftN.z * sideSign;
       best = {
         wallId: wall.id,
+        wall,
+        sideSign,
         ax: wall.start.x,
         az: wall.start.z,
         dirX,
@@ -784,56 +789,49 @@ export function PlacedItemsMesh({
           if (raycaster.ray.intersectPlane(wallPlane, hitPoint)) {
             const rawX = hitPoint.x / MM_TO_M + session.grabOffsetMm.x;
             const rawZ = hitPoint.z / MM_TO_M + session.grabOffsetMm.z;
-            let alongMm = (rawX - hw.ax) * hw.dirX + (rawZ - hw.az) * hw.dirZ;
+            const alongMm = (rawX - hw.ax) * hw.dirX + (rawZ - hw.az) * hw.dirZ;
 
             // Stay locked to the host wall unless user drags well past its ends
             const overhangMargin = Math.max(250, activeItem.widthMm * 0.45);
             if (alongMm >= -overhangMargin && alongMm <= hw.lenMm + overhangMargin) {
-              if (!e.shiftKey && gridStep > 0) {
-                alongMm = Math.round(alongMm / gridStep) * gridStep;
-              }
-              alongMm = Math.max(0, Math.min(hw.lenMm, alongMm));
-
-              const offsetMm = hw.thicknessMm / 2 + activeItem.depthMm / 2;
-              const nextPos: Point2DMm = {
-                x: Math.round(hw.ax + hw.dirX * alongMm + hw.normalX * offsetMm),
-                z: Math.round(hw.az + hw.dirZ * alongMm + hw.normalZ * offsetMm),
-              };
-
-              const maxElevMm = Math.max(0, curFloor.ceilingHeightMm - activeItem.heightMm);
               const rawElevMm = Math.round(hitPoint.y / MM_TO_M) - curElevMm + session.grabOffsetYMm;
-              let nextElevMm = rawElevMm;
-              let ceilingSnap = false;
-              if (!e.shiftKey) {
-                if (Math.abs(rawElevMm - maxElevMm) <= 60) {
-                  nextElevMm = maxElevMm;
-                  ceilingSnap = true;
-                } else if (rawElevMm <= 40) {
-                  nextElevMm = 0;
-                } else {
-                  const vStep = gridStep > 0 ? Math.min(gridStep, 50) : 10;
-                  nextElevMm = Math.round(rawElevMm / vStep) * vStep;
-                }
-              }
-              nextElevMm = Math.max(0, Math.min(maxElevMm, nextElevMm));
+              const snappedWall = snapItemOnHostWall(
+                {
+                  id: activeItem.id,
+                  widthMm: activeItem.widthMm,
+                  depthMm: activeItem.depthMm,
+                  heightMm: activeItem.heightMm,
+                  mountType: activeItem.mountType,
+                },
+                hw.wall,
+                hw.sideSign,
+                alongMm,
+                rawElevMm,
+                curFloor.walls,
+                curItems,
+                {
+                  gridStepMm: gridStep,
+                  freeMove: e.shiftKey,
+                  ceilingHeightMm: curFloor.ceilingHeightMm,
+                },
+              );
 
               movePlacedItem(
                 activeItem.id,
-                nextPos,
-                nextElevMm,
-                session.initialRotationDeg,
+                snappedWall.position,
+                snappedWall.elevationMm,
+                snappedWall.rotationDeg,
                 false,
               );
-              setActiveSnapGuides([]);
-              const elevCm = Math.round(nextElevMm / 10);
+              setActiveSnapGuides(snappedWall.guides);
               publishLiveDrawBadge({
                 worldPos: [
-                  nextPos.x * MM_TO_M,
-                  (curElevMm + nextElevMm + activeItem.heightMm + 160) * MM_TO_M,
-                  nextPos.z * MM_TO_M,
+                  snappedWall.position.x * MM_TO_M,
+                  (curElevMm + snappedWall.elevationMm + activeItem.heightMm + 160) * MM_TO_M,
+                  snappedWall.position.z * MM_TO_M,
                 ],
-                text: ceilingSnap ? `Flush to ceiling · ↑ ${elevCm} cm` : `Height ↑ ${elevCm} cm`,
-                accentText: `↑ ${elevCm} cm`,
+                text: snappedWall.snapLabel,
+                accentText: snappedWall.snapLabel,
               });
               return;
             }

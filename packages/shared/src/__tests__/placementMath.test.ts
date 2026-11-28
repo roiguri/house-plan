@@ -6,6 +6,7 @@ import {
   createPlacedItemFromCatalog,
   getItemFootprint2D,
   snapAngleDeg,
+  snapItemOnHostWall,
   snapPlacedItem,
   STARTER_CATALOG_ITEMS,
   type Wall,
@@ -193,5 +194,47 @@ describe('placementMath — rotation, wall snap, stacking, distance callouts & 3
     expect(m.distanceMm).toBe(5000);
     expect(m.horizontalMm).toBe(3000);
     expect(m.verticalMm).toBe(4000);
+  });
+
+  it('snaps upper cabinets 0mm flush to corners, side-by-side neighbors, and straight top line', () => {
+    const cabA = createPlacedItemFromCatalog(getCatalog('cat-kitchen-wall-60'), 'cab-a', 'f1', {
+      x: 900,
+      z: 275,
+    });
+    cabA.widthMm = 1600;
+    cabA.depthMm = 350;
+    cabA.heightMm = 750;
+    cabA.elevationMm = 1450; // top = 2200 mm
+
+    // 1. Corner flush against westWall (inner face x = 100): 1600-wide cabinet center should snap to x = 100 + 800 = 900
+    const cornerSnap = snapItemOnHostWall(
+      { id: cabA.id, widthMm: 1600, depthMm: 350, heightMm: 750, mountType: 'wall' },
+      northWall,
+      -1, // northWall left normal is (0, -1) -> interior +Z is sideSign = -1
+      980, // 80 mm away from corner
+      1450,
+      [northWall, westWall],
+      [],
+      { gridStepMm: 50, ceilingHeightMm: 2700 },
+    );
+    expect(cornerSnap.position.x).toBe(900);
+    expect(cornerSnap.position.z).toBe(275);
+    expect(cornerSnap.snapLabel).toContain('Corner flush');
+
+    // 2. Adjacent 600x350x450 cabinet dragged near cabA's right edge (x = 900 + 800 = 1700 -> center = 2000)
+    //    and slightly misaligned vertically (rawElev = 1710 vs top-aligned 2200 - 450 = 1750)
+    const neighborSnap = snapItemOnHostWall(
+      { id: 'cab-b', widthMm: 600, depthMm: 350, heightMm: 450, mountType: 'wall' },
+      northWall,
+      -1,
+      1930, // overlapping cabA by 70 mm — must push flush to 2000 with 0 mm collision!
+      1710, // 40 mm below cabA's top line — must align top line to 1750!
+      [northWall, westWall],
+      [cabA],
+      { gridStepMm: 50, ceilingHeightMm: 2700 },
+    );
+    expect(neighborSnap.position.x).toBe(2000); // exact 0 mm gap to cabA right edge (1700 + 300)
+    expect(neighborSnap.elevationMm).toBe(1750); // exact straight top line: 1750 + 450 = 2200!
+    expect(neighborSnap.snapLabel).toContain('Top aligned');
   });
 });

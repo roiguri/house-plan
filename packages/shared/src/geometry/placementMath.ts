@@ -141,6 +141,339 @@ function isPointInsideItemFootprint(pt: Point2DMm, fp: ItemFootprint2D): boolean
   return Math.abs(localX) <= fp.halfW && Math.abs(localZ) <= fp.halfD;
 }
 
+function snapAlongHostWall(
+  wall: Wall,
+  len: number,
+  dir: Point2DFloat,
+  faceN: Point2DFloat,
+  rawAlongMm: number,
+  elevationMm: number,
+  candidate: Pick<ItemSnapCandidate, 'id' | 'widthMm' | 'depthMm' | 'heightMm'>,
+  allWalls: Wall[],
+  otherItems: PlacedItem[],
+  gridStepMm: number,
+  freeMove: boolean,
+): {
+  alongMm: number;
+  posX: number;
+  posZ: number;
+  label: string | null;
+  guides: SnapGuideSegment[];
+} {
+  const halfW = candidate.widthMm / 2;
+  const halfD = candidate.depthMm / 2;
+  const centerOffset = wall.thicknessMm / 2 + halfD;
+
+  const toWorld = (along: number) => ({
+    x: Math.round(wall.start.x + dir.x * along + faceN.x * centerOffset),
+    z: Math.round(wall.start.z + dir.z * along + faceN.z * centerOffset),
+  });
+
+  let alongMm = Math.max(0, Math.min(len, rawAlongMm));
+  const guides: SnapGuideSegment[] = [
+    {
+      from: {
+        x: Math.round(wall.start.x + faceN.x * (wall.thicknessMm / 2)),
+        z: Math.round(wall.start.z + faceN.z * (wall.thicknessMm / 2)),
+      },
+      to: {
+        x: Math.round(wall.start.x + dir.x * len + faceN.x * (wall.thicknessMm / 2)),
+        z: Math.round(wall.start.z + dir.z * len + faceN.z * (wall.thicknessMm / 2)),
+      },
+      kind: 'wall',
+    },
+  ];
+
+  if (freeMove) {
+    const p = toWorld(alongMm);
+    return { alongMm, posX: p.x, posZ: p.z, label: null, guides };
+  }
+
+  let bestAlong: number | null = null;
+  let bestDelta = 155;
+  let bestLabel: string | null = null;
+  let alignGuideTarget: Point2DMm | null = null;
+
+  const tryCandidate = (targetAlong: number, label: string, maxDist = 155, guidePt?: Point2DMm) => {
+    const d = Math.abs(targetAlong - alongMm);
+    if (d <= maxDist && d < bestDelta) {
+      bestDelta = d;
+      bestAlong = targetAlong;
+      bestLabel = label;
+      alignGuideTarget = guidePt ?? null;
+    }
+  };
+
+  // 1. Corner flush against any perpendicular wall (exact 0 mm gap to inner face!)
+  let minAllowedAlong = 0;
+  let maxAllowedAlong = len;
+  for (const w2 of allWalls) {
+    if (w2.id === wall.id) continue;
+    const len2 = wallLengthMm(w2);
+    if (len2 < 50) continue;
+    const dir2 = wallDirection(w2);
+    if (Math.abs(dir.x * dir2.x + dir.z * dir2.z) > 0.25) continue;
+
+    // Intersect host wall centerline with perpendicular wall w2 centerline
+    const denom = dir.x * dir2.z - dir.z * dir2.x;
+    if (Math.abs(denom) < 1e-4) continue;
+    const rx = w2.start.x - wall.start.x;
+    const rz = w2.start.z - wall.start.z;
+    const tHost = (rx * dir2.z - rz * dir2.x) / denom;
+    const tOther = (rx * dir.z - rz * dir.x) / denom;
+    if (tHost < -250 || tHost > len + 250 || tOther < -250 || tOther > len2 + 250) continue;
+
+    // Check which side of w2 our cabinet is on (or if w2 is near start vs end of host wall)
+    const offsetClear = w2.thicknessMm / 2 + halfW;
+    if (tHost <= len * 0.5) {
+      const flushStart = tHost + offsetClear;
+      minAllowedAlong = Math.max(minAllowedAlong, flushStart);
+      tryCandidate(flushStart, 'Corner flush', 190);
+    } else {
+      const flushEnd = tHost - offsetClear;
+      maxAllowedAlong = Math.min(maxAllowedAlong, flushEnd);
+      tryCandidate(flushEnd, 'Corner flush', 190);
+    }
+  }
+
+  // 2. Open wall-end flush (align outer edge of cabinet flush with wall start/end)
+  if (len >= candidate.widthMm) {
+    tryCandidate(halfW, 'Wall edge flush', 140);
+    tryCandidate(len - halfW, 'Wall edge flush', 140);
+  }
+
+  // 3. Neighbor side-by-side 0-mm flush & vertical-stack edge alignment along the same wall
+  interface WallNeighbor {
+    item: PlacedItem;
+    along: number;
+    halfW: number;
+    sameVerticalBand: boolean;
+  }
+  const sameWallNeighbors: WallNeighbor[] = [];
+  for (const other of otherItems) {
+    if (other.id === candidate.id) continue;
+    const otherFp = getItemFootprint2D(other);
+    if (Math.abs(otherFp.axisX.x * dir.x + otherFp.axisX.z * dir.z) < 0.92) continue;
+    const relOtherPerp =
+      (other.position.x - wall.start.x) * faceN.x + (other.position.z - wall.start.z) * faceN.z;
+    if (relOtherPerp < 0 || Math.abs(relOtherPerp - (wall.thicknessMm / 2 + other.depthMm / 2)) > 280) {
+      continue;
+    }
+
+    const otherAlong =
+      (other.position.x - wall.start.x) * dir.x + (other.position.z - wall.start.z) * dir.z;
+    const sameBand =
+      other.elevationMm < elevationMm + candidate.heightMm - 5 &&
+      other.elevationMm + other.heightMm > elevationMm + 5;
+    sameWallNeighbors.push({
+      item: other,
+      along: otherAlong,
+      halfW: other.widthMm / 2,
+      sameVerticalBand: sameBand,
+    });
+
+    if (sameBand) {
+      // Exact 0-mm side-by-side flush left/right
+      tryCandidate(
+        otherAlong + other.widthMm / 2 + halfW,
+        `Flush to ${other.name}`,
+        155,
+        other.position,
+      );
+      tryCandidate(
+        otherAlong - other.widthMm / 2 - halfW,
+        `Flush to ${other.name}`,
+        155,
+        other.position,
+      );
+    } else {
+      // Align left/right edges with base or upper cabinets in another vertical band
+      tryCandidate(
+        otherAlong - other.widthMm / 2 + halfW,
+        `Edge aligned (${other.name})`,
+        110,
+        other.position,
+      );
+      tryCandidate(
+        otherAlong + other.widthMm / 2 - halfW,
+        `Edge aligned (${other.name})`,
+        110,
+        other.position,
+      );
+    }
+  }
+
+  if (bestAlong !== null) {
+    alongMm = bestAlong;
+  } else if (gridStepMm > 0) {
+    alongMm = Math.round(alongMm / gridStepMm) * gridStepMm;
+  }
+
+  // Clamp inside perpendicular corner walls so cabinets never penetrate into corner walls
+  if (minAllowedAlong <= maxAllowedAlong) {
+    if (alongMm < minAllowedAlong && rawAlongMm >= minAllowedAlong - 240) {
+      alongMm = minAllowedAlong;
+      bestLabel = bestLabel ?? 'Corner flush';
+    } else if (alongMm > maxAllowedAlong && rawAlongMm <= maxAllowedAlong + 240) {
+      alongMm = maxAllowedAlong;
+      bestLabel = bestLabel ?? 'Corner flush';
+    }
+  }
+
+  // Prevent accidental overlap with same-band neighbors by pushing to nearest flush edge
+  for (const n of sameWallNeighbors) {
+    if (!n.sameVerticalBand) continue;
+    const minSep = halfW + n.halfW;
+    const diff = alongMm - n.along;
+    if (Math.abs(diff) < minSep - 1) {
+      const pushRight = n.along + minSep;
+      const pushLeft = n.along - minSep;
+      const candidateAlong =
+        Math.abs(rawAlongMm - pushRight) <= Math.abs(rawAlongMm - pushLeft) ? pushRight : pushLeft;
+      if (candidateAlong >= minAllowedAlong - 5 && candidateAlong <= maxAllowedAlong + 5) {
+        alongMm = candidateAlong;
+        bestLabel = `Flush to ${n.item.name}`;
+        alignGuideTarget = n.item.position;
+      }
+    }
+  }
+
+  const p = toWorld(alongMm);
+  if (alignGuideTarget) {
+    guides.push({ from: p, to: alignGuideTarget, kind: 'align' });
+  }
+
+  return { alongMm, posX: p.x, posZ: p.z, label: bestLabel, guides };
+}
+
+function snapWallElevationMm(
+  rawElevationMm: number,
+  candidate: Pick<ItemSnapCandidate, 'id' | 'heightMm' | 'mountType'>,
+  otherItems: PlacedItem[],
+  ceilingHeightMm: number,
+  gridStepMm: number,
+  freeMove: boolean,
+): { elevationMm: number; label: string | null } {
+  const maxElevMm = Math.max(0, ceilingHeightMm - candidate.heightMm);
+  if (freeMove) {
+    return {
+      elevationMm: Math.max(0, Math.min(maxElevMm, Math.round(rawElevationMm))),
+      label: null,
+    };
+  }
+
+  let bestElev: number | null = null;
+  let bestDelta = 125;
+  let bestLabel: string | null = null;
+
+  const tryElev = (targetMm: number, label: string, maxDist: number) => {
+    const clamped = Math.max(0, Math.min(maxElevMm, Math.round(targetMm)));
+    const d = Math.abs(clamped - rawElevationMm);
+    if (d <= maxDist && d < bestDelta) {
+      bestDelta = d;
+      bestElev = clamped;
+      bestLabel = label;
+    }
+  };
+
+  // 1. Align top edge or bottom edge with neighboring wall-mounted cabinets
+  for (const other of otherItems) {
+    if (other.id === candidate.id || other.mountType !== 'wall') continue;
+    const otherTopMm = other.elevationMm + other.heightMm;
+    // Top-line alignment (works even when cabinets have different heights!)
+    tryElev(otherTopMm - candidate.heightMm, 'Top aligned', 125);
+    // Bottom-line alignment
+    tryElev(other.elevationMm, 'Bottom aligned', 105);
+  }
+
+  // 2. Flush to ceiling or floor
+  tryElev(maxElevMm, 'Flush to ceiling', 75);
+  if (rawElevationMm <= 40) {
+    tryElev(0, 'Floor', 40);
+  }
+
+  if (bestElev !== null) {
+    return { elevationMm: bestElev, label: bestLabel };
+  }
+
+  const vStep = gridStepMm > 0 ? Math.min(gridStepMm, 50) : 10;
+  const snapped = Math.round(rawElevationMm / vStep) * vStep;
+  return {
+    elevationMm: Math.max(0, Math.min(maxElevMm, snapped)),
+    label: null,
+  };
+}
+
+export interface HostWallSnapResult {
+  position: Point2DMm;
+  elevationMm: number;
+  rotationDeg: number;
+  alongMm: number;
+  snapLabel: string;
+  guides: SnapGuideSegment[];
+}
+
+/**
+ * Pure vertical+horizontal snapping for a wall-mounted item sliding on a known host wall.
+ * Handles corner flush, open wall-end flush, 0-mm side-by-side neighbor snap, anti-collision,
+ * base-cabinet edge alignment, and vertical top-line / bottom-line / ceiling alignment.
+ */
+export function snapItemOnHostWall(
+  candidate: Pick<ItemSnapCandidate, 'id' | 'widthMm' | 'depthMm' | 'heightMm' | 'mountType'>,
+  hostWall: Wall,
+  sideSign: 1 | -1,
+  rawAlongMm: number,
+  rawElevationMm: number,
+  allWalls: Wall[],
+  otherItems: PlacedItem[],
+  options: ItemSnapOptions,
+): HostWallSnapResult {
+  const ceilingHeightMm = options.ceilingHeightMm ?? 2700;
+  const len = wallLengthMm(hostWall);
+  const dir = wallDirection(hostWall);
+  const leftN = wallLeftNormal(hostWall);
+  const faceN: Point2DFloat = { x: leftN.x * sideSign, z: leftN.z * sideSign };
+  const rotationDeg = normalizeAngleDeg((Math.atan2(-faceN.x, faceN.z) * 180) / Math.PI);
+
+  const vert = snapWallElevationMm(
+    rawElevationMm,
+    candidate,
+    otherItems,
+    ceilingHeightMm,
+    options.gridStepMm,
+    Boolean(options.freeMove),
+  );
+
+  const horiz = snapAlongHostWall(
+    hostWall,
+    len,
+    dir,
+    faceN,
+    rawAlongMm,
+    vert.elevationMm,
+    candidate,
+    allWalls,
+    otherItems,
+    options.gridStepMm,
+    Boolean(options.freeMove),
+  );
+
+  const elevCm = Math.round(vert.elevationMm / 10);
+  const parts: string[] = [];
+  if (horiz.label) parts.push(horiz.label);
+  if (vert.label) parts.push(vert.label);
+  parts.push(`↑ ${elevCm} cm`);
+
+  return {
+    position: { x: horiz.posX, z: horiz.posZ },
+    elevationMm: vert.elevationMm,
+    rotationDeg,
+    alongMm: horiz.alongMm,
+    snapLabel: parts.join(' · '),
+    guides: horiz.guides,
+  };
+}
+
 export function snapPlacedItem(
   candidate: ItemSnapCandidate,
   walls: Wall[],
@@ -265,102 +598,57 @@ export function snapPlacedItem(
 
   if (bestWallHit) {
     const { wall, len, dir, faceN, alongMm } = bestWallHit;
-    const projPoint: Point2DFloat = {
-      x: wall.start.x + dir.x * alongMm,
-      z: wall.start.z + dir.z * alongMm,
-    };
-    const centerOffset = wall.thicknessMm / 2 + halfD;
-    posX = Math.round(projPoint.x + faceN.x * centerOffset);
-    posZ = Math.round(projPoint.z + faceN.z * centerOffset);
     rotationDeg = normalizeAngleDeg((Math.atan2(-faceN.x, faceN.z) * 180) / Math.PI);
 
     if (candidate.mountType === 'wall' && elevationMm === 0) {
       elevationMm = 1450;
     }
 
-    // Optional corner flush check against any perpendicular wall
-    const halfW = candidate.widthMm / 2;
-    for (const w2 of walls) {
-      if (w2.id === wall.id) continue;
-      const len2 = wallLengthMm(w2);
-      if (len2 < 50) continue;
-      const dir2 = wallDirection(w2);
-      if (Math.abs(dir.x * dir2.x + dir.z * dir2.z) > 0.25) continue;
-      const leftN2 = wallLeftNormal(w2);
-      const rel2X = posX - w2.start.x;
-      const rel2Z = posZ - w2.start.z;
-      const along2 = rel2X * dir2.x + rel2Z * dir2.z;
-      if (along2 < -150 || along2 > len2 + 150) continue;
-
-      const signedPerp2 = rel2X * leftN2.x + rel2Z * leftN2.z;
-      const sideSign2 = signedPerp2 >= 0 ? 1 : -1;
-      const faceN2: Point2DFloat = { x: leftN2.x * sideSign2, z: leftN2.z * sideSign2 };
-      const distToFace2 = Math.abs(signedPerp2) - w2.thicknessMm / 2;
-      if (distToFace2 >= -w2.thicknessMm * 0.5 && distToFace2 <= halfW + wallSnapRadius) {
-        const push2 = w2.thicknessMm / 2 + halfW - distToFace2;
-        posX = Math.round(posX + faceN2.x * push2);
-        posZ = Math.round(posZ + faceN2.z * push2);
-        break;
-      }
+    let elevLabel: string | null = null;
+    if (candidate.mountType === 'wall') {
+      const vert = snapWallElevationMm(
+        elevationMm,
+        candidate,
+        otherItems,
+        ceilingHeightMm,
+        options.gridStepMm,
+        false,
+      );
+      elevationMm = vert.elevationMm;
+      elevLabel = vert.label;
     }
 
-    const guides: SnapGuideSegment[] = [
-      {
-        from: {
-          x: Math.round(wall.start.x + faceN.x * (wall.thicknessMm / 2)),
-          z: Math.round(wall.start.z + faceN.z * (wall.thicknessMm / 2)),
-        },
-        to: {
-          x: Math.round(wall.start.x + dir.x * len + faceN.x * (wall.thicknessMm / 2)),
-          z: Math.round(wall.start.z + dir.z * len + faceN.z * (wall.thicknessMm / 2)),
-        },
-        kind: 'wall',
-      },
-    ];
+    const horiz = snapAlongHostWall(
+      wall,
+      len,
+      dir,
+      faceN,
+      alongMm,
+      elevationMm,
+      candidate,
+      walls,
+      otherItems,
+      options.gridStepMm,
+      false,
+    );
+    posX = horiz.posX;
+    posZ = horiz.posZ;
 
-    // Also allow flush side-by-side snap along the wall tangent with an adjacent aligned item
-    let bestAlongDelta = 80;
-    let tangentShift = 0;
-    let alignTarget: PlacedItem | null = null;
-    for (const other of otherItems) {
-      if (other.id === candidate.id) continue;
-      const otherFp = getItemFootprint2D(other);
-      if (Math.abs(otherFp.axisX.x * dir.x + otherFp.axisX.z * dir.z) < 0.95) continue;
-      const relOtherPerp =
-        (other.position.x - wall.start.x) * faceN.x + (other.position.z - wall.start.z) * faceN.z;
-      if (Math.abs(relOtherPerp - (wall.thicknessMm / 2 + other.depthMm / 2)) > 160) continue;
-
-      const candAlong = (posX - wall.start.x) * dir.x + (posZ - wall.start.z) * dir.z;
-      const otherAlong =
-        (other.position.x - wall.start.x) * dir.x + (other.position.z - wall.start.z) * dir.z;
-      const flushRight = otherAlong + other.widthMm / 2 + halfW - candAlong;
-      const flushLeft = otherAlong - other.widthMm / 2 - halfW - candAlong;
-      for (const delta of [flushRight, flushLeft]) {
-        if (Math.abs(delta) < Math.abs(bestAlongDelta)) {
-          bestAlongDelta = delta;
-          tangentShift = delta;
-          alignTarget = other;
-        }
-      }
+    const labelParts: string[] = [];
+    if (horiz.label) {
+      labelParts.push(horiz.label);
+    } else {
+      labelParts.push(candidate.mountType === 'wall' ? 'WALL MOUNT SNAP' : 'WALL SNAP');
     }
-
-    if (alignTarget && Math.abs(tangentShift) > 0) {
-      posX = Math.round(posX + dir.x * tangentShift);
-      posZ = Math.round(posZ + dir.z * tangentShift);
-      guides.push({
-        from: { x: posX, z: posZ },
-        to: { x: alignTarget.position.x, z: alignTarget.position.z },
-        kind: 'align',
-      });
-    }
+    if (elevLabel) labelParts.push(elevLabel);
 
     return {
       position: { x: posX, z: posZ },
       elevationMm,
       rotationDeg,
       snappedTo: 'wall',
-      snapLabel: candidate.mountType === 'wall' ? 'WALL MOUNT SNAP' : 'WALL SNAP',
-      guides,
+      snapLabel: labelParts.join(' · '),
+      guides: horiz.guides,
       snappedWallId: wall.id,
     };
   }

@@ -7,7 +7,10 @@ import {
   detectRooms,
   getEffectiveSlabCutouts,
   getFloorPlacedItems,
+  snapItemOnHostWall,
   snapPlacedItem,
+  wallDirection,
+  wallLeftNormal,
   type DetectedRoom,
   type Floor,
   type MaterialPack,
@@ -308,43 +311,58 @@ function SingleWallMesh({
                 x: Math.round(e.point.x / MM_TO_M),
                 z: Math.round(e.point.z / MM_TO_M),
               };
-              const isWallMount = catItem.mountType === 'wall';
-              const maxElevMm = Math.max(0, activeFloor.ceilingHeightMm - catItem.heightMm);
-              const cursorElevMm = isWallMount
-                ? Math.max(
-                    0,
-                    Math.min(
-                      maxElevMm,
-                      Math.round((e.point.y / MM_TO_M - floorElevationMm - catItem.heightMm / 2) / 50) *
-                        50,
-                    ),
-                  )
-                : catItem.defaultElevationMm;
+              const floorItems = getFloorPlacedItems(st.project, activeFloor.id);
+              const snapOpts = {
+                gridStepMm: st.display.gridSnapEnabled ? st.display.gridStepMm : 0,
+                freeMove: Boolean(e.shiftKey),
+                ceilingHeightMm: activeFloor.ceilingHeightMm,
+              };
+              if (catItem.mountType === 'wall') {
+                const dir = wallDirection(wall);
+                const leftN = wallLeftNormal(wall);
+                const relX = rawMm.x - wall.start.x;
+                const relZ = rawMm.z - wall.start.z;
+                const rawAlongMm = relX * dir.x + relZ * dir.z;
+                const sideSign: 1 | -1 = relX * leftN.x + relZ * leftN.z >= 0 ? 1 : -1;
+                const rawElevMm = Math.round(e.point.y / MM_TO_M) - floorElevationMm - catItem.heightMm / 2;
+                const snapped = snapItemOnHostWall(
+                  catItem,
+                  wall,
+                  sideSign,
+                  rawAlongMm,
+                  rawElevMm,
+                  activeFloor.walls,
+                  floorItems,
+                  snapOpts,
+                );
+                st.setPlacingPreview({
+                  position: snapped.position,
+                  elevationMm: snapped.elevationMm,
+                  rotationDeg: snapped.rotationDeg,
+                  snapLabel: snapped.snapLabel,
+                });
+                st.setActiveSnapGuides(snapped.guides);
+                return;
+              }
               const snapped = snapPlacedItem(
                 {
                   position: rawMm,
-                  elevationMm: cursorElevMm,
+                  elevationMm: catItem.defaultElevationMm,
                   rotationDeg: st.placingRotationDeg,
                   widthMm: catItem.widthMm,
                   depthMm: catItem.depthMm,
                   heightMm: catItem.heightMm,
                   mountType: catItem.mountType,
                 },
-                isWallMount ? [wall] : activeFloor.walls,
-                getFloorPlacedItems(st.project, activeFloor.id),
-                {
-                  gridStepMm: st.display.gridSnapEnabled ? st.display.gridStepMm : 0,
-                  freeMove: Boolean(e.shiftKey),
-                  ceilingHeightMm: activeFloor.ceilingHeightMm,
-                },
+                activeFloor.walls,
+                floorItems,
+                snapOpts,
               );
               st.setPlacingPreview({
                 position: snapped.position,
-                elevationMm: isWallMount ? cursorElevMm : snapped.elevationMm,
+                elevationMm: snapped.elevationMm,
                 rotationDeg: snapped.rotationDeg,
-                snapLabel: isWallMount
-                  ? `Wall · ↑ ${Math.round(cursorElevMm / 10)} cm`
-                  : snapped.snapLabel,
+                snapLabel: snapped.snapLabel,
               });
               st.setActiveSnapGuides(snapped.guides);
               return;
@@ -372,38 +390,53 @@ function SingleWallMesh({
                 x: Math.round(e.point.x / MM_TO_M),
                 z: Math.round(e.point.z / MM_TO_M),
               };
-              const isWallMount = catItem.mountType === 'wall';
-              const maxElevMm = Math.max(0, activeFloor.ceilingHeightMm - catItem.heightMm);
-              const cursorElevMm = isWallMount
-                ? Math.max(
-                    0,
-                    Math.min(
-                      maxElevMm,
-                      Math.round((e.point.y / MM_TO_M - floorElevationMm - catItem.heightMm / 2) / 50) *
-                        50,
-                    ),
-                  )
-                : catItem.defaultElevationMm;
+              const floorItems = getFloorPlacedItems(st.project, activeFloor.id);
+              const snapOpts = {
+                gridStepMm: st.display.gridSnapEnabled ? st.display.gridStepMm : 0,
+                freeMove: Boolean(e.shiftKey),
+                ceilingHeightMm: activeFloor.ceilingHeightMm,
+              };
+              if (catItem.mountType === 'wall') {
+                const dir = wallDirection(wall);
+                const leftN = wallLeftNormal(wall);
+                const relX = rawMm.x - wall.start.x;
+                const relZ = rawMm.z - wall.start.z;
+                const rawAlongMm = relX * dir.x + relZ * dir.z;
+                const sideSign: 1 | -1 = relX * leftN.x + relZ * leftN.z >= 0 ? 1 : -1;
+                const rawElevMm = Math.round(e.point.y / MM_TO_M) - floorElevationMm - catItem.heightMm / 2;
+                const snapped = snapItemOnHostWall(
+                  catItem,
+                  wall,
+                  sideSign,
+                  rawAlongMm,
+                  rawElevMm,
+                  activeFloor.walls,
+                  floorItems,
+                  snapOpts,
+                );
+                st.placeCatalogItem(st.placingCatalogItemId, snapped.position, {
+                  elevationMm: snapped.elevationMm,
+                  rotationDeg: snapped.rotationDeg,
+                });
+                publishLiveDrawBadge(null);
+                return;
+              }
               const snapped = snapPlacedItem(
                 {
                   position: rawMm,
-                  elevationMm: cursorElevMm,
+                  elevationMm: catItem.defaultElevationMm,
                   rotationDeg: st.placingRotationDeg,
                   widthMm: catItem.widthMm,
                   depthMm: catItem.depthMm,
                   heightMm: catItem.heightMm,
                   mountType: catItem.mountType,
                 },
-                isWallMount ? [wall] : activeFloor.walls,
-                getFloorPlacedItems(st.project, activeFloor.id),
-                {
-                  gridStepMm: st.display.gridSnapEnabled ? st.display.gridStepMm : 0,
-                  freeMove: Boolean(e.shiftKey),
-                  ceilingHeightMm: activeFloor.ceilingHeightMm,
-                },
+                activeFloor.walls,
+                floorItems,
+                snapOpts,
               );
               st.placeCatalogItem(st.placingCatalogItemId, snapped.position, {
-                elevationMm: isWallMount ? cursorElevMm : snapped.elevationMm,
+                elevationMm: snapped.elevationMm,
                 rotationDeg: snapped.rotationDeg,
               });
               publishLiveDrawBadge(null);

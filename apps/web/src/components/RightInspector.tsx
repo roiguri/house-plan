@@ -6,6 +6,7 @@ import {
   ExternalLink,
   FlipHorizontal,
   FlipVertical,
+  Focus,
   Lock,
   RotateCw,
   Trash2,
@@ -32,6 +33,8 @@ import { LengthInput } from './LengthInput';
 export function RightInspector() {
   const project = useEditorStore((s) => s.project);
   const selection = useEditorStore((s) => s.selection);
+  const focusedRoomId = useEditorStore((s) => s.focusedRoomId);
+  const setFocusedRoomId = useEditorStore((s) => s.setFocusedRoomId);
 
   const setSelection = useEditorStore((s) => s.setSelection);
   const updateWall = useEditorStore((s) => s.updateWall);
@@ -755,6 +758,21 @@ export function RightInspector() {
                 </span>
               </div>
             </div>
+
+            <button
+              type="button"
+              onClick={() =>
+                setFocusedRoomId(focusedRoomId === selectedRoom.id ? null : selectedRoom.id)
+              }
+              className={`flex w-full items-center justify-center gap-1.5 rounded-lg border py-2 text-[12.5px] font-semibold transition-colors ${
+                focusedRoomId === selectedRoom.id
+                  ? 'border-[#2F5FD0]/40 bg-[#EDF2FA] text-[#2F5FD0] hover:bg-[#DCE7FD]'
+                  : 'border-[#1C1917] bg-[#1C1917] text-white hover:bg-[#292524]'
+              }`}
+            >
+              <Focus className="h-3.5 w-3.5" />
+              {focusedRoomId === selectedRoom.id ? 'Show Whole Floor' : 'Isolate & Edit Room'}
+            </button>
 
             {/* Phase 4: Room Floor & Matched Baseboard Finishes */}
             {(() => {

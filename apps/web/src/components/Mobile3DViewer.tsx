@@ -8,6 +8,7 @@ import {
   Copy,
   Eye,
   ExternalLink,
+  Focus,
   Layers,
   Lock,
   Maximize2,
@@ -43,6 +44,8 @@ interface Mobile3DViewerProps {
 export function Mobile3DViewer({ projectId, onBack }: Mobile3DViewerProps) {
   const project = useEditorStore((s) => s.project);
   const loadingProject = useEditorStore((s) => s.loadingProject);
+  const focusedRoomId = useEditorStore((s) => s.focusedRoomId);
+  const setFocusedRoomId = useEditorStore((s) => s.setFocusedRoomId);
   const loadProject = useEditorStore((s) => s.loadProject);
   const closeProject = useEditorStore((s) => s.closeProject);
   const loadCatalog = useEditorStore((s) => s.loadCatalog);
@@ -305,6 +308,32 @@ export function Mobile3DViewer({ projectId, onBack }: Mobile3DViewerProps) {
               </button>
             )}
 
+            {/* Room Focus Picker */}
+            {rooms.length > 0 && (
+              <div
+                className={`flex items-center gap-1 rounded-full border px-2.5 py-1 shadow-sm backdrop-blur-xs ${
+                  focusedRoomId
+                    ? 'border-[#2F5FD0] bg-[#EDF2FA] text-[#2F5FD0]'
+                    : 'border-[#E5E2DC] bg-white/95 text-[#18181B]'
+                }`}
+              >
+                <Focus className="h-3.5 w-3.5 shrink-0" />
+                <select
+                  aria-label="Edit by room"
+                  value={focusedRoomId ?? ''}
+                  onChange={(e) => setFocusedRoomId(e.target.value || null)}
+                  className="max-w-[110px] bg-transparent text-[11.5px] font-semibold focus:outline-none"
+                >
+                  <option value="">All Rooms</option>
+                  {rooms.map((r) => (
+                    <option key={r.id} value={r.id}>
+                      {r.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+
             {/* Floor Picker */}
             {project.floors.length > 1 && (
               <div className="flex items-center gap-1 rounded-full border border-[#E5E2DC] bg-white/95 px-2.5 py-1 shadow-sm backdrop-blur-xs">
@@ -400,9 +429,25 @@ export function Mobile3DViewer({ projectId, onBack }: Mobile3DViewerProps) {
             </div>
 
             {selectedRoom && (
-              <div className="mt-2 flex items-center gap-4 font-mono text-[12px] tabular-nums text-[#57534E]">
-                <span>Area: <strong className="text-[#18181B]">{formatArea(selectedRoom.areaMm2, unit)}</strong></span>
-                <span>Perimeter: <strong className="text-[#18181B]">{formatLength(Math.round(selectedRoom.perimeterMm), unit)}</strong></span>
+              <div className="mt-2 space-y-2">
+                <div className="flex items-center gap-4 font-mono text-[12px] tabular-nums text-[#57534E]">
+                  <span>Area: <strong className="text-[#18181B]">{formatArea(selectedRoom.areaMm2, unit)}</strong></span>
+                  <span>Perimeter: <strong className="text-[#18181B]">{formatLength(Math.round(selectedRoom.perimeterMm), unit)}</strong></span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setFocusedRoomId(focusedRoomId === selectedRoom.id ? null : selectedRoom.id)
+                  }
+                  className={`flex w-full items-center justify-center gap-1.5 rounded-lg border py-1.5 text-[12px] font-semibold ${
+                    focusedRoomId === selectedRoom.id
+                      ? 'border-[#2F5FD0]/40 bg-[#EDF2FA] text-[#2F5FD0]'
+                      : 'border-[#1C1917] bg-[#1C1917] text-white'
+                  }`}
+                >
+                  <Focus className="h-3.5 w-3.5" />
+                  {focusedRoomId === selectedRoom.id ? 'Show Whole Floor' : 'Isolate & Edit Room'}
+                </button>
               </div>
             )}
 

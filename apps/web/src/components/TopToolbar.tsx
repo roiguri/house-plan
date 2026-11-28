@@ -7,6 +7,7 @@ import {
   Copy,
   DoorOpen,
   EyeOff,
+  Focus,
   HelpCircle,
   Maximize2,
   MousePointer2,
@@ -25,6 +26,7 @@ import {
 } from 'lucide-react';
 import {
   computeVariantBom,
+  detectRooms,
   ensureProjectVariants,
   formatPriceCents,
   getActiveVariant,
@@ -68,6 +70,8 @@ export function TopToolbar() {
   const activeTool = useEditorStore((s) => s.activeTool);
   const cameraMode = useEditorStore((s) => s.cameraMode);
   const bomDrawerOpen = useEditorStore((s) => s.bomDrawerOpen);
+  const focusedRoomId = useEditorStore((s) => s.focusedRoomId);
+  const setFocusedRoomId = useEditorStore((s) => s.setFocusedRoomId);
 
   const closeProject = useEditorStore((s) => s.closeProject);
   const setProjectName = useEditorStore((s) => s.setProjectName);
@@ -124,6 +128,12 @@ export function TopToolbar() {
     () => (activeVariant ? computeVariantBom(activeVariant) : null),
     [activeVariant],
   );
+  const activeFloorRooms = useMemo(() => {
+    if (!project) return [];
+    const activeFloor =
+      project.floors.find((f) => f.id === project.activeFloorId) ?? project.floors[0];
+    return activeFloor ? detectRooms(activeFloor.walls, activeFloor.roomOverrides) : [];
+  }, [project]);
 
   if (!project || !normalized || !activeVariant || !activeBom) return null;
 
@@ -381,6 +391,33 @@ export function TopToolbar() {
             </div>
           )}
         </div>
+
+        {/* Room Focus (Edit by Room) Selector */}
+        {activeFloorRooms.length > 0 && (
+          <div
+            className={`flex h-7 items-center gap-1 rounded-md border px-2 transition-colors ${
+              focusedRoomId
+                ? 'border-[#2F5FD0]/45 bg-[#EDF2FA] text-[#2F5FD0]'
+                : 'border-[#E5E2DC] bg-[#F7F6F3] text-[#18181B] hover:bg-[#EFECE6]'
+            }`}
+            title="Isolate and edit a single room"
+          >
+            <Focus className="h-3.5 w-3.5 shrink-0" />
+            <select
+              aria-label="Edit by room"
+              value={focusedRoomId ?? ''}
+              onChange={(e) => setFocusedRoomId(e.target.value || null)}
+              className="max-w-[116px] cursor-pointer truncate bg-transparent text-[11.5px] font-medium focus:outline-none"
+            >
+              <option value="">All Rooms</option>
+              {activeFloorRooms.map((r) => (
+                <option key={r.id} value={r.id}>
+                  {r.name}
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
       </div>
 
       {/* Center: Compact Tool Dock + Undo/Redo */}

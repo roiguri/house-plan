@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { createDefaultFloor, type Wall } from '../schemas.js';
-import { detectRooms, getEffectiveSlabCutouts } from '../geometry/roomSolver.js';
+import { createDefaultFloor, type PlacedItem, type Wall } from '../schemas.js';
+import {
+  detectRooms,
+  filterFloorToRoom,
+  getEffectiveSlabCutouts,
+  getRoomWallIds,
+  isPlacedItemInRoom,
+} from '../geometry/roomSolver.js';
 
 function makeWall(id: string, x1: number, z1: number, x2: number, z2: number): Wall {
   return {
@@ -86,5 +92,53 @@ describe('roomSolver', () => {
     expect(cutouts[0]!.widthMm).toBe(1000);
     expect(cutouts[0]!.depthMm).toBe(3800);
     expect(cutouts[0]!.label).toBe('Stairwell');
+  });
+
+  it('isolates walls, openings, and placed items strictly to a focused room', () => {
+    const floor = createDefaultFloor('f0', 0, 'Ground Floor');
+    // Two adjacent rooms: Left [0..4000, 0..3000], Right [4000..8000, 0..3000]
+    floor.walls = [
+      makeWall('top', 0, 0, 8000, 0),
+      makeWall('right', 8000, 0, 8000, 3000),
+      makeWall('bottom', 8000, 3000, 0, 3000),
+      makeWall('left', 0, 3000, 0, 0),
+      makeWall('divider', 4000, 0, 4000, 3000),
+    ];
+    const rooms = detectRooms(floor.walls);
+    expect(rooms).toHaveLength(2);
+    const leftRoom = rooms.find((r) => r.centroid.x < 4000)!;
+
+    const wallIds = getRoomWallIds(leftRoom, floor.walls);
+    expect(wallIds.has('left')).toBe(true);
+    expect(wallIds.has('divider')).toBe(true);
+    expect(wallIds.has('top')).toBe(true);
+    expect(wallIds.has('bottom')).toBe(true);
+    expect(wallIds.has('right')).toBe(false);
+
+    const filtered = filterFloorToRoom(floor, leftRoom);
+    expect(filtered.walls.map((w) => w.id)).not.toContain('right');
+
+    const baseItem: Omit<PlacedItem, 'id' | 'position'> = {
+      floorId: 'f0',
+      catalogItemId: 'cat-1',
+      name: 'Upper Cabinet',
+      category: 'kitchen',
+      recipe: 'kitchen_wall_cabinet',
+      elevationMm: 1450,
+      rotationDeg: 0,
+      widthMm: 1200,
+      depthMm: 360,
+      heightMm: 750,
+      mountType: 'wall',
+      primaryColor: '#FFFFFF',
+      accentColor: '#CCCCCC',
+      currency: 'ILS',
+      clearanceZones: {},
+    };
+    const inLeft: PlacedItem = { ...baseItem, id: 'in-left', position: { x: 3700, z: 1500 } };
+    const inRight: PlacedItem = { ...baseItem, id: 'in-right', position: { x: 4300, z: 1500 } };
+
+    expect(isPlacedItemInRoom(inLeft, leftRoom)).toBe(true);
+    expect(isPlacedItemInRoom(inRight, leftRoom)).toBe(false);
   });
 });

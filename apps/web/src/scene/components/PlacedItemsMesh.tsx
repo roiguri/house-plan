@@ -4,7 +4,9 @@ import { Line } from '@react-three/drei';
 import * as THREE from 'three';
 import {
   getFloorPlacedItems,
+  isPlacedItemInRoom,
   snapPlacedItem,
+  type DetectedRoom,
   type FaceTextures,
   type Floor,
   type PlacedItem,
@@ -674,9 +676,15 @@ interface PlacedItemsMeshProps {
   floor: Floor;
   elevationMm: number;
   ghost?: boolean;
+  focusedRoom?: DetectedRoom | null;
 }
 
-export function PlacedItemsMesh({ floor, elevationMm, ghost = false }: PlacedItemsMeshProps) {
+export function PlacedItemsMesh({
+  floor,
+  elevationMm,
+  ghost = false,
+  focusedRoom = null,
+}: PlacedItemsMeshProps) {
   const project = useEditorStore((s) => s.project);
   const selection = useEditorStore((s) => s.selection);
   const display = useEditorStore((s) => s.display);
@@ -694,10 +702,11 @@ export function PlacedItemsMesh({ floor, elevationMm, ghost = false }: PlacedIte
 
   const { camera, gl } = useThree();
 
-  const items = useMemo(
-    () => (project ? getFloorPlacedItems(project, floor.id) : []),
-    [project, floor.id],
-  );
+  const items = useMemo(() => {
+    if (!project) return [];
+    const all = getFloorPlacedItems(project, floor.id);
+    return focusedRoom ? all.filter((item) => isPlacedItemInRoom(item, focusedRoom)) : all;
+  }, [project, floor.id, focusedRoom]);
 
   const [draggingId, setDraggingId] = useState<string | null>(null);
   const dragSessionRef = useRef<{

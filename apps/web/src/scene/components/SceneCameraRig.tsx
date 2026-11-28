@@ -6,6 +6,8 @@ import type { OrbitControls as OrbitControlsImpl } from 'three-stdlib';
 import {
   computeFloorElevationsMm,
   computeWalkthroughStep,
+  detectRooms,
+  type DetectedRoom,
   type Floor,
 } from '@house-plan/shared';
 import { useEditorStore } from '../../store/useEditorStore';
@@ -13,7 +15,11 @@ import { activeOrbitTargetM } from '../wallOcclusion';
 
 const MM_TO_M = 0.001;
 
-function computeFloorBounds(floor: Floor | null, elevationMm: number) {
+function computeFloorBounds(
+  floor: Floor | null,
+  elevationMm: number,
+  focusedRoom: DetectedRoom | null = null,
+) {
   let minX = -5;
   let maxX = 5;
   let minZ = -4;
@@ -35,7 +41,11 @@ function computeFloorBounds(floor: Floor | null, elevationMm: number) {
     }
   };
 
-  if (floor) {
+  if (focusedRoom && focusedRoom.polygon.length >= 3) {
+    for (const pt of focusedRoom.polygon) {
+      expand(pt.x, pt.z);
+    }
+  } else if (floor) {
     for (const w of floor.walls) {
       expand(w.start.x, w.start.z);
       expand(w.end.x, w.end.z);
@@ -50,9 +60,9 @@ function computeFloorBounds(floor: Floor | null, elevationMm: number) {
 
   const centerX = (minX + maxX) * 0.5;
   const centerZ = (minZ + maxZ) * 0.5;
-  const spanX = Math.max(4, maxX - minX);
-  const spanZ = Math.max(4, maxZ - minZ);
-  const radius = Math.max(4, Math.hypot(spanX, spanZ) * 0.5);
+  const spanX = Math.max(focusedRoom ? 2.2 : 4, maxX - minX);
+  const spanZ = Math.max(focusedRoom ? 2.2 : 4, maxZ - minZ);
+  const radius = Math.max(focusedRoom ? 1.8 : 4, Math.hypot(spanX, spanZ) * 0.5);
   const centerY = elevationMm * MM_TO_M + 1.0;
 
   return { centerX, centerY, centerZ, spanX, spanZ, radius };
@@ -63,6 +73,7 @@ export function SceneCameraRig() {
   const cameraMode = useEditorStore((s) => s.cameraMode);
   const activeTool = useEditorStore((s) => s.activeTool);
   const cameraFitTick = useEditorStore((s) => s.cameraFitTick);
+  const focusedRoomId = useEditorStore((s) => s.focusedRoomId);
   const calibrationActive = useEditorStore((s) => s.calibration.active);
   const placingCatalogItemId = useEditorStore((s) => s.placingCatalogItemId);
   const isDraggingHandle = useEditorStore((s) => s.isDraggingHandle);
@@ -182,12 +193,15 @@ export function SceneCameraRig() {
     if (!curProject || !curFloor || !activeCam) return;
     const elevations = computeFloorElevationsMm(curProject.floors);
     const elevMm = elevations.get(curFloor.id) ?? 0;
-    const bounds = computeFloorBounds(curFloor, elevMm);
+    const focusedRoom = focusedRoomId
+      ? detectRooms(curFloor.walls, curFloor.roomOverrides).find((r) => r.id === focusedRoomId) ?? null
+      : null;
+    const bounds = computeFloorBounds(curFloor, elevMm, focusedRoom);
 
     const floorYM = elevMm * MM_TO_M;
     const toTarget = new THREE.Vector3(
       bounds.centerX,
-      cameraMode === 'top' ? floorYM : floorYM + 1.1,
+      cameraMode === 'top' ? floorYM : floorYM + (focusedRoom ? 1.15 : 1.1),
       bounds.centerZ,
     );
 
@@ -210,11 +224,12 @@ export function SceneCameraRig() {
 
     if (cameraMode === 'top') {
       toPos = new THREE.Vector3(bounds.centerX, floorYM + 30, bounds.centerZ + 0.15);
-      const padSpanX = bounds.spanX + 2.4;
-      const padSpanZ = bounds.spanZ + 2.4;
+      const pad = focusedRoom ? 1.2 : 2.4;
+      const padSpanX = bounds.spanX + pad;
+      const padSpanZ = bounds.spanZ + pad;
       const zoomX = curSize.width / padSpanX;
       const zoomY = curSize.height / padSpanZ;
-      toZoom = Math.max(24, Math.min(200, Math.min(zoomX, zoomY)));
+      toZoom = Math.max(24, Math.min(240, Math.min(zoomX, zoomY)));
       fromPos = toPos.clone();
       fromTarget = toTarget.clone();
       fromZoom = toZoom * 0.88;
@@ -227,6 +242,13 @@ export function SceneCameraRig() {
         controlsRef.current.target.copy(toTarget);
         controlsRef.current.update();
       }
+    } else if (focusedRoom) {
+      const dist = Math.max(4.4, bounds.radius * 1.9);
+      toPos = new THREE.Vector3(
+        bounds.centerX + dist * 0.58,
+        floorYM + Math.max(3.4, dist * 0.72),
+        bounds.centerZ + dist * 0.62,
+      );
     } else {
       const dist = Math.max(9.5, bounds.radius * 1.85);
       toPos = new THREE.Vector3(
@@ -254,7 +276,7 @@ export function SceneCameraRig() {
       fromZoom,
       toZoom,
     };
-  }, [cameraMode, cameraFitTick, activeFloorId, projectId]);
+  }, [cameraMode, cameraFitTick, activeFloorId, projectId, focusedRoomId]);
 
   useFrame((_, delta) => {
     if (cameraMode === 'walk' && perspRef.current) {

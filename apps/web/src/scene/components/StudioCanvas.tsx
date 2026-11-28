@@ -2,7 +2,14 @@ import { useMemo, useRef } from 'react';
 import { Canvas } from '@react-three/fiber';
 import { Grid } from '@react-three/drei';
 import * as THREE from 'three';
-import { computeFloorElevationsMm, getFloorPlacedItems } from '@house-plan/shared';
+import { Focus, X } from 'lucide-react';
+import {
+  computeFloorElevationsMm,
+  detectRooms,
+  filterFloorToRoom,
+  getFloorPlacedItems,
+  isPlacedItemInRoom,
+} from '@house-plan/shared';
 import { useEditorStore } from '../../store/useEditorStore';
 import { SceneCameraRig } from './SceneCameraRig';
 import { BlueprintPlane } from './BlueprintPlane';
@@ -22,6 +29,8 @@ export function StudioCanvas() {
   const project = useEditorStore((s) => s.project);
   const display = useEditorStore((s) => s.display);
   const setSelection = useEditorStore((s) => s.setSelection);
+  const focusedRoomId = useEditorStore((s) => s.focusedRoomId);
+  const setFocusedRoomId = useEditorStore((s) => s.setFocusedRoomId);
   const activeTool = useEditorStore((s) => s.activeTool);
   const readOnlyMode = useEditorStore((s) => s.readOnlyMode);
   const calibrationActive = useEditorStore((s) => s.calibration.active);
@@ -38,13 +47,42 @@ export function StudioCanvas() {
     [project],
   );
 
-  if (!project) return null;
+  const activeFloor = useMemo(() => {
+    if (!project || sortedFloors.length === 0) return null;
+    return sortedFloors.find((f) => f.id === project.activeFloorId) ?? sortedFloors[0] ?? null;
+  }, [project, sortedFloors]);
 
-  const activeFloor =
-    sortedFloors.find((f) => f.id === project.activeFloorId) ?? sortedFloors[0]!;
+  const activeFloorItems = useMemo(
+    () => (project && activeFloor ? getFloorPlacedItems(project, activeFloor.id) : []),
+    [project, activeFloor],
+  );
+
+  const focusedRoom = useMemo(() => {
+    if (!activeFloor || !focusedRoomId) return null;
+    return (
+      detectRooms(activeFloor.walls, activeFloor.roomOverrides).find(
+        (r) => r.id === focusedRoomId,
+      ) ?? null
+    );
+  }, [activeFloor, focusedRoomId]);
+
+  const effectiveFloor = useMemo(() => {
+    if (!activeFloor) return null;
+    return focusedRoom ? filterFloorToRoom(activeFloor, focusedRoom) : activeFloor;
+  }, [activeFloor, focusedRoom]);
+
+  const effectiveItems = useMemo(
+    () =>
+      focusedRoom
+        ? activeFloorItems.filter((item) => isPlacedItemInRoom(item, focusedRoom))
+        : activeFloorItems,
+    [activeFloorItems, focusedRoom],
+  );
+
+  if (!project || !activeFloor || !effectiveFloor) return null;
+
   const activeIdx = sortedFloors.findIndex((f) => f.id === activeFloor.id);
   const floorBelow = activeIdx > 0 ? sortedFloors[activeIdx - 1]! : null;
-  const activeFloorItems = getFloorPlacedItems(project, activeFloor.id);
 
   const activeElevationMm = elevations.get(activeFloor.id) ?? 0;
   const activeYM = activeElevationMm * MM_TO_M;
@@ -130,7 +168,7 @@ export function StudioCanvas() {
         )}
 
         {/* Ghost floor below alignment + lower-level staircase climbing through slab cutout */}
-        {floorBelow && display.ghostFloorBelow && (
+        {floorBelow && display.ghostFloorBelow && !focusedRoom && (
           <group>
             <WallsMesh
               floor={floorBelow}
@@ -143,29 +181,51 @@ export function StudioCanvas() {
           </group>
         )}
 
-        {/* Active floor architectural maquette */}
+        {/* Active floor architectural maquette (scoped to focusedRoom when Room Focus Mode is active) */}
         <WallsMesh
-          floor={activeFloor}
-          floorBelow={floorBelow}
+          floor={effectiveFloor}
+          floorBelow={focusedRoom ? null : floorBelow}
           elevationMm={activeElevationMm}
         />
-        <OpeningsMesh floor={activeFloor} elevationMm={activeElevationMm} />
-        <StairsMesh floor={activeFloor} elevationMm={activeElevationMm} />
-        <Phase4ArchitectureMesh floor={activeFloor} elevationMm={activeElevationMm} />
-        <Phase4LightingAndMepMesh floor={activeFloor} elevationMm={activeElevationMm} />
-        <PlacedItemsMesh floor={activeFloor} elevationMm={activeElevationMm} />
-        <CadOverlays3D
-          floor={activeFloor}
+        <OpeningsMesh floor={effectiveFloor} elevationMm={activeElevationMm} />
+        <StairsMesh floor={effectiveFloor} elevationMm={activeElevationMm} />
+        <Phase4ArchitectureMesh floor={effectiveFloor} elevationMm={activeElevationMm} />
+        <Phase4LightingAndMepMesh floor={effectiveFloor} elevationMm={activeElevationMm} />
+        <PlacedItemsMesh
+          floor={effectiveFloor}
           elevationMm={activeElevationMm}
-          placedItems={activeFloorItems}
+          focusedRoom={focusedRoom}
+        />
+        <CadOverlays3D
+          floor={effectiveFloor}
+          elevationMm={activeElevationMm}
+          placedItems={effectiveItems}
         />
 
         {/* CAD interaction hit plane, snap indicators, wall-end handles (disabled in view-only mode) */}
-        {!readOnlyMode && <InteractionLayer floor={activeFloor} elevationMm={activeElevationMm} />}
+        {!readOnlyMode && <InteractionLayer floor={effectiveFloor} elevationMm={activeElevationMm} />}
       </Canvas>
 
       {/* Projected 2D DOM overlay for room labels, selected badges, and drawing callouts */}
       <SceneHtmlOverlay />
+
+      {/* Active Room Focus Banner Pill */}
+      {focusedRoom && (
+        <div className="pointer-events-auto absolute top-3 left-1/2 z-30 flex -translate-x-1/2 items-center gap-2 rounded-full border border-[#2F5FD0]/35 bg-[#FFFFFF]/95 px-3 py-1.5 text-[12px] font-medium text-[#18181B] shadow-md backdrop-blur-xs">
+          <Focus className="h-3.5 w-3.5 text-[#2F5FD0]" />
+          <span>
+            Editing Room: <strong className="font-semibold text-[#2F5FD0]">{focusedRoom.name}</strong>
+          </span>
+          <button
+            type="button"
+            onClick={() => setFocusedRoomId(null)}
+            className="ml-1 inline-flex items-center gap-1 rounded-full border border-[#E5E2DC] bg-[#F7F6F3] px-2 py-0.5 text-[11px] font-semibold text-[#18181B] hover:bg-[#EFECE6]"
+          >
+            Show Whole Floor
+            <X className="h-3 w-3" />
+          </button>
+        </div>
+      )}
     </div>
   );
 }

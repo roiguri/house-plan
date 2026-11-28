@@ -1,4 +1,4 @@
-import type { Floor, Point2DMm, RoomOverride, SlabCutout, Wall } from '../schemas.js';
+import type { Floor, PlacedItem, Point2DMm, RoomOverride, SlabCutout, Wall } from '../schemas.js';
 import type { Point2DFloat } from './wallMath.js';
 
 export interface DetectedRoom {
@@ -385,4 +385,136 @@ export function getEffectiveSlabCutouts(floor: Floor, floorBelow?: Floor | null)
   }
 
   return cutouts;
+}
+
+function pointToSegmentDistMm(pt: Point2DFloat, a: Point2DFloat, b: Point2DFloat): number {
+  const dx = b.x - a.x;
+  const dz = b.z - a.z;
+  const lenSq = dx * dx + dz * dz;
+  if (lenSq < 1e-6) return Math.hypot(pt.x - a.x, pt.z - a.z);
+  const t = Math.max(0, Math.min(1, ((pt.x - a.x) * dx + (pt.z - a.z) * dz) / lenSq));
+  return Math.hypot(pt.x - (a.x + dx * t), pt.z - (a.z + dz * t));
+}
+
+/**
+ * Returns true if `pt` lies inside `polygon` or within `marginMm` of its boundary.
+ */
+export function isPointInRoom(
+  pt: Point2DMm,
+  polygon: Point2DMm[],
+  marginMm = 0,
+): boolean {
+  if (polygon.length < 3) return false;
+  if (pointInPolygon(pt, polygon)) return true;
+  if (marginMm <= 0) return false;
+  for (let i = 0; i < polygon.length; i++) {
+    const a = polygon[i]!;
+    const b = polygon[(i + 1) % polygon.length]!;
+    if (pointToSegmentDistMm(pt, a, b) <= marginMm) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * Returns the set of wall IDs that form the boundary of `room` or lie inside it.
+ */
+export function getRoomWallIds(room: DetectedRoom, walls: Wall[]): Set<string> {
+  const ids = new Set<string>();
+  const poly = room.polygon;
+  if (poly.length < 3) return ids;
+
+  for (const wall of walls) {
+    const wdx = wall.end.x - wall.start.x;
+    const wdz = wall.end.z - wall.start.z;
+    const wLen = Math.hypot(wdx, wdz);
+    if (wLen < 1) continue;
+    const wux = wdx / wLen;
+    const wuz = wdz / wLen;
+
+    // 1. Interior partition wall whose midpoint is inside the room
+    const wMid: Point2DMm = {
+      x: Math.round((wall.start.x + wall.end.x) * 0.5),
+      z: Math.round((wall.start.z + wall.end.z) * 0.5),
+    };
+    if (pointInPolygon(wMid, poly)) {
+      ids.add(wall.id);
+      continue;
+    }
+
+    // 2. Boundary wall collinear with at least one edge of the room polygon
+    for (let i = 0; i < poly.length; i++) {
+      const p1 = poly[i]!;
+      const p2 = poly[(i + 1) % poly.length]!;
+      const edx = p2.x - p1.x;
+      const edz = p2.z - p1.z;
+      const eLen = Math.hypot(edx, edz);
+      if (eLen < 1) continue;
+      const dot = Math.abs((edx / eLen) * wux + (edz / eLen) * wuz);
+      if (dot < 0.92) continue;
+
+      const eMid = { x: (p1.x + p2.x) * 0.5, z: (p1.z + p2.z) * 0.5 };
+      if (pointToSegmentDistMm(eMid, wall.start, wall.end) <= 45) {
+        ids.add(wall.id);
+        break;
+      }
+    }
+  }
+  return ids;
+}
+
+/**
+ * Returns true if a placed furniture/catalog item belongs inside `room`.
+ * Uses a small 80 mm margin so items mounted on the inner face of a room wall
+ * are included while items on the opposite side of a shared wall are excluded.
+ */
+export function isPlacedItemInRoom(item: PlacedItem, room: DetectedRoom): boolean {
+  return isPointInRoom(item.position, room.polygon, 80);
+}
+
+/**
+ * Returns a filtered copy of `floor` containing only geometry belonging to `room`,
+ * for Room Focus (Edit by Room) isolation and room-scoped snapping.
+ */
+export function filterFloorToRoom(floor: Floor, room: DetectedRoom): Floor {
+  const wallIds = getRoomWallIds(room, floor.walls);
+  const wallById = new Map(floor.walls.map((w) => [w.id, w]));
+
+  const filteredWalls = floor.walls.filter((w) => wallIds.has(w.id));
+  const filteredOpenings = floor.openings.filter((op) => {
+    if (!wallIds.has(op.wallId)) return false;
+    const w = wallById.get(op.wallId);
+    if (!w) return false;
+    const dx = w.end.x - w.start.x;
+    const dz = w.end.z - w.start.z;
+    const len = Math.hypot(dx, dz);
+    if (len < 1) return false;
+    const t = Math.max(0, Math.min(1, (op.offsetAlongWallMm + op.widthMm * 0.5) / len));
+    const center: Point2DMm = {
+      x: Math.round(w.start.x + dx * t),
+      z: Math.round(w.start.z + dz * t),
+    };
+    return isPointInRoom(center, room.polygon, Math.max(200, op.widthMm * 0.5 + 100));
+  });
+
+  return {
+    ...floor,
+    walls: filteredWalls,
+    openings: filteredOpenings,
+    stairs: floor.stairs.filter((s) => isPointInRoom(s.position, room.polygon, 300)),
+    slabCutouts: floor.slabCutouts.filter((c) => isPointInRoom(c.position, room.polygon, 300)),
+    columns: (floor.columns ?? []).filter((c) =>
+      isPointInRoom(c.position, room.polygon, Math.max(c.widthMm, c.depthMm) * 0.5 + 120),
+    ),
+    droppedCeilings: (floor.droppedCeilings ?? []).filter((dc) =>
+      isPointInRoom(dc.position, room.polygon, 150),
+    ),
+    lights: (floor.lights ?? []).filter((l) =>
+      isPointInRoom(l.position, room.polygon, 150),
+    ),
+    mepPoints: (floor.mepPoints ?? []).filter((m) =>
+      isPointInRoom(m.position, room.polygon, 250),
+    ),
+  };
 }

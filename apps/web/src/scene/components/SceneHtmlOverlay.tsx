@@ -120,6 +120,7 @@ function ProjectedPin({
 export function SceneHtmlOverlay() {
   const project = useEditorStore((s) => s.project);
   const selection = useEditorStore((s) => s.selection);
+  const focusedRoomId = useEditorStore((s) => s.focusedRoomId);
   const cameraMode = useEditorStore((s) => s.cameraMode);
   const showRoomAreas = useEditorStore((s) => s.display.showRoomAreas);
   const showClearances = useEditorStore((s) => s.display.showClearances);
@@ -158,10 +159,11 @@ export function SceneHtmlOverlay() {
     return computeFloorElevationsMm(project.floors).get(activeFloor.id) ?? 0;
   }, [project, activeFloor]);
 
-  const rooms = useMemo(
-    () => (activeFloor ? detectRooms(activeFloor.walls, activeFloor.roomOverrides) : []),
-    [activeFloor],
-  );
+  const rooms = useMemo(() => {
+    if (!activeFloor) return [];
+    const all = detectRooms(activeFloor.walls, activeFloor.roomOverrides);
+    return focusedRoomId ? all.filter((r) => r.id === focusedRoomId) : all;
+  }, [activeFloor, focusedRoomId]);
 
   const placedItems = useMemo(
     () => (project && activeFloor ? getFloorPlacedItems(project, activeFloor.id) : []),

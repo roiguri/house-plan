@@ -230,6 +230,7 @@ export interface EditorState {
   leftSidebarOpen: boolean;
   leftTab: LeftTab;
   selection: Selection;
+  focusedRoomId: string | null;
 
   commandPaletteOpen: boolean;
   shortcutsOpen: boolean;
@@ -302,6 +303,7 @@ export interface EditorState {
   toggleLeftSidebar: () => void;
   setLeftTab: (tab: LeftTab) => void;
   setSelection: (selection: Selection) => void;
+  setFocusedRoomId: (roomId: string | null) => void;
   setDraggingHandle: (dragging: boolean) => void;
   setHoveringSelectedObject: (hovering: boolean) => void;
   setDisplayOption: <K extends keyof DisplaySettings>(key: K, value: DisplaySettings[K]) => void;
@@ -513,6 +515,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   leftSidebarOpen: true,
   leftTab: 'floors',
   selection: null,
+  focusedRoomId: null,
 
   commandPaletteOpen: false,
   shortcutsOpen: false,
@@ -590,6 +593,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
         past: [],
         future: [],
         selection: null,
+        focusedRoomId: null,
         activeTool: 'select',
         cameraMode: 'orbit',
         wallChainStart: null,
@@ -634,6 +638,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       past: [],
       future: [],
       selection: null,
+      focusedRoomId: null,
       activeTool: 'select',
       cameraMode: options?.startInTopPlan ? 'top' : 'orbit',
       leftTab: options?.leftTab ?? 'floors',
@@ -800,6 +805,15 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       selection,
       hoveringSelectedObject: selection === null ? false : s.hoveringSelectedObject,
       bomDrawerOpen: selection !== null ? false : s.bomDrawerOpen,
+    }));
+  },
+
+  setFocusedRoomId(roomId) {
+    set((s) => ({
+      focusedRoomId: roomId,
+      selection: roomId !== s.focusedRoomId ? null : s.selection,
+      hoveringSelectedObject: false,
+      activeSnapGuides: [],
     }));
   },
 

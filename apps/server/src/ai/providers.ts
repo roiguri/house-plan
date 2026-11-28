@@ -12,10 +12,28 @@ import {
 } from '@house-plan/shared';
 import { buildMockSculptedGlb, inspectGlbBuffer } from '../assets/glbUtils.js';
 
+const DEFAULT_GEMINI_MODEL = 'gemini-3.8-flash';
+
+function stripNullProperties(value: unknown): unknown {
+  if (Array.isArray(value)) {
+    return value.map(stripNullProperties);
+  }
+  if (value && typeof value === 'object') {
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+      if (v !== null && v !== undefined) {
+        out[k] = stripNullProperties(v);
+      }
+    }
+    return out;
+  }
+  return value;
+}
+
 export function getAiProvidersStatus(): AiProvidersStatus {
   const forceMock = process.env.HOUSE_PLAN_AI_MOCK === '1';
   const geminiKey = process.env.GEMINI_API_KEY?.trim() ?? '';
-  const geminiModel = process.env.GEMINI_MODEL?.trim() || 'gemini-2.5-flash';
+  const geminiModel = process.env.GEMINI_MODEL?.trim() || DEFAULT_GEMINI_MODEL;
   const geminiConfigured = !forceMock && geminiKey.length > 0;
 
   const falKey = process.env.FAL_KEY?.trim() ?? '';
@@ -61,7 +79,7 @@ async function callGeminiJson(
   image?: { buffer: Buffer; mimeType: string },
 ): Promise<unknown> {
   const apiKey = process.env.GEMINI_API_KEY?.trim();
-  const model = process.env.GEMINI_MODEL?.trim() || 'gemini-2.5-flash';
+  const model = process.env.GEMINI_MODEL?.trim() || DEFAULT_GEMINI_MODEL;
   if (!apiKey) {
     throw new Error('GEMINI_API_KEY is not configured');
   }
@@ -516,16 +534,49 @@ export async function extractFurnitureFromPhoto(input: {
 }
 Notes: Use "photo_mapped" for rugs, wall art, or mirrors. cyFrac is the normalized part CENTER Y fraction from bottom=0 to top=1 so parts stack onto min.y=0. Read any printed dimensions in the image faithfully into widthMm/depthMm/heightMm. User hint: ${input.hintText ?? 'none'}.`;
 
-  const raw = (await callGeminiJson(prompt, {
+  const raw = await callGeminiJson(prompt, {
     buffer: input.imageBuffer,
     mimeType: input.mimeType ?? 'image/png',
-  })) as Record<string, unknown>;
+  });
+  const cleaned = (stripNullProperties(raw) as Record<string, unknown>) ?? {};
+  const roundInt = (v: unknown) =>
+    typeof v === 'number' && Number.isFinite(v) ? Math.round(v) : v;
+  const rawClearance =
+    cleaned.clearanceZones && typeof cleaned.clearanceZones === 'object'
+      ? (cleaned.clearanceZones as Record<string, unknown>)
+      : {};
+  const clearanceZones: Record<string, unknown> = {};
+  for (const key of ['frontMm', 'leftMm', 'rightMm']) {
+    if (typeof rawClearance[key] === 'number' && Number.isFinite(rawClearance[key])) {
+      clearanceZones[key] = Math.round(rawClearance[key]);
+    }
+  }
 
   return VisionItemProposalSchema.parse({
-    ...raw,
-    priceCents: typeof raw.priceCents === 'number' ? Math.max(0, Math.round(raw.priceCents)) : undefined,
+    ...cleaned,
+    widthMm: roundInt(cleaned.widthMm),
+    depthMm: roundInt(cleaned.depthMm),
+    heightMm: roundInt(cleaned.heightMm),
+    defaultElevationMm:
+      typeof cleaned.defaultElevationMm === 'number' && Number.isFinite(cleaned.defaultElevationMm)
+        ? Math.max(0, Math.round(cleaned.defaultElevationMm))
+        : 0,
+    confidencePct:
+      typeof cleaned.confidencePct === 'number' && Number.isFinite(cleaned.confidencePct)
+        ? Math.min(100, Math.max(1, Math.round(cleaned.confidencePct)))
+        : cleaned.confidencePct,
+    dimensionAnchorsFound:
+      typeof cleaned.dimensionAnchorsFound === 'number' && Number.isFinite(cleaned.dimensionAnchorsFound)
+        ? Math.max(0, Math.round(cleaned.dimensionAnchorsFound))
+        : cleaned.dimensionAnchorsFound,
+    clearanceZones,
+    compoundParts: Array.isArray(cleaned.compoundParts) ? cleaned.compoundParts : [],
+    priceCents:
+      typeof cleaned.priceCents === 'number' && Number.isFinite(cleaned.priceCents)
+        ? Math.max(0, Math.round(cleaned.priceCents))
+        : undefined,
     photoTextureUrl:
-      raw.recommendedMode === 'photo_mapped' ? input.photoUrl : undefined,
+      cleaned.recommendedMode === 'photo_mapped' ? input.photoUrl : undefined,
     sourcePhotoUrl: input.photoUrl,
     provider: 'gemini',
     extractedInMs: Math.max(1, Date.now() - startedAt),
@@ -576,13 +627,36 @@ Return strictly valid JSON:
 }
 Ensure room walls share corner endpoints cleanly so polygons close. Hint: ${input.hintText ?? 'none'}.`;
 
-  const raw = (await callGeminiJson(prompt, {
+  const raw = await callGeminiJson(prompt, {
     buffer: input.imageBuffer,
     mimeType: input.mimeType ?? 'image/png',
-  })) as Record<string, unknown>;
+  });
+  const cleaned = (stripNullProperties(raw) as Record<string, unknown>) ?? {};
+  const openings = (Array.isArray(cleaned.openings) ? cleaned.openings : []).map((op) => {
+    if (!op || typeof op !== 'object') return op;
+    const obj = op as Record<string, unknown>;
+    return {
+      ...obj,
+      wallIndex:
+        typeof obj.wallIndex === 'number' && Number.isFinite(obj.wallIndex)
+          ? Math.max(0, Math.round(obj.wallIndex))
+          : obj.wallIndex,
+      widthMm:
+        typeof obj.widthMm === 'number' && Number.isFinite(obj.widthMm)
+          ? Math.round(obj.widthMm)
+          : obj.widthMm,
+    };
+  });
 
   return AutoTraceWallsProposalSchema.parse({
-    ...raw,
+    ...cleaned,
+    walls: Array.isArray(cleaned.walls) ? cleaned.walls : [],
+    openings,
+    roomHints: Array.isArray(cleaned.roomHints) ? cleaned.roomHints : [],
+    confidencePct:
+      typeof cleaned.confidencePct === 'number' && Number.isFinite(cleaned.confidencePct)
+        ? Math.min(100, Math.max(1, Math.round(cleaned.confidencePct)))
+        : cleaned.confidencePct,
     provider: 'gemini',
     extractedInMs: Math.max(1, Date.now() - startedAt),
   });

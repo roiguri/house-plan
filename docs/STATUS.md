@@ -22,7 +22,7 @@
 - [x] **Slice 1:** `packages/shared` compound parametric assembly & `.glb`/`.obj` catalog asset schemas, Gemini Vision & Auto-Trace Draft Walls Zod contracts, normalization math helpers + Vitest unit tests
 - [x] **Slice 2:** `apps/server` asset storage routes (`/api/assets/models`, `/api/assets/uploads`), pluggable Gemini Vision / Image-to-3D / Auto-Trace adapters with offline mocks, LAN Mobile Companion IP/QR endpoint, `npm run test:ai:live` + Fastify `inject()` integration tests
 - [x] **Slice 3:** `apps/web` normalized `.glb` & compound assembly 3D renderer (`MeshBVH`-verified), Quick Item Studio modal (Gemini Photo/Spec → 3D & `.glb` turntable), and 1-click Auto-Trace Draft Walls flow on calibrated blueprints
-- [ ] **Slice 4:** `apps/web` LAN Mobile Companion (`/mobile` mobile-friendly uploader & 3D project viewer + desktop QR popover) & Android/sketch mapping assist polish
+- [x] **Slice 4:** `apps/web` LAN Mobile Companion (`/mobile` mobile-friendly uploader & 3D project viewer + desktop QR popover) & Android/sketch mapping assist polish
 - [ ] **Phase 3 Gate:** Full 4-layer audit (`npm run check`, `npm run build`, `npm run seed:demo`, headless Chrome audit across `1440×900`, `1280×800`, and `/mobile` viewport + optional `npm run test:ai:live`) + `phase_3_review.md` published
 
 ## Planned UX & Structural Enhancements (Backlog)

@@ -510,6 +510,14 @@ export function LeftSidebar() {
               Load Sample Blueprint (500 cm ref)
             </button>
 
+            <button
+              type="button"
+              onClick={() => useEditorStore.getState().setPhoneSyncOpen(true)}
+              className="flex w-full items-center justify-center gap-1.5 rounded-lg border border-[#E5E2DC] bg-[#FFFFFF] px-3 py-1.5 text-[12px] font-medium text-[#2F5FD0] transition-colors hover:border-[#2F5FD0] hover:bg-[#EDF2FA]/40"
+            >
+              Send Sketch / Photo from Android (QR)
+            </button>
+
             {bp ? (
               <div className="space-y-3 rounded-lg border border-[#E5E2DC] bg-[#FFFFFF] p-3">
                 <div className="overflow-hidden rounded-md border border-[#E5E2DC] bg-[#FAF9F6]">

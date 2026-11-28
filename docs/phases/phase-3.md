@@ -38,8 +38,8 @@
 - [x] Blueprint Underlay **Auto-Trace Draft Walls** action: extracts walls/openings/rooms from calibrated blueprint/sketch, renders preview overlay in 2D Plan/3D, accepts into active floor cleanly
 
 ### Slice 4 — `apps/web` LAN Mobile Companion (`12.png`), Desktop Phone Sync QR & Live Polling
-- [ ] Responsive `/mobile` route (`12-mobile-companion-lan.png`) tailored for Android Chrome & iOS Safari: capture/upload furniture photo, blueprint/sketch photo, or surface material photo with optional Gemini auto-extract + recently synced list + read-only 3D project viewer
-- [ ] Desktop **Phone Sync** QR modal/popover in studio top bar + live background polling for active `asset_jobs` and incoming `mobile_uploads` (with 1-click import into Quick Item Studio or Blueprint)
+- [x] Responsive `/mobile` route (`12-mobile-companion-lan.png`) tailored for Android Chrome & iOS Safari: capture/upload furniture photo, blueprint/sketch photo, or surface material photo with optional Gemini auto-extract + recently synced list + read-only 3D project viewer
+- [x] Desktop **Phone Sync** QR modal/popover in studio top bar + live background polling for active `asset_jobs` and incoming `mobile_uploads` (with 1-click import into Quick Item Studio or Blueprint)
 
 ---
 

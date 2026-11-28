@@ -16,15 +16,28 @@ function assertPartValidWithBvh(geom: THREE.BufferGeometry): void {
   expect(index).not.toBeNull();
   expect(pos.count).toBeGreaterThan(0);
 
+  let invalidPositionCount = 0;
+  let invalidNormalCount = 0;
+  let invalidUvCount = 0;
   for (let i = 0; i < pos.count; i++) {
-    expect(Number.isFinite(pos.getX(i))).toBe(true);
-    expect(Number.isFinite(pos.getY(i))).toBe(true);
-    expect(Number.isFinite(pos.getZ(i))).toBe(true);
+    if (
+      !Number.isFinite(pos.getX(i)) ||
+      !Number.isFinite(pos.getY(i)) ||
+      !Number.isFinite(pos.getZ(i))
+    ) {
+      invalidPositionCount += 1;
+    }
     const nLen = Math.hypot(norm.getX(i), norm.getY(i), norm.getZ(i));
-    expect(nLen).toBeCloseTo(1, 3);
-    expect(Number.isFinite(uv.getX(i))).toBe(true);
-    expect(Number.isFinite(uv.getY(i))).toBe(true);
+    if (Math.abs(nLen - 1) >= 0.0005) {
+      invalidNormalCount += 1;
+    }
+    if (!Number.isFinite(uv.getX(i)) || !Number.isFinite(uv.getY(i))) {
+      invalidUvCount += 1;
+    }
   }
+  expect(invalidPositionCount).toBe(0);
+  expect(invalidNormalCount).toBe(0);
+  expect(invalidUvCount).toBe(0);
 
   const bvh = new MeshBVH(geom);
   expect(bvh).toBeDefined();

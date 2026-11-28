@@ -12,6 +12,8 @@ import { CalibrationModal } from './components/CalibrationModal';
 import { BottomHintBar } from './components/BottomHintBar';
 import { EmptyCanvasOverlay } from './components/EmptyCanvasOverlay';
 import { CommandPalette } from './components/CommandPalette';
+import { MobileCompanionApp } from './components/MobileCompanionApp';
+import { PhoneSyncModal } from './components/PhoneSyncModal';
 import { ShortcutsModal } from './components/ShortcutsModal';
 import { ToastStack } from './components/ToastStack';
 
@@ -93,6 +95,8 @@ function StudioWorkspace() {
           store.setCommandPaletteOpen(false);
         } else if (store.shortcutsOpen) {
           store.setShortcutsOpen(false);
+        } else if (store.phoneSyncOpen) {
+          store.setPhoneSyncOpen(false);
         } else if (store.createCatalogModalOpen) {
           store.closeCreateCatalogModal();
         } else if (store.placingCatalogItemId) {
@@ -222,11 +226,12 @@ function StudioWorkspace() {
       <CommandPalette />
       <ShortcutsModal />
       <CreateCatalogItemModal />
+      <PhoneSyncModal />
     </div>
   );
 }
 
-export function App() {
+function DesktopStudioApp() {
   const project = useEditorStore((s) => s.project);
 
   // Sync ?project=<id> in URL smoothly for refresh persistence!
@@ -261,6 +266,22 @@ export function App() {
       <ToastStack />
     </>
   );
+}
+
+export function App() {
+  const isMobileRoute =
+    typeof window !== 'undefined' && window.location.pathname.startsWith('/mobile');
+
+  if (isMobileRoute) {
+    return (
+      <>
+        <MobileCompanionApp />
+        <ToastStack />
+      </>
+    );
+  }
+
+  return <DesktopStudioApp />;
 }
 
 export default App;

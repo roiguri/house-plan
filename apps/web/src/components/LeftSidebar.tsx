@@ -231,7 +231,12 @@ export function LeftSidebar() {
           aria-label="Sidebar Panel"
           data-testid="left-panel-select"
           value={leftTab}
-          onChange={(e) => setLeftTab(e.target.value as LeftTab)}
+          onChange={(e) => {
+            const nextTab = e.target.value as LeftTab;
+            setLeftTab(nextTab);
+            if (nextTab === 'catalog') void useEditorStore.getState().loadCatalog();
+            if (nextTab === 'materials') void useEditorStore.getState().loadMaterials();
+          }}
           className="flex-1 rounded-lg border border-[#E5E2DC] bg-[#FFFFFF] px-2.5 py-1.5 text-[12.5px] font-semibold text-[#18181B] shadow-xs transition-colors hover:border-[#D4D0C7] focus:border-[#2F5FD0] focus:outline-none"
         >
           <option value="floors">Floors &amp; Structure</option>

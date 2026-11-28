@@ -27,12 +27,25 @@ function StudioWorkspace() {
   const pollAssetJobs = useEditorStore((s) => s.pollAssetJobs);
   const loadAiStatus = useEditorStore((s) => s.loadAiStatus);
   const loadMobileInbox = useEditorStore((s) => s.loadMobileInbox);
+  const loadCatalog = useEditorStore((s) => s.loadCatalog);
+  const loadMaterials = useEditorStore((s) => s.loadMaterials);
 
   useEffect(() => {
     void loadAiStatus();
     void pollAssetJobs();
     void loadMobileInbox();
   }, [loadAiStatus, pollAssetJobs, loadMobileInbox]);
+
+  // Auto-sync catalog, materials & mobile inbox whenever user returns to desktop tab
+  useEffect(() => {
+    const onFocus = () => {
+      void loadCatalog();
+      void loadMaterials();
+      void loadMobileInbox();
+    };
+    window.addEventListener('focus', onFocus);
+    return () => window.removeEventListener('focus', onFocus);
+  }, [loadCatalog, loadMaterials, loadMobileInbox]);
 
   const hasActiveJobs = assetJobs.some(
     (j) => j.status === 'queued' || j.status === 'cleaning' || j.status === 'generating_3d' || j.status === 'optimizing',

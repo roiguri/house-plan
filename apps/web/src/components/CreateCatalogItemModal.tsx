@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Canvas } from '@react-three/fiber';
 import { Line, OrbitControls } from '@react-three/drei';
 import {
@@ -17,8 +17,11 @@ import {
   CatalogCategorySchema,
   MountTypeSchema,
   ParametricRecipeSchema,
+  bboxFromQuadNorm,
   computeNormalizedMeshTransform,
   formatLength,
+  isFullImageQuad,
+  quadFromBBoxNorm,
   type CatalogCategory,
   type CompoundPart,
   type CurrencyCode,
@@ -26,6 +29,7 @@ import {
   type MeshScaleMode,
   type ModelAssetConfig,
   type MountType,
+  type NormalizedQuad2D,
   type ParametricRecipe,
   type RenderMode,
   type VisionItemProposal,
@@ -33,8 +37,10 @@ import {
 import { apiClient } from '../api/client';
 import { NormalizedGlbModel } from '../scene/components/NormalizedGlbModel';
 import { useEditorStore } from '../store/useEditorStore';
+import { cropBBoxToPng, loadHtmlImage, rectifyQuadToPng } from '../utils/imageRectify';
 import { CatalogThumbnail } from './CatalogThumbnail';
 import { LengthInput } from './LengthInput';
+import { PhotoRegionSelector } from './PhotoRegionSelector';
 
 type StudioTab = 'photo' | 'dimensions' | 'mesh3d';
 
@@ -175,49 +181,98 @@ export function CreateCatalogItemModal() {
   const [uploadingModel, setUploadingModel] = useState(false);
   const [submitting, setSubmitting] = useState(false);
 
-  const applyProposalToForm = (prop: VisionItemProposal, fallbackPhotoUrl?: string) => {
-    setName(prop.name);
-    setCategory(prop.category);
-    setRecipe(prop.recipe);
-    setRenderMode(prop.recommendedMode);
-    setMountType(prop.mountType);
-    setWidthMm(prop.widthMm);
-    setDepthMm(prop.depthMm);
-    setHeightMm(prop.heightMm);
-    setDefaultElevationMm(prop.defaultElevationMm);
-    setFrontClearanceMm(prop.clearanceZones.frontMm ?? 0);
-    setPrimaryColor(prop.primaryColor);
-    setAccentColor(prop.accentColor);
-    setMaterialSpec(prop.materialSpec ?? '');
-    if (prop.priceCents !== undefined) {
-      setPriceStr(String(Math.round(prop.priceCents / 100)));
+  // Multi-item scene detection + hybrid extraction state
+  const [detectedItems, setDetectedItems] = useState<VisionItemProposal[]>([]);
+  const [selectedItemIdx, setSelectedItemIdx] = useState(0);
+  const selectedItemIdxRef = useRef(0);
+  selectedItemIdxRef.current = selectedItemIdx;
+  const [savedItemIndices, setSavedItemIndices] = useState<Set<number>>(() => new Set());
+  const [sceneSummary, setSceneSummary] = useState<string | null>(null);
+  const [activeQuad, setActiveQuad] = useState<NormalizedQuad2D | null>(null);
+  const [rectifiedPreviewUrl, setRectifiedPreviewUrl] = useState<string | null>(null);
+  const [extractionMode, setExtractionMode] = useState<'quad' | 'ai_clean'>('quad');
+  const [cleaningImage, setCleaningImage] = useState(false);
+  const [aiCleanError, setAiCleanError] = useState<string | null>(null);
+  const [aiCleanedByIdx, setAiCleanedByIdx] = useState<
+    Record<number, { url: string; summary: string }>
+  >({});
+  const rectifiedBlobRef = useRef<Blob | null>(null);
+  const loadedSourceImgRef = useRef<{ url: string; img: HTMLImageElement } | null>(null);
+
+  const defaultQuadForProposal = useCallback((prop?: VisionItemProposal): NormalizedQuad2D | null => {
+    if (!prop) return null;
+    if (prop.surfaceQuadNorm) return prop.surfaceQuadNorm;
+    if (prop.bboxNorm) return quadFromBBoxNorm(prop.bboxNorm);
+    if (prop.recommendedMode === 'photo_mapped') {
+      return [
+        { x: 0.08, y: 0.08 },
+        { x: 0.92, y: 0.08 },
+        { x: 0.92, y: 0.92 },
+        { x: 0.08, y: 0.92 },
+      ];
     }
-    setCurrency(prop.currency);
-    if (prop.brand) setBrand(prop.brand);
-    if (prop.store) setStore(prop.store);
-    if (prop.productUrl) setProductUrl(prop.productUrl);
-    setCompoundParts(prop.compoundParts.length > 0 ? prop.compoundParts : undefined);
-    setSourcePhotoUrl(prop.sourcePhotoUrl ?? fallbackPhotoUrl);
-    setPhotoTextureUrl(
-      prop.recommendedMode === 'photo_mapped'
-        ? prop.photoTextureUrl ?? fallbackPhotoUrl
-        : undefined,
-    );
-    setModelAsset(undefined);
-    setProposalMeta({
-      confidencePct: prop.confidencePct,
-      dimensionAnchorsFound: prop.dimensionAnchorsFound,
-      reasoning: prop.reasoning,
-      provider: prop.provider,
-      extractedInMs: prop.extractedInMs,
-    });
-  };
+    return null;
+  }, []);
+
+  const applyProposalToForm = useCallback(
+    (
+      prop: VisionItemProposal,
+      fallbackPhotoUrl?: string,
+      hasCleanedOverride = false,
+    ) => {
+      setName(prop.name);
+      setCategory(prop.category);
+      setRecipe(prop.recipe);
+      setRenderMode(prop.recommendedMode);
+      setMountType(prop.mountType);
+      setWidthMm(prop.widthMm);
+      setDepthMm(prop.depthMm);
+      setHeightMm(prop.heightMm);
+      setDefaultElevationMm(prop.defaultElevationMm);
+      setFrontClearanceMm(prop.clearanceZones.frontMm ?? 0);
+      setPrimaryColor(prop.primaryColor);
+      setAccentColor(prop.accentColor);
+      setMaterialSpec(prop.materialSpec ?? '');
+      setPriceStr(
+        prop.priceCents !== undefined ? String(Math.round(prop.priceCents / 100)) : '',
+      );
+      setCurrency(prop.currency);
+      setBrand(prop.brand ?? '');
+      setStore(prop.store ?? '');
+      setProductUrl(prop.productUrl ?? '');
+      setCompoundParts(prop.compoundParts.length > 0 ? prop.compoundParts : undefined);
+      setSourcePhotoUrl(prop.sourcePhotoUrl ?? fallbackPhotoUrl);
+      setPhotoTextureUrl(
+        prop.recommendedMode === 'photo_mapped'
+          ? prop.photoTextureUrl ?? fallbackPhotoUrl
+          : undefined,
+      );
+      setActiveQuad(defaultQuadForProposal(prop));
+      setRectifiedPreviewUrl(null);
+      rectifiedBlobRef.current = null;
+      setExtractionMode(hasCleanedOverride ? 'ai_clean' : 'quad');
+      setAiCleanError(null);
+      setModelAsset(undefined);
+      setUpgradeTo3dMesh(false);
+      setProposalMeta({
+        confidencePct: prop.confidencePct,
+        dimensionAnchorsFound: prop.dimensionAnchorsFound,
+        reasoning: prop.reasoning,
+        provider: prop.provider,
+        extractedInMs: prop.extractedInMs,
+      });
+    },
+    [defaultQuadForProposal],
+  );
+
+  useEffect(() => {
+    if (open && !aiStatus) {
+      void loadAiStatus();
+    }
+  }, [open, aiStatus, loadAiStatus]);
 
   useEffect(() => {
     if (!open) return;
-    if (!aiStatus) {
-      void loadAiStatus();
-    }
 
     if (editingItem) {
       setTab(editingItem.renderMode === 'mesh_glb' && editingItem.modelAsset ? 'mesh3d' : 'dimensions');
@@ -248,15 +303,42 @@ export function CreateCatalogItemModal() {
       setRawMeshBounds(null);
       setProposalMeta(null);
       setUpgradeTo3dMesh(false);
+      setDetectedItems([]);
+      setSelectedItemIdx(0);
+      setSavedItemIndices(new Set());
+      setSceneSummary(null);
+      setActiveQuad(null);
+      setRectifiedPreviewUrl(null);
+      setExtractionMode('quad');
+      setCleaningImage(false);
+      setAiCleanError(null);
+      setAiCleanedByIdx({});
+      rectifiedBlobRef.current = null;
     } else if (prefill) {
       setTab('photo');
       setSourcePhotoUrl(prefill.photoUrl);
       setHintText(prefill.label ?? '');
       if (prefill.proposal) {
-        applyProposalToForm(prefill.proposal, prefill.photoUrl);
+        setDetectedItems([prefill.proposal]);
+        setSelectedItemIdx(0);
+        setSavedItemIndices(new Set());
+        setSceneSummary(null);
+        setAiCleanedByIdx({});
+        applyProposalToForm(prefill.proposal, prefill.photoUrl, false);
       } else {
         setName(prefill.label ?? '');
+        setDetectedItems([]);
+        setSelectedItemIdx(0);
+        setSavedItemIndices(new Set());
+        setSceneSummary(null);
+        setActiveQuad(null);
+        setRectifiedPreviewUrl(null);
+        setExtractionMode('quad');
+        setAiCleanError(null);
+        setAiCleanedByIdx({});
+        rectifiedBlobRef.current = null;
       }
+      setCleaningImage(false);
       setModelAsset(undefined);
       setRawMeshBounds(null);
       setUpgradeTo3dMesh(false);
@@ -288,8 +370,67 @@ export function CreateCatalogItemModal() {
       setModelAsset(undefined);
       setRawMeshBounds(null);
       setUpgradeTo3dMesh(false);
+      setDetectedItems([]);
+      setSelectedItemIdx(0);
+      setSavedItemIndices(new Set());
+      setSceneSummary(null);
+      setActiveQuad(null);
+      setRectifiedPreviewUrl(null);
+      setExtractionMode('quad');
+      setCleaningImage(false);
+      setAiCleanError(null);
+      setAiCleanedByIdx({});
+      rectifiedBlobRef.current = null;
     }
-  }, [open, editingItem, prefill, aiStatus, loadAiStatus]);
+  }, [open, editingItem, prefill, defaultQuadForProposal, applyProposalToForm]);
+
+  useEffect(() => {
+    if (
+      !open ||
+      renderMode !== 'photo_mapped' ||
+      extractionMode !== 'quad' ||
+      !sourcePhotoUrl ||
+      !activeQuad ||
+      isFullImageQuad(activeQuad)
+    ) {
+      setRectifiedPreviewUrl(null);
+      rectifiedBlobRef.current = null;
+      return;
+    }
+
+    let cancelled = false;
+    const timer = window.setTimeout(async () => {
+      try {
+        let img =
+          loadedSourceImgRef.current?.url === sourcePhotoUrl
+            ? loadedSourceImgRef.current.img
+            : null;
+        if (!img) {
+          img = await loadHtmlImage(sourcePhotoUrl);
+          if (cancelled) return;
+          loadedSourceImgRef.current = { url: sourcePhotoUrl, img };
+        }
+        const targetAspect =
+          recipe === 'rug'
+            ? widthMm / Math.max(1, depthMm)
+            : widthMm / Math.max(1, heightMm);
+        const result = await rectifyQuadToPng(img, activeQuad, targetAspect, 512);
+        if (cancelled) return;
+        rectifiedBlobRef.current = result.blob;
+        setRectifiedPreviewUrl(result.dataUrl);
+      } catch {
+        if (!cancelled) {
+          rectifiedBlobRef.current = null;
+          setRectifiedPreviewUrl(null);
+        }
+      }
+    }, 85);
+
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [open, renderMode, extractionMode, sourcePhotoUrl, activeQuad, recipe, widthMm, depthMm, heightMm]);
 
   const meshWarnings = useMemo(() => {
     if (!modelAsset) return [];
@@ -314,18 +455,107 @@ export function CreateCatalogItemModal() {
 
   const unitSystem = project?.unitSystem ?? 'cm';
 
+  const runAiCleanExtract = async (
+    targetIdx: number,
+    targetItem: VisionItemProposal,
+    photoUrlOverride?: string,
+  ) => {
+    const url = photoUrlOverride ?? sourcePhotoUrl;
+    if (!url) return;
+    setCleaningImage(true);
+    setAiCleanError(null);
+    const cleanMode =
+      targetItem.recommendedMode === 'photo_mapped' ? 'flat_texture' : 'studio_cutout';
+    try {
+      const res = await apiClient.cleanExtractItemImage({
+        photoUrl: url,
+        itemName: targetItem.name,
+        recipe: targetItem.recipe,
+        mode: cleanMode,
+        bboxNorm: targetItem.bboxNorm,
+        occlusionNote: targetItem.occlusionNote,
+        widthMm: targetItem.widthMm,
+        depthMm: targetItem.depthMm,
+        heightMm: targetItem.heightMm,
+      });
+      setAiCleanedByIdx((prev) => ({
+        ...prev,
+        [targetIdx]: { url: res.cleanedImageUrl, summary: res.summary },
+      }));
+      if (selectedItemIdxRef.current === targetIdx) {
+        setExtractionMode('ai_clean');
+      }
+      pushToast('success', res.summary);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'AI Clean Extract failed.';
+      setAiCleanError(msg);
+    } finally {
+      setCleaningImage(false);
+    }
+  };
+
+  const handleSelectDetectedItem = (idx: number) => {
+    const chosen = detectedItems[idx];
+    if (!chosen) return;
+    setSelectedItemIdx(idx);
+    const cleaned = aiCleanedByIdx[idx];
+    applyProposalToForm(chosen, sourcePhotoUrl, Boolean(cleaned));
+    if (
+      !cleaned &&
+      chosen.recommendedMode === 'photo_mapped' &&
+      chosen.isOccluded &&
+      aiStatus?.geminiConfigured
+    ) {
+      void runAiCleanExtract(idx, chosen, sourcePhotoUrl);
+    }
+  };
+
+  const applySceneResult = (
+    sceneItems: VisionItemProposal[],
+    primaryIdx: number,
+    summaryText: string,
+    photoUrl: string,
+  ) => {
+    const idx = Math.max(0, Math.min(sceneItems.length - 1, primaryIdx));
+    const chosen = sceneItems[idx] ?? sceneItems[0]!;
+    setDetectedItems(sceneItems);
+    setSelectedItemIdx(idx);
+    setSavedItemIndices(new Set());
+    setSceneSummary(summaryText);
+    setAiCleanedByIdx({});
+    applyProposalToForm(chosen, photoUrl, false);
+    if (
+      chosen.recommendedMode === 'photo_mapped' &&
+      chosen.isOccluded &&
+      aiStatus?.geminiConfigured
+    ) {
+      void runAiCleanExtract(idx, chosen, photoUrl);
+    }
+    return chosen;
+  };
+
   const handlePhotoUpload = async (file: Blob, filename: string, autoHint?: string) => {
     setExtracting(true);
     try {
       const uploaded = await apiClient.uploadPhoto(file, filename);
       setSourcePhotoUrl(uploaded.url);
-      const prop = await apiClient.extractVisionItem({
+      const scene = await apiClient.extractVisionScene({
         photoUrl: uploaded.url,
         hintText: autoHint ?? (hintText || undefined),
         originalFileName: filename,
       });
-      applyProposalToForm(prop, uploaded.url);
-      pushToast('success', `Extracted "${prop.name}" (${prop.widthMm / 10}×${prop.depthMm / 10}×${prop.heightMm / 10} cm).`);
+      const chosen = applySceneResult(
+        scene.items,
+        scene.primaryIndex,
+        scene.sceneSummary,
+        uploaded.url,
+      );
+      pushToast(
+        'success',
+        scene.items.length > 1
+          ? `Detected ${scene.items.length} items — isolated "${chosen.name}".`
+          : `Extracted "${chosen.name}" (${chosen.widthMm / 10}×${chosen.depthMm / 10}×${chosen.heightMm / 10} cm).`,
+      );
     } catch (err) {
       pushToast('error', err instanceof Error ? err.message : 'Photo extraction failed.');
     } finally {
@@ -336,11 +566,16 @@ export function CreateCatalogItemModal() {
   const handleRescanPhoto = async () => {
     setExtracting(true);
     try {
-      const prop = await apiClient.extractVisionItem({
+      const scene = await apiClient.extractVisionScene({
         photoUrl: sourcePhotoUrl,
         hintText: hintText.trim() || name,
       });
-      applyProposalToForm(prop, sourcePhotoUrl);
+      if (sourcePhotoUrl) {
+        applySceneResult(scene.items, scene.primaryIndex, scene.sceneSummary, sourcePhotoUrl);
+      } else {
+        const chosen = scene.items[scene.primaryIndex] ?? scene.items[0]!;
+        applyProposalToForm(chosen, undefined, false);
+      }
     } catch (err) {
       pushToast('error', err instanceof Error ? err.message : 'Vision extraction failed.');
     } finally {
@@ -384,7 +619,10 @@ export function CreateCatalogItemModal() {
     }
   };
 
-  const handleSubmit = async (e: React.FormEvent, placeAfterCreate = true) => {
+  const handleSubmit = async (
+    e: React.FormEvent,
+    submitAction: 'place' | 'save_only' | 'save_next' = 'place',
+  ) => {
     e.preventDefault();
     const trimmed = name.trim();
     if (!trimmed) return;
@@ -395,43 +633,63 @@ export function CreateCatalogItemModal() {
         ? Math.round(numericPrice * 100)
         : undefined;
 
+    const currentItem = detectedItems[selectedItemIdx];
+    const currentAiClean = aiCleanedByIdx[selectedItemIdx];
+    const hasCustomPhotoTex =
+      Boolean(photoTextureUrl) ||
+      Boolean(rectifiedPreviewUrl) ||
+      Boolean(extractionMode === 'ai_clean' && currentAiClean);
+
     const finalRenderMode: RenderMode =
       modelAsset && renderMode === 'mesh_glb'
         ? 'mesh_glb'
-        : photoTextureUrl && renderMode === 'photo_mapped'
+        : hasCustomPhotoTex && renderMode === 'photo_mapped'
           ? 'photo_mapped'
           : compoundParts && compoundParts.length > 0 && renderMode === 'compound'
             ? 'compound'
             : 'parametric';
 
-    const payload = {
-      name: trimmed,
-      category,
-      recipe,
-      widthMm,
-      depthMm,
-      heightMm,
-      mountType,
-      defaultElevationMm: mountType === 'wall' ? Math.max(0, defaultElevationMm || 1250) : 0,
-      primaryColor,
-      accentColor,
-      materialSpec: materialSpec.trim() || undefined,
-      priceCents,
-      currency,
-      brand: brand.trim() || undefined,
-      store: store.trim() || undefined,
-      productUrl: productUrl.trim() || undefined,
-      clearanceZones: frontClearanceMm > 0 ? { frontMm: frontClearanceMm } : {},
-      tags: [category, recipe],
-      renderMode: finalRenderMode,
-      compoundParts: finalRenderMode === 'compound' ? compoundParts : undefined,
-      photoTextureUrl: finalRenderMode === 'photo_mapped' ? photoTextureUrl : undefined,
-      sourcePhotoUrl,
-      modelAsset: finalRenderMode === 'mesh_glb' ? modelAsset : undefined,
-    };
-
     setSubmitting(true);
     try {
+      let persistedPhotoTextureUrl = photoTextureUrl;
+      if (finalRenderMode === 'photo_mapped') {
+        if (extractionMode === 'ai_clean' && currentAiClean) {
+          persistedPhotoTextureUrl = currentAiClean.url;
+        } else if (rectifiedPreviewUrl && rectifiedBlobRef.current) {
+          const uploadedRectified = await apiClient.uploadPhoto(
+            rectifiedBlobRef.current,
+            `${recipe}-rectified.png`,
+          );
+          persistedPhotoTextureUrl = uploadedRectified.url;
+        }
+      }
+
+      const payload = {
+        name: trimmed,
+        category,
+        recipe,
+        widthMm,
+        depthMm,
+        heightMm,
+        mountType,
+        defaultElevationMm: mountType === 'wall' ? Math.max(0, defaultElevationMm || 1250) : 0,
+        primaryColor,
+        accentColor,
+        materialSpec: materialSpec.trim() || undefined,
+        priceCents,
+        currency,
+        brand: brand.trim() || undefined,
+        store: store.trim() || undefined,
+        productUrl: productUrl.trim() || undefined,
+        clearanceZones: frontClearanceMm > 0 ? { frontMm: frontClearanceMm } : {},
+        tags: [category, recipe],
+        renderMode: finalRenderMode,
+        compoundParts: finalRenderMode === 'compound' ? compoundParts : undefined,
+        photoTextureUrl: finalRenderMode === 'photo_mapped' ? persistedPhotoTextureUrl : undefined,
+        sourcePhotoUrl,
+        modelAsset: finalRenderMode === 'mesh_glb' ? modelAsset : undefined,
+      };
+
       if (editingItem) {
         const updated = await updateCatalogItem(editingItem.id, payload);
         if (updated) closeCreateCatalogModal();
@@ -442,9 +700,30 @@ export function CreateCatalogItemModal() {
             await apiClient.updateMobileInboxStatus(prefill.inboxId, 'imported').catch(() => {});
           }
           if (upgradeTo3dMesh && sourcePhotoUrl && finalRenderMode !== 'mesh_glb') {
+            let meshSourceUrl = sourcePhotoUrl;
+            if (currentAiClean) {
+              meshSourceUrl = currentAiClean.url;
+            } else if (currentItem?.bboxNorm) {
+              try {
+                const img =
+                  loadedSourceImgRef.current?.url === sourcePhotoUrl
+                    ? loadedSourceImgRef.current.img
+                    : await loadHtmlImage(sourcePhotoUrl);
+                loadedSourceImgRef.current = { url: sourcePhotoUrl, img };
+                const cropped = await cropBBoxToPng(img, currentItem.bboxNorm);
+                const uploadedCrop = await apiClient.uploadPhoto(
+                  cropped.blob,
+                  `${recipe}-crop.png`,
+                );
+                meshSourceUrl = uploadedCrop.url;
+              } catch {
+                // Fall back cleanly to full source photo if crop upload fails
+              }
+            }
+
             void startImageTo3DJob({
               catalogItemId: created.id,
-              sourcePhotoUrl,
+              sourcePhotoUrl: meshSourceUrl,
               promptHint: created.name,
               widthMm: created.widthMm,
               depthMm: created.depthMm,
@@ -453,16 +732,50 @@ export function CreateCatalogItemModal() {
               accentColor: created.accentColor,
             });
           }
-          closeCreateCatalogModal();
-          if (placeAfterCreate) {
-            startPlacingCatalogItem(created.id);
+
+          const nextSaved = new Set(savedItemIndices);
+          if (detectedItems.length > 0) {
+            nextSaved.add(selectedItemIdx);
+            setSavedItemIndices(nextSaved);
+          }
+
+          const nextUnsavedIdx = detectedItems.findIndex(
+            (_, idx) => idx !== selectedItemIdx && !nextSaved.has(idx),
+          );
+
+          if (submitAction === 'save_next' && nextUnsavedIdx >= 0) {
+            handleSelectDetectedItem(nextUnsavedIdx);
+            pushToast(
+              'success',
+              `Saved "${created.name}" to catalog. Switched to item ${nextUnsavedIdx + 1}.`,
+            );
+          } else {
+            closeCreateCatalogModal();
+            if (submitAction === 'place') {
+              startPlacingCatalogItem(created.id);
+            }
           }
         }
       }
+    } catch (err) {
+      pushToast('error', err instanceof Error ? err.message : 'Failed to save catalog item.');
     } finally {
       setSubmitting(false);
     }
   };
+
+  const selectedDetectedItem = detectedItems[selectedItemIdx];
+  const activeAiClean = aiCleanedByIdx[selectedItemIdx];
+  const effectivePhotoTextureUrl =
+    renderMode === 'photo_mapped'
+      ? extractionMode === 'ai_clean' && activeAiClean
+        ? activeAiClean.url
+        : rectifiedPreviewUrl ?? photoTextureUrl
+      : photoTextureUrl;
+
+  const nextUnsavedItemIdx = detectedItems.findIndex(
+    (_, idx) => idx !== selectedItemIdx && !savedItemIndices.has(idx),
+  );
 
   const previewSpec = {
     recipe,
@@ -473,7 +786,7 @@ export function CreateCatalogItemModal() {
     accentColor,
     renderMode,
     compoundParts,
-    photoTextureUrl,
+    photoTextureUrl: effectivePhotoTextureUrl,
     modelAsset,
   };
 
@@ -577,7 +890,7 @@ export function CreateCatalogItemModal() {
         </div>
 
         {/* Body */}
-        <form onSubmit={(e) => void handleSubmit(e, true)} className="flex flex-1 flex-col overflow-y-auto">
+        <form onSubmit={(e) => void handleSubmit(e, 'place')} className="flex flex-1 flex-col overflow-y-auto">
           <div className="grid flex-1 grid-cols-1 gap-5 p-5 md:grid-cols-12">
             {/* Left Column: Inputs & Controls */}
             <div className="space-y-3.5 md:col-span-7">
@@ -587,10 +900,15 @@ export function CreateCatalogItemModal() {
                     <span className="text-[11px] font-semibold tracking-[0.06em] text-[#57534E] uppercase">
                       Source Photo / Spec Sheet
                     </span>
+                    {sceneSummary && (
+                      <span className="truncate text-[10.5px] font-medium text-[#57534E]">
+                        {sceneSummary}
+                      </span>
+                    )}
                   </div>
 
                   <div className="flex items-center gap-3">
-                    <label className="flex flex-1 cursor-pointer items-center justify-center gap-2 rounded-lg border border-dashed border-[#D4D0C7] bg-[#FFFFFF] px-3 py-2.5 text-[12px] font-medium text-[#18181B] transition-colors hover:border-[#2F5FD0]">
+                    <label className="flex flex-1 cursor-pointer items-center justify-center gap-2 rounded-lg border border-dashed border-[#D4D0C7] bg-[#FFFFFF] px-3 py-2 text-[12px] font-medium text-[#18181B] transition-colors hover:border-[#2F5FD0]">
                       {extracting ? (
                         <Loader2 className="h-4 w-4 animate-spin text-[#2F5FD0]" />
                       ) : (
@@ -608,15 +926,6 @@ export function CreateCatalogItemModal() {
                         }}
                       />
                     </label>
-                    {sourcePhotoUrl && (
-                      <div className="h-12 w-16 shrink-0 overflow-hidden rounded-lg border border-[#E5E2DC] bg-[#FFFFFF]">
-                        <img
-                          src={sourcePhotoUrl}
-                          alt="Uploaded source"
-                          className="h-full w-full object-cover"
-                        />
-                      </div>
-                    )}
                   </div>
 
                   <div className="flex gap-1.5">
@@ -636,6 +945,75 @@ export function CreateCatalogItemModal() {
                       {extracting ? 'Scanning…' : 'Scan'}
                     </button>
                   </div>
+
+                  {sourcePhotoUrl && (
+                    <PhotoRegionSelector
+                      photoUrl={sourcePhotoUrl}
+                      items={detectedItems}
+                      selectedIndex={selectedItemIdx}
+                      savedIndices={savedItemIndices}
+                      onSelectItem={handleSelectDetectedItem}
+                      showQuadHandles={renderMode === 'photo_mapped'}
+                      activeQuad={activeQuad}
+                      activeBBox={
+                        selectedDetectedItem?.bboxNorm ??
+                        (activeQuad ? bboxFromQuadNorm(activeQuad) : undefined)
+                      }
+                      onChangeQuad={(next) => {
+                        setActiveQuad(next);
+                        setExtractionMode('quad');
+                      }}
+                      onResetQuad={() => {
+                        setActiveQuad(
+                          defaultQuadForProposal(selectedDetectedItem) ??
+                            quadFromBBoxNorm({ xMin: 0.08, yMin: 0.08, xMax: 0.92, yMax: 0.92 }),
+                        );
+                        setExtractionMode('quad');
+                      }}
+                      onUseFullImage={() => {
+                        setActiveQuad([
+                          { x: 0, y: 0 },
+                          { x: 1, y: 0 },
+                          { x: 1, y: 1 },
+                          { x: 0, y: 1 },
+                        ]);
+                        setExtractionMode('quad');
+                      }}
+                      isOccluded={selectedDetectedItem?.isOccluded}
+                      occlusionNote={selectedDetectedItem?.occlusionNote}
+                      extractionMode={extractionMode}
+                      cleaningImage={cleaningImage}
+                      hasAiCleanResult={Boolean(activeAiClean)}
+                      canRunAiClean={Boolean(sourcePhotoUrl)}
+                      aiCleanError={aiCleanError}
+                      onTriggerAiClean={() => {
+                        const fallbackItem: VisionItemProposal = selectedDetectedItem ?? {
+                          name: name.trim() || 'Extracted Furniture',
+                          category,
+                          recommendedMode: renderMode === 'photo_mapped' ? 'photo_mapped' : 'parametric',
+                          recipe,
+                          mountType,
+                          widthMm,
+                          depthMm,
+                          heightMm,
+                          defaultElevationMm,
+                          primaryColor,
+                          accentColor,
+                          currency,
+                          clearanceZones: {},
+                          compoundParts: [],
+                          isOccluded: false,
+                          confidencePct: 85,
+                          dimensionAnchorsFound: 0,
+                          reasoning: '',
+                          provider: 'mock',
+                          extractedInMs: 1,
+                        };
+                        void runAiCleanExtract(selectedItemIdx, fallbackItem, sourcePhotoUrl);
+                      }}
+                      onSelectExtractionMode={setExtractionMode}
+                    />
+                  )}
 
                   {aiStatus && !aiStatus.geminiConfigured && (
                     <p className="text-[11px] leading-snug text-[#57534E]">
@@ -775,6 +1153,13 @@ export function CreateCatalogItemModal() {
                       ) {
                         setRenderMode('photo_mapped');
                         setPhotoTextureUrl(sourcePhotoUrl);
+                        setExtractionMode('quad');
+                        setActiveQuad(
+                          (prev) =>
+                            prev ??
+                            defaultQuadForProposal(selectedDetectedItem) ??
+                            quadFromBBoxNorm({ xMin: 0.08, yMin: 0.08, xMax: 0.92, yMax: 0.92 }),
+                        );
                         if (next === 'rug') {
                           setHeightMm(20);
                           setMountType('floor');
@@ -970,13 +1355,13 @@ export function CreateCatalogItemModal() {
 
             {/* Right Column: Live 3D / Turntable Preview & AI Upgrade Toggle */}
             <div className="flex flex-col gap-3 md:col-span-5">
-              <div className="flex items-center justify-between">
+              <div className="flex items-center justify-between gap-2">
                 <span className="text-[11px] font-semibold tracking-[0.06em] text-[#57534E] uppercase">
                   {tab === 'mesh3d' && modelAsset
                     ? 'Orientation Turntable'
                     : 'Instant 3D Parametric Preview'}
                 </span>
-                <span className="font-mono-num rounded bg-[#F7F6F3] px-2 py-0.5 text-[10.5px] font-medium text-[#2F5FD0]">
+                <span className="font-mono-num shrink-0 whitespace-nowrap rounded bg-[#F7F6F3] px-2 py-0.5 text-[10.5px] font-medium text-[#2F5FD0]">
                   {formatLength(widthMm, unitSystem)} × {formatLength(depthMm, unitSystem)} ×{' '}
                   {formatLength(heightMm, unitSystem)}
                 </span>
@@ -995,6 +1380,18 @@ export function CreateCatalogItemModal() {
                     <CatalogThumbnail item={previewSpec} alt={name} className="h-full w-full" />
                   </div>
                 )}
+                {renderMode === 'photo_mapped' && extractionMode === 'ai_clean' && activeAiClean && (
+                  <span className="absolute top-2 left-2 rounded-full border border-[#1E7F5C]/30 bg-[#FFFFFF]/92 px-2 py-0.5 text-[10px] font-semibold text-[#1E7F5C] shadow-xs">
+                    AI De-Occluded Texture
+                  </span>
+                )}
+                {renderMode === 'photo_mapped' &&
+                  extractionMode === 'quad' &&
+                  rectifiedPreviewUrl && (
+                    <span className="absolute top-2 left-2 rounded-full border border-[#2F5FD0]/30 bg-[#FFFFFF]/92 px-2 py-0.5 text-[10px] font-semibold text-[#2F5FD0] shadow-xs">
+                      4-Corner Dewarped
+                    </span>
+                  )}
               </div>
 
               {tab === 'mesh3d' && modelAsset && (
@@ -1097,10 +1494,20 @@ export function CreateCatalogItemModal() {
               <button
                 type="button"
                 disabled={submitting || !name.trim()}
-                onClick={(e) => void handleSubmit(e, false)}
+                onClick={(e) => void handleSubmit(e, 'save_only')}
                 className="rounded-lg border border-[#E5E2DC] bg-[#FFFFFF] px-3.5 py-2 text-[12.5px] font-medium text-[#18181B] hover:border-[#D4D0C7] hover:bg-[#EFECE6] disabled:opacity-45"
               >
                 Save to Catalog Only
+              </button>
+            )}
+            {!editingItem && nextUnsavedItemIdx >= 0 && (
+              <button
+                type="button"
+                disabled={submitting || !name.trim()}
+                onClick={(e) => void handleSubmit(e, 'save_next')}
+                className="rounded-lg border border-[#2F5FD0]/40 bg-[#EDF2FA] px-3.5 py-2 text-[12.5px] font-medium text-[#2F5FD0] hover:border-[#2F5FD0] disabled:opacity-45"
+              >
+                Save &amp; Next Item
               </button>
             )}
             <button

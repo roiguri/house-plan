@@ -7,6 +7,8 @@ import { z } from 'zod';
 import {
   AssetJobSchema,
   CatalogItemSchema,
+  CleanExtractModeSchema,
+  NormalizedBBox2DSchema,
   convertAutoTraceToFloorDraft,
   type AssetJob,
   type CatalogItem,
@@ -14,7 +16,9 @@ import {
 } from '@house-plan/shared';
 import {
   autoTraceDraftWalls,
+  cleanExtractItemImage,
   extractFurnitureFromPhoto,
+  extractSceneItemsFromPhoto,
   getAiProvidersStatus,
   runImageTo3DProvider,
 } from '../ai/providers.js';
@@ -26,6 +30,44 @@ const VisionItemRequestSchema = z.object({
   hintText: z.string().max(300).optional(),
   originalFileName: z.string().max(200).optional(),
 });
+
+const CleanExtractRequestSchema = z.object({
+  photoUrl: z.string().min(1).optional(),
+  imageBase64: z.string().min(1).optional(),
+  mimeType: z.string().min(1).optional(),
+  itemName: z.string().trim().min(1).max(160),
+  recipe: z.string().max(60).optional(),
+  mode: CleanExtractModeSchema.default('flat_texture'),
+  bboxNorm: NormalizedBBox2DSchema.optional(),
+  occlusionNote: z.string().max(240).optional(),
+  widthMm: z.number().int().positive().max(20000).optional(),
+  depthMm: z.number().int().positive().max(20000).optional(),
+  heightMm: z.number().int().positive().max(20000).optional(),
+});
+
+async function resolveVisionImagePayload(
+  assetsDir: string,
+  payload: z.infer<typeof VisionItemRequestSchema>,
+): Promise<{ imageBuffer: Buffer | undefined; mimeType: string | undefined }> {
+  let imageBuffer: Buffer | undefined;
+  let mimeType = payload.mimeType;
+
+  if (payload.imageBase64) {
+    imageBuffer = Buffer.from(payload.imageBase64, 'base64');
+  } else if (payload.photoUrl) {
+    const localPath = resolveLocalAssetPath(assetsDir, payload.photoUrl);
+    if (localPath) {
+      try {
+        imageBuffer = await fs.readFile(localPath);
+        mimeType = mimeType ?? guessMimeFromExt(localPath);
+      } catch {
+        // Leave buffer undefined if missing
+      }
+    }
+  }
+
+  return { imageBuffer, mimeType };
+}
 
 const AutoTraceRequestSchema = z.object({
   projectId: z.string().min(1),
@@ -109,22 +151,7 @@ export function registerAiRoutes(
       });
     }
 
-    let imageBuffer: Buffer | undefined;
-    let mimeType = parsed.data.mimeType;
-
-    if (parsed.data.imageBase64) {
-      imageBuffer = Buffer.from(parsed.data.imageBase64, 'base64');
-    } else if (parsed.data.photoUrl) {
-      const localPath = resolveLocalAssetPath(assetsDir, parsed.data.photoUrl);
-      if (localPath) {
-        try {
-          imageBuffer = await fs.readFile(localPath);
-          mimeType = mimeType ?? guessMimeFromExt(localPath);
-        } catch {
-          // Leave buffer undefined if missing
-        }
-      }
-    }
+    const { imageBuffer, mimeType } = await resolveVisionImagePayload(assetsDir, parsed.data);
 
     try {
       const proposal = await extractFurnitureFromPhoto({
@@ -138,6 +165,66 @@ export function registerAiRoutes(
     } catch (err) {
       return reply.code(502).send({
         error: err instanceof Error ? err.message : 'Vision item extraction failed.',
+      });
+    }
+  });
+
+  app.post('/api/ai/vision-scene', async (req, reply) => {
+    const parsed = VisionItemRequestSchema.safeParse(req.body);
+    if (!parsed.success) {
+      return reply.code(400).send({
+        error: 'Invalid vision scene extraction payload',
+        details: parsed.error.flatten(),
+      });
+    }
+
+    const { imageBuffer, mimeType } = await resolveVisionImagePayload(assetsDir, parsed.data);
+
+    try {
+      const scene = await extractSceneItemsFromPhoto({
+        imageBuffer,
+        mimeType,
+        photoUrl: parsed.data.photoUrl,
+        hintText: parsed.data.hintText,
+        originalFileName: parsed.data.originalFileName,
+      });
+      return scene;
+    } catch (err) {
+      return reply.code(502).send({
+        error: err instanceof Error ? err.message : 'Vision scene extraction failed.',
+      });
+    }
+  });
+
+  app.post('/api/ai/clean-extract', async (req, reply) => {
+    const parsed = CleanExtractRequestSchema.safeParse(req.body);
+    if (!parsed.success) {
+      return reply.code(400).send({
+        error: 'Invalid clean extraction payload',
+        details: parsed.error.flatten(),
+      });
+    }
+
+    const { imageBuffer, mimeType } = await resolveVisionImagePayload(assetsDir, parsed.data);
+
+    try {
+      const result = await cleanExtractItemImage({
+        assetsDir,
+        imageBuffer,
+        mimeType,
+        itemName: parsed.data.itemName,
+        recipe: parsed.data.recipe,
+        mode: parsed.data.mode,
+        bboxNorm: parsed.data.bboxNorm,
+        occlusionNote: parsed.data.occlusionNote,
+        widthMm: parsed.data.widthMm,
+        depthMm: parsed.data.depthMm,
+        heightMm: parsed.data.heightMm,
+      });
+      return result;
+    } catch (err) {
+      return reply.code(502).send({
+        error: err instanceof Error ? err.message : 'Clean image extraction failed.',
       });
     }
   });

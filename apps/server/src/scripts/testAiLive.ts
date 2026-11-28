@@ -1,18 +1,85 @@
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import zlib from 'node:zlib';
 import '../config.js';
 import {
   autoTraceDraftWalls,
+  cleanExtractItemImage,
   extractFurnitureFromPhoto,
+  extractSceneItemsFromPhoto,
   getAiProvidersStatus,
   runImageTo3DProvider,
 } from '../ai/providers.js';
 
-const INLINE_TEST_PNG = Buffer.from(
-  '89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000a49444154789c63000100000500010d0a2db40000000049454e44ae426082',
-  'hex',
-);
+function crc32(buf: Buffer): number {
+  let c = 0xffffffff;
+  for (let i = 0; i < buf.length; i++) {
+    c ^= buf[i]!;
+    for (let k = 0; k < 8; k++) {
+      c = (c >>> 1) ^ (c & 1 ? 0xedb88320 : 0);
+    }
+  }
+  return (c ^ 0xffffffff) >>> 0;
+}
+
+function pngChunk(type: string, data: Buffer): Buffer {
+  const len = Buffer.alloc(4);
+  len.writeUInt32BE(data.length, 0);
+  const typeBuf = Buffer.from(type, 'ascii');
+  const crcBuf = Buffer.alloc(4);
+  crcBuf.writeUInt32BE(crc32(Buffer.concat([typeBuf, data])), 0);
+  return Buffer.concat([len, typeBuf, data, crcBuf]);
+}
+
+function makeRoomSceneTestPng(width = 160, height = 120): Buffer {
+  const rowSize = 1 + width * 3;
+  const raw = Buffer.alloc(rowSize * height);
+  for (let y = 0; y < height; y++) {
+    raw[y * rowSize] = 0;
+    for (let x = 0; x < width; x++) {
+      // Warm floor backdrop
+      let r = 230;
+      let g = 223;
+      let b = 210;
+      // Area rug band
+      if (x >= 20 && x <= 140 && y >= 50 && y <= 110) {
+        r = 184;
+        g = 110;
+        b = 78;
+        if (x < 26 || x > 134 || y < 56 || y > 104) {
+          r = 95;
+          g = 56;
+          b = 42;
+        }
+      }
+      // Occluding coffee table in center
+      if (x >= 56 && x <= 104 && y >= 68 && y <= 92) {
+        r = 72;
+        g = 52;
+        b = 38;
+      }
+      const idx = y * rowSize + 1 + x * 3;
+      raw[idx] = r;
+      raw[idx + 1] = g;
+      raw[idx + 2] = b;
+    }
+  }
+  const ihdr = Buffer.alloc(13);
+  ihdr.writeUInt32BE(width, 0);
+  ihdr.writeUInt32BE(height, 4);
+  ihdr[8] = 8; // bit depth
+  ihdr[9] = 2; // RGB
+  const idat = zlib.deflateSync(raw);
+  return Buffer.concat([
+    Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]),
+    pngChunk('IHDR', ihdr),
+    pngChunk('IDAT', idat),
+    pngChunk('IEND', Buffer.alloc(0)),
+  ]);
+}
+
+const INLINE_TEST_PNG = makeRoomSceneTestPng();
 
 async function main() {
   const status = getAiProvidersStatus();
@@ -35,6 +102,39 @@ async function main() {
       hintText: 'Oak Sideboard 180x45x78cm',
     });
     console.log('Gemini Vision Proposal:', itemProposal.name, itemProposal.widthMm, 'x', itemProposal.depthMm, 'x', itemProposal.heightMm);
+
+    console.log('Testing live Gemini Multi-Item Scene Detection...');
+    const sceneProposal = await extractSceneItemsFromPhoto({
+      imageBuffer: sampleBuf,
+      mimeType: 'image/png',
+      hintText: 'Living room rug and coffee table scene',
+    });
+    console.log(
+      'Gemini Scene Items:',
+      sceneProposal.items.map((it) => `${it.name} [${it.recipe}, occluded=${it.isOccluded}]`),
+    );
+
+    const tmpClean = await fs.mkdtemp(path.join(os.tmpdir(), 'house-plan-clean-live-'));
+    try {
+      console.log(`Testing live Gemini Image Clean Extract (${status.geminiImageModel})...`);
+      const targetItem = sceneProposal.items[sceneProposal.primaryIndex] ?? sceneProposal.items[0]!;
+      const cleaned = await cleanExtractItemImage({
+        assetsDir: tmpClean,
+        imageBuffer: sampleBuf,
+        mimeType: 'image/png',
+        itemName: targetItem.name,
+        recipe: targetItem.recipe,
+        mode: targetItem.recommendedMode === 'photo_mapped' ? 'flat_texture' : 'studio_cutout',
+        bboxNorm: targetItem.bboxNorm,
+        occlusionNote: targetItem.occlusionNote,
+        widthMm: targetItem.widthMm,
+        depthMm: targetItem.depthMm,
+        heightMm: targetItem.heightMm,
+      });
+      console.log('Gemini Clean Extract:', cleaned.provider, cleaned.model, cleaned.cleanedImageUrl);
+    } finally {
+      await fs.rm(tmpClean, { recursive: true, force: true });
+    }
 
     console.log('Testing live Gemini Auto-Trace Draft Walls...');
     const traceProposal = await autoTraceDraftWalls({

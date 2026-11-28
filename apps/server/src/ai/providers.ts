@@ -3,16 +3,28 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import {
   AutoTraceWallsProposalSchema,
+  CleanExtractResultSchema,
   VisionItemProposalSchema,
+  VisionSceneProposalSchema,
+  bboxFromGeminiBox2D,
+  bboxFromQuadNorm,
+  quadFromBBoxNorm,
+  quadFromGeminiQuad2D,
   type AiProvidersStatus,
   type AutoTraceWallsProposal,
+  type CleanExtractMode,
+  type CleanExtractResult,
   type CompoundPart,
   type ModelAssetConfig,
+  type NormalizedBBox2D,
+  type NormalizedQuad2D,
   type VisionItemProposal,
+  type VisionSceneProposal,
 } from '@house-plan/shared';
 import { buildMockSculptedGlb, inspectGlbBuffer } from '../assets/glbUtils.js';
 
 const DEFAULT_GEMINI_MODEL = 'gemini-3.8-flash';
+const DEFAULT_GEMINI_IMAGE_MODEL = 'gemini-3.1-flash-image';
 
 function stripNullProperties(value: unknown): unknown {
   if (Array.isArray(value)) {
@@ -30,10 +42,45 @@ function stripNullProperties(value: unknown): unknown {
   return value;
 }
 
+function withDefaultMockRegion(prop: VisionItemProposal): VisionItemProposal {
+  if (prop.bboxNorm && (prop.recommendedMode !== 'photo_mapped' || prop.surfaceQuadNorm)) {
+    return prop;
+  }
+  let surfaceQuadNorm = prop.surfaceQuadNorm;
+  if (!surfaceQuadNorm && (prop.recipe === 'rug' || prop.recipe === 'wall_art' || prop.recipe === 'mirror')) {
+    surfaceQuadNorm =
+      prop.recipe === 'rug'
+        ? [
+            { x: 0.14, y: 0.24 },
+            { x: 0.86, y: 0.24 },
+            { x: 0.92, y: 0.86 },
+            { x: 0.08, y: 0.86 },
+          ]
+        : [
+            { x: 0.15, y: 0.12 },
+            { x: 0.85, y: 0.12 },
+            { x: 0.85, y: 0.88 },
+            { x: 0.15, y: 0.88 },
+          ];
+  }
+  const bboxNorm =
+    prop.bboxNorm ??
+    (surfaceQuadNorm
+      ? bboxFromQuadNorm(surfaceQuadNorm)
+      : { xMin: 0.12, yMin: 0.14, xMax: 0.88, yMax: 0.88 });
+  return VisionItemProposalSchema.parse({
+    ...prop,
+    bboxNorm,
+    surfaceQuadNorm,
+  });
+}
+
 export function getAiProvidersStatus(): AiProvidersStatus {
   const forceMock = process.env.HOUSE_PLAN_AI_MOCK === '1';
   const geminiKey = process.env.GEMINI_API_KEY?.trim() ?? '';
   const geminiModel = process.env.GEMINI_MODEL?.trim() || DEFAULT_GEMINI_MODEL;
+  const geminiImageModel =
+    process.env.GEMINI_IMAGE_MODEL?.trim() || DEFAULT_GEMINI_IMAGE_MODEL;
   const geminiConfigured = !forceMock && geminiKey.length > 0;
 
   const falKey = process.env.FAL_KEY?.trim() ?? '';
@@ -60,6 +107,7 @@ export function getAiProvidersStatus(): AiProvidersStatus {
   return {
     geminiConfigured,
     geminiModel,
+    geminiImageModel,
     imageTo3DProvider,
     imageTo3DConfigured,
     mockFallbackActive: !geminiConfigured || !imageTo3DConfigured,
@@ -120,6 +168,90 @@ async function callGeminiJson(
     throw new Error('Gemini API returned an empty response payload.');
   }
   return JSON.parse(stripJsonFences(text)) as unknown;
+}
+
+const FALLBACK_1X1_PNG = Buffer.from(
+  '89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000a49444154789c63000100000500010d0a2db40000000049454e44ae426082',
+  'hex',
+);
+
+function extFromMimeType(mimeType: string): string {
+  const lower = mimeType.toLowerCase();
+  if (lower.includes('jpeg') || lower.includes('jpg')) return '.jpg';
+  if (lower.includes('webp')) return '.webp';
+  return '.png';
+}
+
+async function callGeminiImageEdit(
+  prompt: string,
+  image: { buffer: Buffer; mimeType: string },
+): Promise<{ buffer: Buffer; mimeType: string }> {
+  const apiKey = process.env.GEMINI_API_KEY?.trim();
+  const model = process.env.GEMINI_IMAGE_MODEL?.trim() || DEFAULT_GEMINI_IMAGE_MODEL;
+  if (!apiKey) {
+    throw new Error('GEMINI_API_KEY is not configured');
+  }
+
+  const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`;
+  const res = await fetch(url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      contents: [
+        {
+          role: 'user',
+          parts: [
+            { text: prompt },
+            {
+              inlineData: {
+                mimeType: image.mimeType,
+                data: image.buffer.toString('base64'),
+              },
+            },
+          ],
+        },
+      ],
+      generationConfig: {
+        responseModalities: ['IMAGE'],
+      },
+    }),
+  });
+
+  if (!res.ok) {
+    const errText = await res.text().catch(() => '');
+    throw new Error(`Gemini Image API HTTP ${res.status}: ${errText.slice(0, 240)}`);
+  }
+
+  const data = (await res.json()) as {
+    candidates?: Array<{
+      content?: {
+        parts?: Array<{
+          inlineData?: { mimeType?: string; data?: string };
+          inline_data?: { mime_type?: string; data?: string };
+          text?: string;
+        }>;
+      };
+    }>;
+  };
+
+  const parts = data.candidates?.[0]?.content?.parts ?? [];
+  for (const part of parts) {
+    const inline = part.inlineData ?? part.inline_data;
+    const b64 = inline?.data;
+    const mime =
+      part.inlineData?.mimeType ?? part.inline_data?.mime_type ?? 'image/png';
+    if (b64 && b64.length > 0) {
+      return {
+        buffer: Buffer.from(b64, 'base64'),
+        mimeType: mime,
+      };
+    }
+  }
+
+  const fallbackText = parts.find((p) => p.text)?.text ?? '';
+  throw new Error(
+    `Gemini Image API returned no image output${fallbackText ? `: ${fallbackText.slice(0, 160)}` : '.'}`,
+  );
 }
 
 function buildMockSideboardParts(primary: string, accent: string): CompoundPart[] {
@@ -496,54 +628,20 @@ function buildMockProposal(input: {
   });
 }
 
-export async function extractFurnitureFromPhoto(input: {
-  imageBuffer?: Buffer;
-  mimeType?: string;
-  photoUrl?: string;
-  hintText?: string;
-  originalFileName?: string;
-}): Promise<VisionItemProposal> {
-  const status = getAiProvidersStatus();
-  const startedAt = Date.now();
-
-  if (!status.geminiConfigured || !input.imageBuffer) {
-    return buildMockProposal(input);
-  }
-
-  const prompt = `Analyze this furniture/home product photo or spec sheet and return strictly valid JSON matching this schema:
-{
-  "name": string,
-  "category": "seating" | "tables" | "bedroom" | "storage" | "kitchen" | "bathroom" | "appliances" | "lighting" | "decor",
-  "recommendedMode": "parametric" | "compound" | "photo_mapped",
-  "recipe": "sofa" | "armchair" | "bed" | "dining_table" | "coffee_table" | "desk" | "chair" | "wardrobe" | "bookshelf" | "tv_console" | "kitchen_base_cabinet" | "kitchen_wall_cabinet" | "kitchen_tall_cabinet" | "kitchen_island" | "fridge" | "oven_range" | "dishwasher" | "washer_dryer" | "toilet" | "vanity_sink" | "bathtub" | "shower_enclosure" | "lamp" | "rug" | "wall_art" | "mirror" | "plant" | "sideboard" | "generic_box",
-  "mountType": "floor" | "surface" | "wall",
-  "widthMm": integer,
-  "depthMm": integer,
-  "heightMm": integer,
-  "defaultElevationMm": integer,
-  "primaryColor": "#RRGGBB",
-  "accentColor": "#RRGGBB",
-  "materialSpec": string,
-  "priceCents": integer | null,
-  "currency": "EUR" | "USD" | "GBP" | "ILS",
-  "clearanceZones": { "frontMm"?: integer, "leftMm"?: integer, "rightMm"?: integer },
-  "compoundParts": [{ "label"?: string, "shape": "box"|"rounded_box"|"cylinder"|"tapered_cylinder"|"sphere", "widthFrac": 0.01..1.2, "heightFrac": 0.01..1.2, "depthFrac": 0.01..1.2, "cxFrac": -0.6..0.6, "cyFrac": 0..1.1, "czFrac": -0.6..0.6, "bevelMm"?: 0..80, "color": "#RRGGBB", "roughness": 0..1, "metalness": 0..1 }],
-  "confidencePct": 1..100,
-  "dimensionAnchorsFound": integer,
-  "reasoning": string
-}
-Notes: Use "photo_mapped" for rugs, wall art, or mirrors. cyFrac is the normalized part CENTER Y fraction from bottom=0 to top=1 so parts stack onto min.y=0. Read any printed dimensions in the image faithfully into widthMm/depthMm/heightMm. User hint: ${input.hintText ?? 'none'}.`;
-
-  const raw = await callGeminiJson(prompt, {
-    buffer: input.imageBuffer,
-    mimeType: input.mimeType ?? 'image/png',
-  });
-  const cleaned = (stripNullProperties(raw) as Record<string, unknown>) ?? {};
+function normalizeGeminiVisionItem(
+  rawItem: unknown,
+  photoUrl: string | undefined,
+  extractedInMs: number,
+): VisionItemProposal | null {
+  const cleaned = stripNullProperties(rawItem);
+  if (!cleaned || typeof cleaned !== 'object') return null;
+  const obj = cleaned as Record<string, unknown>;
   const roundInt = (v: unknown) =>
     typeof v === 'number' && Number.isFinite(v) ? Math.round(v) : v;
+
   const rawClearance =
-    cleaned.clearanceZones && typeof cleaned.clearanceZones === 'object'
-      ? (cleaned.clearanceZones as Record<string, unknown>)
+    obj.clearanceZones && typeof obj.clearanceZones === 'object'
+      ? (obj.clearanceZones as Record<string, unknown>)
       : {};
   const clearanceZones: Record<string, unknown> = {};
   for (const key of ['frontMm', 'leftMm', 'rightMm']) {
@@ -552,35 +650,373 @@ Notes: Use "photo_mapped" for rugs, wall art, or mirrors. cyFrac is the normaliz
     }
   }
 
-  return VisionItemProposalSchema.parse({
-    ...cleaned,
-    widthMm: roundInt(cleaned.widthMm),
-    depthMm: roundInt(cleaned.depthMm),
-    heightMm: roundInt(cleaned.heightMm),
+  let surfaceQuadNorm = quadFromGeminiQuad2D(obj.quad_2d);
+  let bboxNorm = bboxFromGeminiBox2D(obj.box_2d);
+  if (!surfaceQuadNorm && obj.recommendedMode === 'photo_mapped' && bboxNorm) {
+    surfaceQuadNorm = quadFromBBoxNorm(bboxNorm);
+  }
+  if (!bboxNorm && surfaceQuadNorm) {
+    bboxNorm = bboxFromQuadNorm(surfaceQuadNorm);
+  }
+
+  const parsed = VisionItemProposalSchema.safeParse({
+    ...obj,
+    widthMm: roundInt(obj.widthMm),
+    depthMm: roundInt(obj.depthMm),
+    heightMm: roundInt(obj.heightMm),
     defaultElevationMm:
-      typeof cleaned.defaultElevationMm === 'number' && Number.isFinite(cleaned.defaultElevationMm)
-        ? Math.max(0, Math.round(cleaned.defaultElevationMm))
+      typeof obj.defaultElevationMm === 'number' && Number.isFinite(obj.defaultElevationMm)
+        ? Math.max(0, Math.round(obj.defaultElevationMm))
         : 0,
     confidencePct:
-      typeof cleaned.confidencePct === 'number' && Number.isFinite(cleaned.confidencePct)
-        ? Math.min(100, Math.max(1, Math.round(cleaned.confidencePct)))
-        : cleaned.confidencePct,
+      typeof obj.confidencePct === 'number' && Number.isFinite(obj.confidencePct)
+        ? Math.min(100, Math.max(1, Math.round(obj.confidencePct)))
+        : 85,
     dimensionAnchorsFound:
-      typeof cleaned.dimensionAnchorsFound === 'number' && Number.isFinite(cleaned.dimensionAnchorsFound)
-        ? Math.max(0, Math.round(cleaned.dimensionAnchorsFound))
-        : cleaned.dimensionAnchorsFound,
+      typeof obj.dimensionAnchorsFound === 'number' && Number.isFinite(obj.dimensionAnchorsFound)
+        ? Math.max(0, Math.round(obj.dimensionAnchorsFound))
+        : 0,
     clearanceZones,
-    compoundParts: Array.isArray(cleaned.compoundParts) ? cleaned.compoundParts : [],
+    compoundParts: Array.isArray(obj.compoundParts) ? obj.compoundParts : [],
     priceCents:
-      typeof cleaned.priceCents === 'number' && Number.isFinite(cleaned.priceCents)
-        ? Math.max(0, Math.round(cleaned.priceCents))
+      typeof obj.priceCents === 'number' && Number.isFinite(obj.priceCents)
+        ? Math.max(0, Math.round(obj.priceCents))
         : undefined,
-    photoTextureUrl:
-      cleaned.recommendedMode === 'photo_mapped' ? input.photoUrl : undefined,
-    sourcePhotoUrl: input.photoUrl,
+    photoTextureUrl: obj.recommendedMode === 'photo_mapped' ? photoUrl : undefined,
+    sourcePhotoUrl: photoUrl,
+    bboxNorm,
+    surfaceQuadNorm,
+    isOccluded: Boolean(obj.isOccluded),
+    occlusionNote:
+      typeof obj.occlusionNote === 'string' && obj.occlusionNote.trim().length > 0
+        ? obj.occlusionNote.trim().slice(0, 240)
+        : undefined,
     provider: 'gemini',
+    extractedInMs: Math.max(1, extractedInMs),
+  });
+
+  return parsed.success ? parsed.data : null;
+}
+
+function buildMockRoomScene(input: {
+  photoUrl?: string;
+  hintText?: string;
+}): VisionSceneProposal {
+  const text = (input.hintText ?? '').toLowerCase();
+  const rugQuad: NormalizedQuad2D = [
+    { x: 0.2, y: 0.58 },
+    { x: 0.8, y: 0.58 },
+    { x: 0.92, y: 0.9 },
+    { x: 0.08, y: 0.9 },
+  ];
+
+  const rug = VisionItemProposalSchema.parse({
+    name: 'Woven Wool Area Rug (240 × 170 cm)',
+    category: 'decor',
+    recommendedMode: 'photo_mapped',
+    recipe: 'rug',
+    mountType: 'floor',
+    widthMm: 2400,
+    depthMm: 1700,
+    heightMm: 20,
+    defaultElevationMm: 0,
+    primaryColor: '#DDD5C7',
+    accentColor: '#9C8D79',
+    materialSpec: 'Flat-Woven New Zealand Wool · Dewarped Texture',
+    priceCents: 38_000,
+    currency: 'EUR',
+    clearanceZones: {},
+    compoundParts: [],
+    photoTextureUrl: input.photoUrl,
+    sourcePhotoUrl: input.photoUrl,
+    bboxNorm: bboxFromQuadNorm(rugQuad),
+    surfaceQuadNorm: rugQuad,
+    isOccluded: true,
+    occlusionNote: 'Coffee table sits on center of rug',
+    confidencePct: 95,
+    dimensionAnchorsFound: 2,
+    reasoning: 'Isolated area rug quad within the room scene for flat perspective texture dewarping.',
+    provider: 'mock',
+    extractedInMs: 420,
+  });
+
+  const sofa = VisionItemProposalSchema.parse({
+    name: 'Curved Boucle 3-Seat Sofa',
+    category: 'seating',
+    recommendedMode: 'compound',
+    recipe: 'sofa',
+    mountType: 'floor',
+    widthMm: 2150,
+    depthMm: 940,
+    heightMm: 800,
+    defaultElevationMm: 0,
+    primaryColor: '#E4DDD2',
+    accentColor: '#B8926A',
+    materialSpec: 'Soft Oat Boucle · Natural Oak Base Rail',
+    priceCents: 134_000,
+    currency: 'EUR',
+    clearanceZones: { frontMm: 600 },
+    compoundParts: buildMockSofaParts('#E4DDD2', '#B8926A'),
+    sourcePhotoUrl: input.photoUrl,
+    bboxNorm: { xMin: 0.16, yMin: 0.22, xMax: 0.84, yMax: 0.62 },
+    confidencePct: 94,
+    dimensionAnchorsFound: 2,
+    reasoning: 'Localized 3-seat sofa region inside multi-item scene and generated compound cushions & oak rail.',
+    provider: 'mock',
+    extractedInMs: 420,
+  });
+
+  const table = VisionItemProposalSchema.parse({
+    name: 'Sculpted Oak Coffee Table',
+    category: 'tables',
+    recommendedMode: 'parametric',
+    recipe: 'coffee_table',
+    mountType: 'floor',
+    widthMm: 1200,
+    depthMm: 650,
+    heightMm: 420,
+    defaultElevationMm: 0,
+    primaryColor: '#C7A27C',
+    accentColor: '#57534E',
+    materialSpec: 'Solid Smoked Oak · Beveled Apron',
+    priceCents: 44_000,
+    currency: 'EUR',
+    clearanceZones: {},
+    compoundParts: [],
+    sourcePhotoUrl: input.photoUrl,
+    bboxNorm: { xMin: 0.32, yMin: 0.54, xMax: 0.68, yMax: 0.76 },
+    confidencePct: 92,
+    dimensionAnchorsFound: 1,
+    reasoning: 'Detected foreground coffee table centered between sofa and area rug.',
+    provider: 'mock',
+    extractedInMs: 420,
+  });
+
+  const primaryIndex = text.includes('sofa') ? 1 : text.includes('table') ? 2 : 0;
+
+  return VisionSceneProposalSchema.parse({
+    items: [rug, sofa, table],
+    primaryIndex,
+    sceneSummary: 'Detected 3 items in room photo: Woven Wool Area Rug, 3-Seat Sofa, and Coffee Table.',
+    provider: 'mock',
+    extractedInMs: 420,
+  });
+}
+
+export async function extractSceneItemsFromPhoto(input: {
+  imageBuffer?: Buffer;
+  mimeType?: string;
+  photoUrl?: string;
+  hintText?: string;
+  originalFileName?: string;
+}): Promise<VisionSceneProposal> {
+  const status = getAiProvidersStatus();
+  const startedAt = Date.now();
+  const text = `${input.hintText ?? ''} ${input.originalFileName ?? ''}`.toLowerCase();
+
+  if (!status.geminiConfigured || !input.imageBuffer) {
+    if (
+      (/\b(scene|multi|interior|room)\b/.test(text) || text.includes('multi-item')) &&
+      !text.includes('living room photo') &&
+      !text.includes('living-room-photo')
+    ) {
+      return buildMockRoomScene(input);
+    }
+    const single = withDefaultMockRegion(buildMockProposal(input));
+    return VisionSceneProposalSchema.parse({
+      items: [single],
+      primaryIndex: 0,
+      sceneSummary: `Extracted "${single.name}".`,
+      provider: 'mock',
+      extractedInMs: single.extractedInMs,
+    });
+  }
+
+  const prompt = `Analyze this furniture/interior photo or spec sheet. Detect up to 6 distinct furniture/decor items visible (or 1 if it is a single product photo).
+Return strictly valid JSON matching this schema:
+{
+  "sceneSummary": string,
+  "primaryIndex": integer (0-based index of the main item or user hint match),
+  "items": [
+    {
+      "name": string,
+      "category": "seating" | "tables" | "bedroom" | "storage" | "kitchen" | "bathroom" | "appliances" | "lighting" | "decor",
+      "recommendedMode": "parametric" | "compound" | "photo_mapped",
+      "recipe": "sofa" | "armchair" | "bed" | "dining_table" | "coffee_table" | "desk" | "chair" | "wardrobe" | "bookshelf" | "tv_console" | "kitchen_base_cabinet" | "kitchen_wall_cabinet" | "kitchen_tall_cabinet" | "kitchen_island" | "fridge" | "oven_range" | "dishwasher" | "washer_dryer" | "toilet" | "vanity_sink" | "bathtub" | "shower_enclosure" | "lamp" | "rug" | "wall_art" | "mirror" | "plant" | "sideboard" | "generic_box",
+      "mountType": "floor" | "surface" | "wall",
+      "widthMm": integer,
+      "depthMm": integer,
+      "heightMm": integer,
+      "defaultElevationMm": integer,
+      "primaryColor": "#RRGGBB",
+      "accentColor": "#RRGGBB",
+      "materialSpec": string,
+      "priceCents": integer | null,
+      "currency": "EUR" | "USD" | "GBP" | "ILS",
+      "clearanceZones": { "frontMm"?: integer, "leftMm"?: integer, "rightMm"?: integer },
+      "compoundParts": [{ "label"?: string, "shape": "box"|"rounded_box"|"cylinder"|"tapered_cylinder"|"sphere", "widthFrac": 0.01..1.2, "heightFrac": 0.01..1.2, "depthFrac": 0.01..1.2, "cxFrac": -0.6..0.6, "cyFrac": 0..1.1, "czFrac": -0.6..0.6, "bevelMm"?: 0..80, "color": "#RRGGBB", "roughness": 0..1, "metalness": 0..1 }],
+      "box_2d": [ymin, xmin, ymax, xmax] (integers 0..1000 tightly enclosing ONLY this item),
+      "quad_2d": [[y_tl, x_tl], [y_tr, x_tr], [y_br, x_br], [y_bl, x_bl]] (for rug, wall_art, mirror: the exact 4 physical corners of that flat surface on the 0..1000 image grid clockwise starting top-left),
+      "isOccluded": boolean (true if tables, furniture legs, pillows, people, or other items partially cover or block parts of this item),
+      "occlusionNote": string | null (brief description of what covers or blocks this item, or null),
+      "confidencePct": 1..100,
+      "dimensionAnchorsFound": integer,
+      "reasoning": string
+    }
+  ]
+}
+Critical localization rules:
+1. box_2d MUST tightly isolate ONLY that object — never include surrounding walls, floor, or neighboring furniture.
+2. Whenever recipe is "rug", "wall_art", or "mirror", use "recommendedMode": "photo_mapped" and provide quad_2d tracing the 4 exact visible corners of the rug/frame surface in perspective (even when trapezoidal on a floor) so it can be dewarped cleanly.
+3. For 3D furniture ("sofa", "armchair", "sideboard", "chair", etc.), use "compound" or "parametric" with realistic integer millimeter dimensions.
+4. cyFrac is the normalized part CENTER Y fraction from bottom=0 to top=1 so parts rest on y=0. Read any printed dimensions faithfully. User hint: ${input.hintText ?? 'none'}.`;
+
+  const raw = await callGeminiJson(prompt, {
+    buffer: input.imageBuffer,
+    mimeType: input.mimeType ?? 'image/png',
+  });
+  const elapsed = Math.max(1, Date.now() - startedAt);
+  const cleanedRoot = stripNullProperties(raw);
+  const rootObj =
+    cleanedRoot && typeof cleanedRoot === 'object'
+      ? (cleanedRoot as Record<string, unknown>)
+      : {};
+
+  const rawList = Array.isArray(rootObj.items) ? rootObj.items : [cleanedRoot];
+  const validItems: VisionItemProposal[] = [];
+  for (const entry of rawList.slice(0, 8)) {
+    const parsed = normalizeGeminiVisionItem(entry, input.photoUrl, elapsed);
+    if (parsed) validItems.push(parsed);
+  }
+
+  if (validItems.length === 0) {
+    throw new Error('Gemini returned no valid furniture items for this photo.');
+  }
+
+  const rawPrimary =
+    typeof rootObj.primaryIndex === 'number' && Number.isFinite(rootObj.primaryIndex)
+      ? Math.round(rootObj.primaryIndex)
+      : 0;
+  const primaryIndex = Math.max(0, Math.min(validItems.length - 1, rawPrimary));
+  const sceneSummary =
+    typeof rootObj.sceneSummary === 'string' && rootObj.sceneSummary.trim().length > 0
+      ? rootObj.sceneSummary.trim().slice(0, 400)
+      : `Detected ${validItems.length} item${validItems.length === 1 ? '' : 's'} in photo.`;
+
+  return VisionSceneProposalSchema.parse({
+    items: validItems,
+    primaryIndex,
+    sceneSummary,
+    provider: 'gemini',
+    extractedInMs: elapsed,
+  });
+}
+
+export async function cleanExtractItemImage(input: {
+  assetsDir: string;
+  imageBuffer?: Buffer;
+  mimeType?: string;
+  itemName: string;
+  recipe?: string;
+  mode: CleanExtractMode;
+  bboxNorm?: NormalizedBBox2D;
+  occlusionNote?: string;
+  widthMm?: number;
+  depthMm?: number;
+  heightMm?: number;
+}): Promise<CleanExtractResult> {
+  const status = getAiProvidersStatus();
+  const startedAt = Date.now();
+  const uploadsDir = path.join(input.assetsDir, 'uploads');
+  await fs.mkdir(uploadsDir, { recursive: true });
+
+  if (!status.geminiConfigured || !input.imageBuffer) {
+    const outMime = input.mimeType ?? 'image/png';
+    const ext = extFromMimeType(outMime);
+    const fileName = `ai-clean-${crypto.randomUUID()}${ext}`;
+    const outBuf =
+      input.imageBuffer && input.imageBuffer.length > 0
+        ? input.imageBuffer
+        : FALLBACK_1X1_PNG;
+    await fs.writeFile(path.join(uploadsDir, fileName), outBuf);
+    return CleanExtractResultSchema.parse({
+      cleanedImageUrl: `/assets/uploads/${fileName}`,
+      mode: input.mode,
+      provider: 'mock',
+      model: status.geminiImageModel,
+      summary:
+        input.mode === 'flat_texture'
+          ? `Generated mock de-occluded flat texture for "${input.itemName}" (offline mode).`
+          : `Generated mock studio cutout for "${input.itemName}" (offline mode).`,
+      extractedInMs: Math.max(1, Date.now() - startedAt),
+    });
+  }
+
+  const bboxDesc = input.bboxNorm
+    ? `located inside normalized bounds (xMin=${input.bboxNorm.xMin.toFixed(2)}, yMin=${input.bboxNorm.yMin.toFixed(2)}, xMax=${input.bboxNorm.xMax.toFixed(2)}, yMax=${input.bboxNorm.yMax.toFixed(2)})`
+    : 'shown in the photo';
+  const aspectHint =
+    input.recipe === 'rug' && input.widthMm && input.depthMm
+      ? `Target orthographic aspect ratio ${(input.widthMm / Math.max(1, input.depthMm)).toFixed(2)}:1.`
+      : input.widthMm && input.heightMm
+        ? `Target orthographic aspect ratio ${(input.widthMm / Math.max(1, input.heightMm)).toFixed(2)}:1.`
+        : '';
+
+  const prompt =
+    input.mode === 'flat_texture'
+      ? [
+          `Isolate ONLY the "${input.itemName}" (${input.recipe ?? 'flat surface'}) ${bboxDesc}.`,
+          input.occlusionNote
+            ? `Obstruction to remove completely: ${input.occlusionNote}.`
+            : '',
+          'Remove ALL overlapping furniture, tables, chairs, legs, shadows, floor wood/tile, and surrounding walls.',
+          'Faithfully inpaint any hidden areas matching the surrounding pattern, weave, colors, and borders.',
+          'Rectify perspective into a crisp, flat 90-degree orthographic top-down/front-on rectangular texture filling the full image frame edge-to-edge with zero margin.',
+          aspectHint,
+        ]
+          .filter(Boolean)
+          .join(' ')
+      : [
+          `Isolate ONLY the "${input.itemName}" (${input.recipe ?? 'furniture item'}) ${bboxDesc}.`,
+          input.occlusionNote
+            ? `Remove any foreground objects blocking it: ${input.occlusionNote}.`
+            : '',
+          'Reconstruct any subtly occluded edges naturally, and remove all surrounding room walls, floor rugs, and neighboring items.',
+          'Center the single clean item on a solid neutral warm light-gray (#F7F6F3) studio background without harsh shadows.',
+        ]
+          .filter(Boolean)
+          .join(' ');
+
+  const edited = await callGeminiImageEdit(prompt, {
+    buffer: input.imageBuffer,
+    mimeType: input.mimeType ?? 'image/png',
+  });
+  const ext = extFromMimeType(edited.mimeType);
+  const fileName = `ai-clean-${crypto.randomUUID()}${ext}`;
+  await fs.writeFile(path.join(uploadsDir, fileName), edited.buffer);
+
+  return CleanExtractResultSchema.parse({
+    cleanedImageUrl: `/assets/uploads/${fileName}`,
+    mode: input.mode,
+    provider: 'gemini',
+    model: status.geminiImageModel,
+    summary:
+      input.mode === 'flat_texture'
+        ? `Extracted clean de-occluded texture for ${input.itemName} via ${status.geminiImageModel}.`
+        : `Isolated clean studio cutout of ${input.itemName} via ${status.geminiImageModel}.`,
     extractedInMs: Math.max(1, Date.now() - startedAt),
   });
+}
+
+export async function extractFurnitureFromPhoto(input: {
+  imageBuffer?: Buffer;
+  mimeType?: string;
+  photoUrl?: string;
+  hintText?: string;
+  originalFileName?: string;
+}): Promise<VisionItemProposal> {
+  const scene = await extractSceneItemsFromPhoto(input);
+  return scene.items[scene.primaryIndex] ?? scene.items[0]!;
 }
 
 export async function autoTraceDraftWalls(input: {

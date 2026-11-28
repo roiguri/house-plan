@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import zlib from 'node:zlib';
 import { chromium } from 'playwright-core';
 
 function parseArgs(argv) {
@@ -124,10 +125,127 @@ function assert(cond, msg) {
   }
 }
 
-const PNG_1X1_BUFFER = Buffer.from(
-  '89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000a49444154789c63000100000500010d0a2db40000000049454e44ae426082',
-  'hex',
-);
+function crc32(buf) {
+  let c = 0xffffffff;
+  for (let i = 0; i < buf.length; i++) {
+    c ^= buf[i];
+    for (let k = 0; k < 8; k++) {
+      c = (c >>> 1) ^ (c & 1 ? 0xedb88320 : 0);
+    }
+  }
+  return (c ^ 0xffffffff) >>> 0;
+}
+
+function pngChunk(type, data) {
+  const len = Buffer.alloc(4);
+  len.writeUInt32BE(data.length, 0);
+  const typeBuf = Buffer.from(type, 'ascii');
+  const crcBuf = Buffer.alloc(4);
+  crcBuf.writeUInt32BE(crc32(Buffer.concat([typeBuf, data])), 0);
+  return Buffer.concat([len, typeBuf, data, crcBuf]);
+}
+
+function makeRoomSceneTestPng(width = 160, height = 120) {
+  const rowSize = 1 + width * 3;
+  const raw = Buffer.alloc(rowSize * height);
+  for (let y = 0; y < height; y++) {
+    raw[y * rowSize] = 0;
+    for (let x = 0; x < width; x++) {
+      let r = 230;
+      let g = 223;
+      let b = 210;
+      if (x >= 20 && x <= 140 && y >= 50 && y <= 110) {
+        r = 184;
+        g = 110;
+        b = 78;
+        if (x < 26 || x > 134 || y < 56 || y > 104) {
+          r = 95;
+          g = 56;
+          b = 42;
+        }
+      }
+      if (x >= 56 && x <= 104 && y >= 68 && y <= 92) {
+        r = 72;
+        g = 52;
+        b = 38;
+      }
+      const idx = y * rowSize + 1 + x * 3;
+      raw[idx] = r;
+      raw[idx + 1] = g;
+      raw[idx + 2] = b;
+    }
+  }
+  const ihdr = Buffer.alloc(13);
+  ihdr.writeUInt32BE(width, 0);
+  ihdr.writeUInt32BE(height, 4);
+  ihdr[8] = 8;
+  ihdr[9] = 2;
+  const idat = zlib.deflateSync(raw);
+  return Buffer.concat([
+    Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]),
+    pngChunk('IHDR', ihdr),
+    pngChunk('IDAT', idat),
+    pngChunk('IEND', Buffer.alloc(0)),
+  ]);
+}
+
+const ROOM_SCENE_PNG_BUFFER = makeRoomSceneTestPng();
+
+function encodeRgbPng(width, height, pixelFn) {
+  const rowSize = 1 + width * 3;
+  const raw = Buffer.alloc(rowSize * height);
+  for (let y = 0; y < height; y++) {
+    raw[y * rowSize] = 0;
+    for (let x = 0; x < width; x++) {
+      const [r, g, b] = pixelFn(x, y, width, height);
+      const idx = y * rowSize + 1 + x * 3;
+      raw[idx] = r;
+      raw[idx + 1] = g;
+      raw[idx + 2] = b;
+    }
+  }
+  const ihdr = Buffer.alloc(13);
+  ihdr.writeUInt32BE(width, 0);
+  ihdr.writeUInt32BE(height, 4);
+  ihdr[8] = 8;
+  ihdr[9] = 2;
+  const idat = zlib.deflateSync(raw);
+  return Buffer.concat([
+    Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]),
+    pngChunk('IHDR', ihdr),
+    pngChunk('IDAT', idat),
+    pngChunk('IEND', Buffer.alloc(0)),
+  ]);
+}
+
+function makeFloorPlanSketchPng(width = 240, height = 180) {
+  return encodeRgbPng(width, height, (x, y) => {
+    const isTop = y >= 24 && y <= 30 && x >= 24 && x <= 216 && !(x >= 56 && x <= 106);
+    const isBottom = y >= 150 && y <= 156 && x >= 24 && x <= 216 && !(x >= 54 && x <= 84);
+    const isLeft = x >= 24 && x <= 30 && y >= 24 && y <= 156;
+    const isRight = x >= 210 && x <= 216 && y >= 24 && y <= 156;
+    const isInterior = x >= 130 && x <= 136 && y >= 24 && y <= 156 && !(y >= 78 && y <= 106);
+    if (isTop || isBottom || isLeft || isRight || isInterior) {
+      return [28, 25, 23];
+    }
+    return [255, 255, 255];
+  });
+}
+
+function makeChairPhotoPng(width = 160, height = 160) {
+  return encodeRgbPng(width, height, (x, y) => {
+    const isBack = x >= 48 && x <= 112 && y >= 32 && y <= 76;
+    const isCushion = x >= 44 && x <= 116 && y >= 76 && y <= 96;
+    const isLegL = x >= 48 && x <= 56 && y >= 96 && y <= 134;
+    const isLegR = x >= 104 && x <= 112 && y >= 96 && y <= 134;
+    if (isBack || isCushion) return [228, 221, 210];
+    if (isLegL || isLegR) return [184, 138, 90];
+    return [245, 243, 238];
+  });
+}
+
+const FLOOR_PLAN_PNG_BUFFER = makeFloorPlanSketchPng();
+const CHAIR_PHOTO_PNG_BUFFER = makeChairPhotoPng();
 
 function buildMinimalGlbCubeBuffer() {
   const positions = new Float32Array([
@@ -290,6 +408,10 @@ async function main() {
     // 1. Projects Dashboard (1440x900)
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto(url, { waitUntil: 'load', timeout: 30_000 });
+    const aiStatus = await page
+      .evaluate(() => fetch('/api/ai/status').then((r) => (r.ok ? r.json() : null)))
+      .catch(() => null);
+    const aiTimeout = aiStatus?.geminiConfigured ? 45_000 : 12_000;
     await page.getByRole('button', { name: /^Demo [—-] Two-Story Residence$/ }).first().waitFor({ timeout: 15_000 });
     await page.getByText('160.0 m²').first().waitFor({ timeout: 5_000 });
     await page.screenshot({ path: path.join(outDir, 'audit-01-dashboard-1440.png') });
@@ -535,37 +657,102 @@ async function main() {
     await page.getByRole('button', { name: 'Floors', exact: true }).click();
     console.log('11/11 3D Measure Tool + Cleanup OK');
 
-    // 12. Phase 3 — Quick Item Studio (Real Photo Upload + Async HD 3D Mesh + Photo-Mapped Rug)
+    // 12. Phase 3 — Quick Item Studio (Multi-Item Scene + Smart Hybrid AI Clean + 4-Corner Dewarp + Save & Next)
     await page.getByRole('button', { name: 'Catalog', exact: true }).click();
     await page.getByRole('button', { name: 'Create Item', exact: true }).click();
     const studioModal = page.getByRole('dialog', { name: 'Create Catalog Item' });
     await studioModal.waitFor({ timeout: 5_000 });
     await studioModal
+      .getByPlaceholder(/Optional hint/)
+      .fill('Living room rug and coffee table scene');
+    await studioModal
       .locator('input[type="file"][accept*="image/png"]')
-      .setInputFiles({ name: 'oak-sideboard.png', mimeType: 'image/png', buffer: PNG_1X1_BUFFER });
-    await studioModal.getByText('Rectilinear cabinet joinery detected').waitFor({ timeout: 10_000 });
-    await studioModal.getByLabel(/Upgrade to HD 3D Mesh/).check();
+      .setInputFiles({
+        name: 'living-room-scene.png',
+        mimeType: 'image/png',
+        buffer: ROOM_SCENE_PNG_BUFFER,
+      });
+    await studioModal.getByText(/Detected \d+ items — click to isolate/).waitFor({ timeout: aiTimeout });
+
+    // Select a rug item if another item became primary
+    if ((await studioModal.getByRole('button', { name: 'Exact 4-Corner Crop' }).count()) === 0) {
+      const rugChip = studioModal.getByRole('button', { name: /rug/i }).first();
+      if ((await rugChip.count()) > 0) {
+        await rugChip.click();
+      } else {
+        await studioModal.locator('select').nth(1).selectOption('rug');
+      }
+    }
+    await studioModal.getByRole('button', { name: 'Exact 4-Corner Crop' }).waitFor({ timeout: 5_000 });
+
+    // Ensure AI Clean Extract completes (auto-triggered for occluded photo_mapped items, or click manually)
+    const aiDoneBtn = studioModal.getByRole('button', { name: /AI Clean Extract ✓/ });
+    if ((await aiDoneBtn.count()) === 0) {
+      const triggerBtn = studioModal.getByRole('button', { name: /AI Clean Extract|Re-run AI Clean/ }).first();
+      if ((await triggerBtn.count()) > 0 && (await triggerBtn.isEnabled())) {
+        await triggerBtn.click();
+      }
+      await aiDoneBtn.waitFor({ timeout: aiTimeout });
+    }
+
+    // Verify Exact 4-Corner Dewarp interactive handles
+    await studioModal.getByRole('button', { name: 'Exact 4-Corner Crop' }).click();
+    await studioModal.getByTestId('quad-handle-0').waitFor({ timeout: 3_000 });
+    assert(
+      (await studioModal.locator('[data-testid^="quad-handle-"]').count()) === 4,
+      'Expected 4 draggable quad corner handles for photo_mapped rug extraction',
+    );
+
+    // Switch back to AI Clean Extract for screenshot & save
+    await aiDoneBtn.click();
+    await studioModal.getByText('AI De-Occluded Texture').waitFor({ timeout: 3_000 });
     await page.waitForTimeout(450);
     await page.screenshot({ path: path.join(outDir, 'audit-10-quick-item-studio.png') });
-    await studioModal.getByRole('button', { name: 'Save to Catalog Only' }).click();
-    await page.getByText(/HD 3D Mesh ready/).first().waitFor({ timeout: 10_000 });
-    const createdCard = page.locator('aside .group', { hasText: 'Modular Oak Sideboard' }).first();
-    await createdCard.scrollIntoViewIfNeeded();
-    await createdCard.hover();
-    await createdCard.getByTitle('Delete catalog item').click();
-    await page.waitForTimeout(300);
 
-    // Verify neutral photo upload + manual recipe switch to rug auto-enables photo_mapped & 2 cm height
+    const firstSavedName = await studioModal.getByPlaceholder(/Oak Sideboard/).inputValue();
+    await studioModal.getByRole('button', { name: 'Save & Next Item' }).click();
+    await studioModal.getByText('1 saved').waitFor({ timeout: 8_000 });
+
+    const secondSavedName = await studioModal.getByPlaceholder(/Oak Sideboard/).inputValue();
+    const meshToggle = studioModal.getByLabel(/Upgrade to HD 3D Mesh/);
+    const willUpgradeMesh = (await meshToggle.count()) > 0;
+    if (willUpgradeMesh) {
+      await meshToggle.check();
+    }
+    await studioModal.getByRole('button', { name: 'Save to Catalog Only' }).click();
+    await studioModal.waitFor({ state: 'hidden', timeout: 8_000 });
+    if (willUpgradeMesh) {
+      await page.getByText(/HD 3D Mesh ready/).first().waitFor({ timeout: 12_000 });
+    }
+
+    for (const createdName of [firstSavedName, secondSavedName]) {
+      const card = page.locator('aside .group', { hasText: createdName }).first();
+      if ((await card.count()) > 0) {
+        await card.scrollIntoViewIfNeeded();
+        await card.hover();
+        await card.getByTitle('Delete catalog item').click();
+        await page.waitForTimeout(250);
+      }
+    }
+
+    // 12b. Single photo upload + manual recipe switch to rug sets 2 cm height
     await page.getByRole('button', { name: 'Create Item', exact: true }).click();
     await studioModal.waitFor({ timeout: 5_000 });
     await studioModal
       .locator('input[type="file"][accept*="image/png"]')
-      .setInputFiles({ name: 'living-room-photo.png', mimeType: 'image/png', buffer: PNG_1X1_BUFFER });
-    await studioModal.getByText(/Offline mode \(no GEMINI_API_KEY\)/).waitFor({ timeout: 10_000 });
+      .setInputFiles({
+        name: 'living-room-photo.png',
+        mimeType: 'image/png',
+        buffer: ROOM_SCENE_PNG_BUFFER,
+      });
+    await studioModal.getByText('Vision Analysis').waitFor({ timeout: aiTimeout });
+    if (!aiStatus?.geminiConfigured) {
+      await studioModal.getByText(/Offline mode \(no GEMINI_API_KEY\)/).waitFor({ timeout: 3_000 });
+    }
     await studioModal.locator('select').nth(1).selectOption('rug');
-    await studioModal.getByText(/100 cm × 60 cm × 2 cm/).waitFor({ timeout: 3_000 });
+    await studioModal.getByText(/× 2 cm/).waitFor({ timeout: 3_000 });
     await studioModal.getByRole('button', { name: 'Cancel', exact: true }).click();
-    console.log('12/15 Quick Item Studio Real Photo + Async HD Mesh + Photo Rug OK');
+    console.log('12/15 Quick Item Studio Multi-Item + Smart Hybrid Clean Extract + 4-Corner Dewarp OK');
 
     // 13. Phase 3 — 3D Mesh (.glb) Upload & Orientation Turntable
     await page.getByRole('button', { name: 'Create Item', exact: true }).click();
@@ -591,11 +778,15 @@ async function main() {
     await page.getByRole('button', { name: 'Blueprint', exact: true }).click();
     await page
       .locator('aside input[type="file"][accept*="application/pdf"]')
-      .setInputFiles({ name: 'floor-sketch.png', mimeType: 'image/png', buffer: PNG_1X1_BUFFER });
+      .setInputFiles({ name: 'floor-sketch.png', mimeType: 'image/png', buffer: FLOOR_PLAN_PNG_BUFFER });
     const traceBtn = page.getByRole('button', { name: /Auto-Trace Draft Walls/ });
     await traceBtn.waitFor({ timeout: 10_000 });
     await traceBtn.click();
-    await page.getByText('5 walls · 3 openings · 2 rooms detected').waitFor({ timeout: 10_000 });
+    if (aiStatus?.geminiConfigured) {
+      await page.getByText(/\d+ walls · \d+ openings · \d+ rooms detected/).waitFor({ timeout: aiTimeout });
+    } else {
+      await page.getByText('5 walls · 3 openings · 2 rooms detected').waitFor({ timeout: 10_000 });
+    }
     await page.getByRole('button', { name: 'Discard', exact: true }).click();
     await page.getByTitle('Remove Blueprint').click();
     await page.waitForTimeout(900);
@@ -630,18 +821,16 @@ async function main() {
     await mobilePage.getByPlaceholder(/Living Room Rug/i).fill('Showroom Oak Chair');
     await mobilePage
       .getByTestId('mobile-gallery-input')
-      .setInputFiles({ name: 'chair.png', mimeType: 'image/png', buffer: PNG_1X1_BUFFER });
+      .setInputFiles({ name: 'chair.png', mimeType: 'image/png', buffer: CHAIR_PHOTO_PNG_BUFFER });
     await mobileSubmitBtn.click();
-    await mobilePage.getByText('Showroom Sculpted Lounge Chair').first().waitFor({ timeout: 10_000 });
-    await mobilePage.getByText('Synced', { exact: true }).first().waitFor({ timeout: 5_000 });
+    await mobilePage.getByText('Synced', { exact: true }).first().waitFor({ timeout: aiTimeout });
     await mobilePage.waitForTimeout(300);
     await mobilePage.screenshot({ path: path.join(outDir, 'audit-12-mobile-companion.png') });
     await mobilePage.getByRole('button', { name: '3D Projects' }).click();
     await mobilePage.getByText(/Saved House Plans/).waitFor({ timeout: 5_000 });
     await mobilePage.close();
 
-    await phoneModal.getByText('Showroom Sculpted Lounge Chair').first().waitFor({ timeout: 6_000 });
-    await phoneModal.getByRole('button', { name: /Import into Studio/ }).first().waitFor({ timeout: 3_000 });
+    await phoneModal.getByRole('button', { name: /Import into Studio/ }).first().waitFor({ timeout: 10_000 });
     await phoneModal.getByTitle('Dismiss').first().click();
     await phoneModal.getByText('No phone uploads yet').waitFor({ timeout: 5_000 });
     await phoneModal.getByRole('button', { name: 'Close Phone Sync' }).click();

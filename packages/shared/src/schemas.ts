@@ -601,6 +601,28 @@ export const AssetJobSchema = z.object({
 });
 export type AssetJob = z.infer<typeof AssetJobSchema>;
 
+export const NormalizedPoint2DSchema = z.object({
+  x: z.number().min(0).max(1),
+  y: z.number().min(0).max(1),
+});
+export type NormalizedPoint2D = z.infer<typeof NormalizedPoint2DSchema>;
+
+export const NormalizedBBox2DSchema = z.object({
+  xMin: z.number().min(0).max(1),
+  yMin: z.number().min(0).max(1),
+  xMax: z.number().min(0).max(1),
+  yMax: z.number().min(0).max(1),
+});
+export type NormalizedBBox2D = z.infer<typeof NormalizedBBox2DSchema>;
+
+export const NormalizedQuad2DSchema = z.tuple([
+  NormalizedPoint2DSchema,
+  NormalizedPoint2DSchema,
+  NormalizedPoint2DSchema,
+  NormalizedPoint2DSchema,
+]);
+export type NormalizedQuad2D = z.infer<typeof NormalizedQuad2DSchema>;
+
 export const VisionItemProposalSchema = z.object({
   name: z.string().trim().min(1).max(120),
   category: CatalogCategorySchema,
@@ -623,6 +645,10 @@ export const VisionItemProposalSchema = z.object({
   compoundParts: z.array(CompoundPartSchema).max(48).default([]),
   photoTextureUrl: z.string().max(500).optional(),
   sourcePhotoUrl: z.string().max(500).optional(),
+  bboxNorm: NormalizedBBox2DSchema.optional(),
+  surfaceQuadNorm: NormalizedQuad2DSchema.optional(),
+  isOccluded: z.boolean().default(false),
+  occlusionNote: z.string().max(240).optional(),
   confidencePct: z.number().int().min(1).max(100),
   dimensionAnchorsFound: z.number().int().min(0).max(20).default(0),
   reasoning: z.string().max(400),
@@ -630,6 +656,28 @@ export const VisionItemProposalSchema = z.object({
   extractedInMs: z.number().int().nonnegative(),
 });
 export type VisionItemProposal = z.infer<typeof VisionItemProposalSchema>;
+
+export const VisionSceneProposalSchema = z.object({
+  items: z.array(VisionItemProposalSchema).min(1).max(8),
+  primaryIndex: z.number().int().nonnegative().default(0),
+  sceneSummary: z.string().max(400),
+  provider: z.enum(['gemini', 'mock']),
+  extractedInMs: z.number().int().nonnegative(),
+});
+export type VisionSceneProposal = z.infer<typeof VisionSceneProposalSchema>;
+
+export const CleanExtractModeSchema = z.enum(['flat_texture', 'studio_cutout']);
+export type CleanExtractMode = z.infer<typeof CleanExtractModeSchema>;
+
+export const CleanExtractResultSchema = z.object({
+  cleanedImageUrl: z.string().min(1),
+  mode: CleanExtractModeSchema,
+  provider: z.enum(['gemini', 'mock']),
+  model: z.string().optional(),
+  summary: z.string().max(300),
+  extractedInMs: z.number().int().nonnegative(),
+});
+export type CleanExtractResult = z.infer<typeof CleanExtractResultSchema>;
 
 export const AutoTraceWallSegmentSchema = z.object({
   startU: z.number().min(0).max(1),
@@ -693,6 +741,7 @@ export type MobileInboxItem = z.infer<typeof MobileInboxItemSchema>;
 export const AiProvidersStatusSchema = z.object({
   geminiConfigured: z.boolean(),
   geminiModel: z.string(),
+  geminiImageModel: z.string().optional(),
   imageTo3DProvider: z.enum(['fal', 'tripo', 'meshy', 'mock']),
   imageTo3DConfigured: z.boolean(),
   mockFallbackActive: z.boolean(),

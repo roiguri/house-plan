@@ -4,15 +4,19 @@ import type {
   AutoTraceFloorDraft,
   AutoTraceWallsProposal,
   CatalogItem,
+  CleanExtractMode,
+  CleanExtractResult,
   CompanionInfo,
   CreateCatalogItemInput,
   CreateProjectInput,
   MeshBounds3D,
   MobileInboxItem,
+  NormalizedBBox2D,
   Project,
   ProjectSummary,
   UpdateCatalogItemInput,
   VisionItemProposal,
+  VisionSceneProposal,
 } from '@house-plan/shared';
 
 export interface UploadedBlueprintResponse {
@@ -185,6 +189,40 @@ export const apiClient = {
     originalFileName?: string;
   }): Promise<VisionItemProposal> {
     return requestJson<VisionItemProposal>('/api/ai/vision-item', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+  },
+
+  extractVisionScene(payload: {
+    photoUrl?: string;
+    imageBase64?: string;
+    mimeType?: string;
+    hintText?: string;
+    originalFileName?: string;
+  }): Promise<VisionSceneProposal> {
+    return requestJson<VisionSceneProposal>('/api/ai/vision-scene', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+  },
+
+  cleanExtractItemImage(payload: {
+    photoUrl?: string;
+    imageBase64?: string;
+    mimeType?: string;
+    itemName: string;
+    recipe?: string;
+    mode?: CleanExtractMode;
+    bboxNorm?: NormalizedBBox2D;
+    occlusionNote?: string;
+    widthMm?: number;
+    depthMm?: number;
+    heightMm?: number;
+  }): Promise<CleanExtractResult> {
+    return requestJson<CleanExtractResult>('/api/ai/clean-extract', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),

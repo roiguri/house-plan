@@ -5,9 +5,11 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
   AssetJobSchema,
   CatalogItemSchema,
+  CleanExtractResultSchema,
   CompanionInfoSchema,
   MobileInboxItemSchema,
   VisionItemProposalSchema,
+  VisionSceneProposalSchema,
   detectRooms,
   type AutoTraceWallsProposal,
   type BlueprintUnderlay,
@@ -171,6 +173,42 @@ describe('House Plan Phase 3 Server APIs — Assets, Vision AI, Async 3D Jobs, A
     const rugProp = VisionItemProposalSchema.parse(rugRes.json());
     expect(rugProp.recommendedMode).toBe('photo_mapped');
     expect(rugProp.photoTextureUrl).toBe(photoUrl);
+
+    const sceneRes = await instance.app.inject({
+      method: 'POST',
+      url: '/api/ai/vision-scene',
+      payload: { photoUrl, hintText: 'Living room interior scene' },
+    });
+    expect(sceneRes.statusCode).toBe(200);
+    const sceneProp = VisionSceneProposalSchema.parse(sceneRes.json());
+    expect(sceneProp.items.length).toBeGreaterThanOrEqual(3);
+    expect(sceneProp.items.every((it) => Boolean(it.bboxNorm))).toBe(true);
+    const detectedRug = sceneProp.items.find((it) => it.recipe === 'rug');
+    expect(detectedRug?.surfaceQuadNorm?.length).toBe(4);
+    expect(detectedRug?.isOccluded).toBe(true);
+
+    const cleanRes = await instance.app.inject({
+      method: 'POST',
+      url: '/api/ai/clean-extract',
+      payload: {
+        photoUrl,
+        itemName: detectedRug!.name,
+        recipe: 'rug',
+        mode: 'flat_texture',
+        bboxNorm: detectedRug!.bboxNorm,
+        occlusionNote: detectedRug!.occlusionNote,
+        widthMm: detectedRug!.widthMm,
+        depthMm: detectedRug!.depthMm,
+      },
+    });
+    expect(cleanRes.statusCode).toBe(200);
+    const cleanResult = CleanExtractResultSchema.parse(cleanRes.json());
+    expect(cleanResult.cleanedImageUrl).toMatch(/^\/assets\/uploads\/ai-clean-.+\.png$/);
+    const cleanServe = await instance.app.inject({
+      method: 'GET',
+      url: cleanResult.cleanedImageUrl,
+    });
+    expect(cleanServe.statusCode).toBe(200);
 
     // Create catalog item first, then kick off async Image-to-3D upgrade linked to it
     const catRes = await instance.app.inject({

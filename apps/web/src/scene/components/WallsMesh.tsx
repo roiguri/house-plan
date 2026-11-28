@@ -6,6 +6,8 @@ import {
   computeWallFootprints,
   detectRooms,
   getEffectiveSlabCutouts,
+  getFloorPlacedItems,
+  snapPlacedItem,
   type DetectedRoom,
   type Floor,
   type MaterialPack,
@@ -293,7 +295,48 @@ function SingleWallMesh({
           window.addEventListener('pointerup', cleanup);
         }}
         onPointerMove={(e) => {
-          if (ghost || activeTool !== 'measure') return;
+          if (ghost) return;
+          const st = useEditorStore.getState();
+          if (st.placingCatalogItemId && !isFadedRef.current && st.project) {
+            const catItem = st.catalogItems.find((c) => c.id === st.placingCatalogItemId);
+            const activeFloor =
+              st.project.floors.find((f) => f.id === st.project!.activeFloorId) ??
+              st.project.floors[0];
+            if (catItem && activeFloor) {
+              e.stopPropagation();
+              const rawMm = {
+                x: Math.round(e.point.x / MM_TO_M),
+                z: Math.round(e.point.z / MM_TO_M),
+              };
+              const snapped = snapPlacedItem(
+                {
+                  position: rawMm,
+                  elevationMm: catItem.defaultElevationMm,
+                  rotationDeg: st.placingRotationDeg,
+                  widthMm: catItem.widthMm,
+                  depthMm: catItem.depthMm,
+                  heightMm: catItem.heightMm,
+                  mountType: catItem.mountType,
+                },
+                activeFloor.walls,
+                getFloorPlacedItems(st.project, activeFloor.id),
+                {
+                  gridStepMm: st.display.gridSnapEnabled ? st.display.gridStepMm : 0,
+                  freeMove: Boolean(e.shiftKey),
+                  ceilingHeightMm: activeFloor.ceilingHeightMm,
+                },
+              );
+              st.setPlacingPreview({
+                position: snapped.position,
+                elevationMm: snapped.elevationMm,
+                rotationDeg: snapped.rotationDeg,
+                snapLabel: snapped.snapLabel,
+              });
+              st.setActiveSnapGuides(snapped.guides);
+              return;
+            }
+          }
+          if (activeTool !== 'measure') return;
           e.stopPropagation();
           setMeasureHover({
             x: Math.round(e.point.x / MM_TO_M),
@@ -303,6 +346,44 @@ function SingleWallMesh({
         }}
         onClick={(e) => {
           if (ghost) return;
+          const st = useEditorStore.getState();
+          if (st.placingCatalogItemId && !isFadedRef.current && st.project) {
+            const catItem = st.catalogItems.find((c) => c.id === st.placingCatalogItemId);
+            const activeFloor =
+              st.project.floors.find((f) => f.id === st.project!.activeFloorId) ??
+              st.project.floors[0];
+            if (catItem && activeFloor) {
+              e.stopPropagation();
+              const rawMm = {
+                x: Math.round(e.point.x / MM_TO_M),
+                z: Math.round(e.point.z / MM_TO_M),
+              };
+              const snapped = snapPlacedItem(
+                {
+                  position: rawMm,
+                  elevationMm: catItem.defaultElevationMm,
+                  rotationDeg: st.placingRotationDeg,
+                  widthMm: catItem.widthMm,
+                  depthMm: catItem.depthMm,
+                  heightMm: catItem.heightMm,
+                  mountType: catItem.mountType,
+                },
+                activeFloor.walls,
+                getFloorPlacedItems(st.project, activeFloor.id),
+                {
+                  gridStepMm: st.display.gridSnapEnabled ? st.display.gridStepMm : 0,
+                  freeMove: Boolean(e.shiftKey),
+                  ceilingHeightMm: activeFloor.ceilingHeightMm,
+                },
+              );
+              st.placeCatalogItem(st.placingCatalogItemId, snapped.position, {
+                elevationMm: snapped.elevationMm,
+                rotationDeg: snapped.rotationDeg,
+              });
+              publishLiveDrawBadge(null);
+              return;
+            }
+          }
           if (activeTool === 'measure') {
             e.stopPropagation();
             recordMeasurePoint({

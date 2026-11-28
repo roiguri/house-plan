@@ -376,8 +376,9 @@ function SinglePlacedItemMesh({
   );
 
   const readOnlyMode = useEditorStore((s) => s.readOnlyMode);
+  const placingCatalogItemId = useEditorStore((s) => s.placingCatalogItemId);
   const handlePointerDown = (e: ThreeEvent<PointerEvent>) => {
-    if (ghost || preview || readOnlyMode) return;
+    if (ghost || preview || readOnlyMode || placingCatalogItemId) return;
     if (activeTool === 'measure') {
       if (e.button === 0) {
         e.stopPropagation();
@@ -436,7 +437,7 @@ function SinglePlacedItemMesh({
   };
 
   const handleClick = (e: ThreeEvent<MouseEvent>) => {
-    if (ghost || preview) return;
+    if (ghost || preview || placingCatalogItemId) return;
     if (activeTool !== 'select' || e.button !== 0) return;
     e.stopPropagation();
     if (e.delta <= 5) {

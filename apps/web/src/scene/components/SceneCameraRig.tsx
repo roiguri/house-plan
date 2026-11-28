@@ -384,15 +384,20 @@ export function SceneCameraRig() {
                 }
           }
           touches={
-            cameraMode === 'top'
+            disableLeftOrbit
               ? {
-                  ONE: THREE.TOUCH.PAN,
+                  ONE: undefined,
                   TWO: THREE.TOUCH.DOLLY_PAN,
                 }
-              : {
-                  ONE: THREE.TOUCH.ROTATE,
-                  TWO: THREE.TOUCH.DOLLY_PAN,
-                }
+              : cameraMode === 'top'
+                ? {
+                    ONE: THREE.TOUCH.PAN,
+                    TWO: THREE.TOUCH.DOLLY_PAN,
+                  }
+                : {
+                    ONE: THREE.TOUCH.ROTATE,
+                    TWO: THREE.TOUCH.DOLLY_PAN,
+                  }
           }
           onStart={() => {
             transitionRef.current.active = false;

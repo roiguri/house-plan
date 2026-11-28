@@ -69,6 +69,7 @@ function SinglePlacedItemMesh({
           return;
         }
         tex.colorSpace = THREE.SRGBColorSpace;
+        tex.anisotropy = 4;
         tex.needsUpdate = true;
         loadedTex = tex;
         setPhotoTexture(tex);
@@ -158,6 +159,9 @@ function SinglePlacedItemMesh({
         transparent: isTransparent,
         opacity: p.opacity ?? 1,
         depthWrite: !isTransparent,
+        polygonOffset: usePhoto,
+        polygonOffsetFactor: usePhoto ? -1 : 0,
+        polygonOffsetUnits: usePhoto ? -1 : 0,
       });
     });
   }, [parts, ghost, preview, selected, isLockedSelection, photoTexture]);

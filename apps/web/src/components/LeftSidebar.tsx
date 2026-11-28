@@ -497,21 +497,6 @@ export function LeftSidebar() {
 
             <button
               type="button"
-              onClick={async () => {
-                const res = await fetch('/samples/sample-blueprint.png');
-                const blob = await res.blob();
-                const sampleFile = new File([blob], 'sample-apartment-blueprint.png', {
-                  type: 'image/png',
-                });
-                await uploadBlueprintToActiveFloor(sampleFile);
-              }}
-              className="flex w-full items-center justify-center gap-1.5 rounded-lg border border-[#E5E2DC] bg-[#F7F6F3] px-3 py-1.5 text-[12px] font-medium text-[#57534E] transition-colors hover:border-[#D4D0C7] hover:bg-[#EFECE6] hover:text-[#18181B]"
-            >
-              Load Sample Blueprint (500 cm ref)
-            </button>
-
-            <button
-              type="button"
               onClick={() => useEditorStore.getState().setPhoneSyncOpen(true)}
               className="flex w-full items-center justify-center gap-1.5 rounded-lg border border-[#E5E2DC] bg-[#FFFFFF] px-3 py-1.5 text-[12px] font-medium text-[#2F5FD0] transition-colors hover:border-[#2F5FD0] hover:bg-[#EDF2FA]/40"
             >

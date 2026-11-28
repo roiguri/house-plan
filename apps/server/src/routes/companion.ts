@@ -1,4 +1,5 @@
 import crypto from 'node:crypto';
+import fsSync from 'node:fs';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -31,17 +32,48 @@ interface MobileRow {
   data_json: string;
 }
 
+function isHomeWifiIp(ip: string): boolean {
+  return ip.startsWith('192.168.');
+}
+
+function isPrivateHomeIp(ip: string): boolean {
+  return ip.startsWith('192.168.') || (ip.startsWith('10.') && !ip.startsWith('10.255.'));
+}
+
+function isVirtualNatIp(ip: string): boolean {
+  const parts = ip.split('.');
+  const first = Number(parts[0]);
+  const second = Number(parts[1]);
+  return (first === 172 && second >= 16 && second <= 31) || ip.startsWith('10.255.');
+}
+
+function isRunningInWsl(): boolean {
+  try {
+    const version = fsSync.readFileSync('/proc/version', 'utf8').toLowerCase();
+    return version.includes('microsoft') || version.includes('wsl');
+  } catch {
+    return false;
+  }
+}
+
 function getLanIpv4Addresses(): string[] {
   const nets = os.networkInterfaces();
   const ips: string[] = [];
   for (const entries of Object.values(nets)) {
     for (const entry of entries ?? []) {
-      if (entry.family === 'IPv4' && !entry.internal && entry.address) {
+      if (
+        entry.family === 'IPv4' &&
+        !entry.internal &&
+        entry.address &&
+        !entry.address.startsWith('10.255.')
+      ) {
         ips.push(entry.address);
       }
     }
   }
-  return Array.from(new Set(ips));
+  const rank = (ip: string) =>
+    isHomeWifiIp(ip) ? 0 : isPrivateHomeIp(ip) ? 1 : isVirtualNatIp(ip) ? 3 : 2;
+  return Array.from(new Set(ips)).sort((a, b) => rank(a) - rank(b));
 }
 
 export function registerCompanionRoutes(
@@ -55,12 +87,19 @@ export function registerCompanionRoutes(
     const webPortRaw = Number(process.env.WEB_PORT ?? 5173);
     const webPort = Number.isFinite(webPortRaw) && webPortRaw > 0 ? webPortRaw : 5173;
     const lanIps = getLanIpv4Addresses();
+    const isWsl = isRunningInWsl();
+    const homeLanIps = lanIps.filter((ip) => isPrivateHomeIp(ip));
+    const virtualNatIp = lanIps.find((ip) => isVirtualNatIp(ip));
+    const wslNatOnly = isWsl && homeLanIps.length === 0 && Boolean(virtualNatIp);
 
-    const isLoopbackHost = cfg.host === '127.0.0.1' || cfg.host === 'localhost';
     const urls: string[] = [];
-
-    for (const ip of lanIps) {
+    for (const ip of homeLanIps) {
       urls.push(`http://${ip}:${webPort}/mobile`);
+    }
+    if (!wslNatOnly) {
+      for (const ip of lanIps) {
+        urls.push(`http://${ip}:${webPort}/mobile`);
+      }
     }
     if (requestOriginHost) {
       urls.push(`http://${requestOriginHost}/mobile`);
@@ -71,12 +110,18 @@ export function registerCompanionRoutes(
 
     const uniqueUrls = Array.from(new Set(urls));
     const recommendedUrl =
-      lanIps.length > 0 ? `http://${lanIps[0]}:${webPort}/mobile` : uniqueUrls[0]!;
+      homeLanIps.length > 0
+        ? `http://${homeLanIps[0]}:${webPort}/mobile`
+        : !wslNatOnly && lanIps.length > 0
+          ? `http://${lanIps[0]}:${webPort}/mobile`
+          : uniqueUrls[0]!;
 
     return CompanionInfoSchema.parse({
       port: cfg.port,
       host: cfg.host,
-      isLanExposed: !isLoopbackHost || lanIps.length > 0,
+      isLanExposed: wslNatOnly ? false : lanIps.length > 0,
+      isWsl,
+      wslDetectedNatIp: wslNatOnly ? virtualNatIp : undefined,
       urls: uniqueUrls,
       recommendedUrl,
     });
@@ -197,5 +242,24 @@ export function registerCompanionRoutes(
     );
 
     return next;
+  });
+
+  app.delete<{ Params: { id: string } }>('/api/companion/inbox/:id', async (req, reply) => {
+    const row = db
+      .prepare('SELECT id, data_json FROM mobile_uploads WHERE id = ?')
+      .get(req.params.id) as MobileRow | undefined;
+    if (!row) {
+      return reply.code(404).send({ error: 'Mobile upload not found' });
+    }
+
+    const current = JSON.parse(row.data_json) as MobileInboxItem;
+    db.prepare('DELETE FROM mobile_uploads WHERE id = ?').run(req.params.id);
+
+    if (current.photoUrl.startsWith('/assets/uploads/')) {
+      const fileName = path.basename(current.photoUrl);
+      await fs.unlink(path.join(assetsDir, 'uploads', fileName)).catch(() => {});
+    }
+
+    return reply.code(204).send();
   });
 }

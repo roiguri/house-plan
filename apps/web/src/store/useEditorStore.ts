@@ -2063,9 +2063,9 @@ export const useEditorStore = create<EditorState>((set, get) => ({
 
   async dismissMobileInboxItem(id) {
     try {
-      const updated = await apiClient.updateMobileInboxStatus(id, 'dismissed');
+      await apiClient.deleteMobileInboxItem(id);
       set((s) => ({
-        mobileInbox: s.mobileInbox.map((m) => (m.id === id ? updated : m)),
+        mobileInbox: s.mobileInbox.filter((m) => m.id !== id),
       }));
     } catch {
       // Ignore error

@@ -568,9 +568,25 @@ export function buildFurnitureParts(item: FurnitureGeometryInput): FurniturePart
     }
 
     case 'rug': {
-      const trimH = Math.max(0.015, Math.min(hM, 0.04));
-      addRoundedPart(parts, wM, trimH, dM, 0, trimH * 0.5, 0, accent, 0.94, 0.01, 0.008);
-      addRoundedPart(parts, Math.max(0.05, wM - 0.015), Math.max(0.015, hM), Math.max(0.05, dM - 0.015), 0, hM * 0.5, 0, primary, 0.96, 0.01, 0.006, undefined, true);
+      const totalH = Math.max(0.018, hM);
+      const baseH = Math.max(0.012, Math.min(totalH - 0.005, totalH * 0.62));
+      const pileH = Math.max(0.012, totalH - 0.005);
+      const pileCy = totalH - pileH * 0.5;
+      addRoundedPart(parts, wM, baseH, dM, 0, baseH * 0.5, 0, accent, 0.94, 0.01, 0.006);
+      addPart(
+        parts,
+        Math.max(0.05, wM - 0.024),
+        pileH,
+        Math.max(0.05, dM - 0.024),
+        0,
+        pileCy,
+        0,
+        primary,
+        0.96,
+        0.01,
+        undefined,
+        true,
+      );
       break;
     }
 

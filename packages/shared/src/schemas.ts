@@ -703,6 +703,8 @@ export const CompanionInfoSchema = z.object({
   port: z.number().int().positive(),
   host: z.string(),
   isLanExposed: z.boolean(),
+  isWsl: z.boolean().optional(),
+  wslDetectedNatIp: z.string().optional(),
   urls: z.array(z.string()),
   recommendedUrl: z.string(),
 });

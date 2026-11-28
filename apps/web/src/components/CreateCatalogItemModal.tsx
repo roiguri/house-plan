@@ -46,54 +46,6 @@ const COLOR_PRESETS = [
   { label: 'Vitreous White', primary: '#FAF9F6', accent: '#D8D3CA' },
 ];
 
-async function generateSamplePhotoBlob(kind: 'sideboard' | 'rug'): Promise<{ blob: Blob; filename: string; hint: string }> {
-  const canvas = document.createElement('canvas');
-  canvas.width = 480;
-  canvas.height = 300;
-  const ctx = canvas.getContext('2d');
-  if (ctx) {
-    ctx.fillStyle = '#EAE6DF';
-    ctx.fillRect(0, 0, 480, 300);
-    if (kind === 'rug') {
-      ctx.fillStyle = '#DDD3C2';
-      ctx.fillRect(60, 45, 360, 210);
-      ctx.strokeStyle = '#9C7F63';
-      ctx.lineWidth = 8;
-      ctx.strokeRect(78, 63, 324, 174);
-      ctx.fillStyle = '#B87856';
-      ctx.beginPath();
-      ctx.moveTo(240, 92);
-      ctx.lineTo(315, 150);
-      ctx.lineTo(240, 208);
-      ctx.lineTo(165, 150);
-      ctx.closePath();
-      ctx.fill();
-    } else {
-      ctx.fillStyle = '#C7A27C';
-      ctx.fillRect(80, 90, 320, 115);
-      ctx.fillStyle = '#57534E';
-      ctx.fillRect(92, 205, 16, 40);
-      ctx.fillRect(372, 205, 16, 40);
-      ctx.strokeStyle = '#7C5D3B';
-      ctx.lineWidth = 3;
-      ctx.strokeRect(86, 96, 100, 102);
-      ctx.strokeRect(190, 96, 100, 102);
-      ctx.strokeRect(294, 96, 100, 102);
-      ctx.fillStyle = '#18181B';
-      ctx.font = 'bold 14px monospace';
-      ctx.fillText('180 cm x 45 cm x 78 cm', 150, 74);
-    }
-  }
-  const blob = await new Promise<Blob>((resolve) => {
-    canvas.toBlob((b) => resolve(b ?? new Blob([], { type: 'image/png' })), 'image/png');
-  });
-  return {
-    blob,
-    filename: kind === 'rug' ? 'sample-wool-rug.png' : 'oak-sideboard-spec.png',
-    hint: kind === 'rug' ? 'Nordic Woven Wool Rug 240x170cm' : 'Modular Oak Sideboard 180x45x78cm',
-  };
-}
-
 function TurntableViewport({
   modelAsset,
   widthMm,
@@ -187,7 +139,7 @@ export function CreateCatalogItemModal() {
     : null;
 
   const [tab, setTab] = useState<StudioTab>('photo');
-  const [name, setName] = useState('Custom Furniture Piece');
+  const [name, setName] = useState('');
   const [category, setCategory] = useState<CatalogCategory>('seating');
   const [recipe, setRecipe] = useState<ParametricRecipe>('sofa');
   const [renderMode, setRenderMode] = useState<RenderMode>('parametric');
@@ -199,7 +151,7 @@ export function CreateCatalogItemModal() {
   const [frontClearanceMm, setFrontClearanceMm] = useState(450);
   const [primaryColor, setPrimaryColor] = useState('#E4DDD2');
   const [accentColor, setAccentColor] = useState('#C7A27C');
-  const [priceStr, setPriceStr] = useState('650');
+  const [priceStr, setPriceStr] = useState('');
   const [currency, setCurrency] = useState<CurrencyCode>('EUR');
   const [brand, setBrand] = useState('');
   const [store, setStore] = useState('');
@@ -303,14 +255,14 @@ export function CreateCatalogItemModal() {
       if (prefill.proposal) {
         applyProposalToForm(prefill.proposal, prefill.photoUrl);
       } else {
-        setName(prefill.label ?? 'Phone Furniture Capture');
+        setName(prefill.label ?? '');
       }
       setModelAsset(undefined);
       setRawMeshBounds(null);
       setUpgradeTo3dMesh(false);
     } else {
       setTab('photo');
-      setName('Custom Furniture Piece');
+      setName('');
       setCategory('seating');
       setRecipe('sofa');
       setRenderMode('parametric');
@@ -322,7 +274,7 @@ export function CreateCatalogItemModal() {
       setFrontClearanceMm(450);
       setPrimaryColor('#E4DDD2');
       setAccentColor('#C7A27C');
-      setPriceStr('650');
+      setPriceStr('');
       setCurrency('EUR');
       setBrand('');
       setStore('');
@@ -416,7 +368,7 @@ export function CreateCatalogItemModal() {
       setModelAsset(nextAsset);
       setRenderMode('mesh_glb');
       setTab('mesh3d');
-      if (name === 'Custom Furniture Piece') {
+      if (!name.trim()) {
         setName(
           uploaded.originalFileName
             .replace(/\.(glb|obj)$/i, '')
@@ -635,30 +587,6 @@ export function CreateCatalogItemModal() {
                     <span className="text-[11px] font-semibold tracking-[0.06em] text-[#57534E] uppercase">
                       Source Photo / Spec Sheet
                     </span>
-                    <div className="flex items-center gap-1.5">
-                      <button
-                        type="button"
-                        disabled={extracting}
-                        onClick={async () => {
-                          const s = await generateSamplePhotoBlob('sideboard');
-                          await handlePhotoUpload(s.blob, s.filename, s.hint);
-                        }}
-                        className="rounded-md border border-[#E5E2DC] bg-[#FFFFFF] px-2 py-0.5 text-[11px] font-medium text-[#18181B] hover:border-[#2F5FD0]"
-                      >
-                        Try Sample Sideboard
-                      </button>
-                      <button
-                        type="button"
-                        disabled={extracting}
-                        onClick={async () => {
-                          const s = await generateSamplePhotoBlob('rug');
-                          await handlePhotoUpload(s.blob, s.filename, s.hint);
-                        }}
-                        className="rounded-md border border-[#E5E2DC] bg-[#FFFFFF] px-2 py-0.5 text-[11px] font-medium text-[#18181B] hover:border-[#2F5FD0]"
-                      >
-                        Try Sample Rug
-                      </button>
-                    </div>
                   </div>
 
                   <div className="flex items-center gap-3">
@@ -708,6 +636,12 @@ export function CreateCatalogItemModal() {
                       {extracting ? 'Scanning…' : 'Scan'}
                     </button>
                   </div>
+
+                  {aiStatus && !aiStatus.geminiConfigured && (
+                    <p className="text-[11px] leading-snug text-[#57534E]">
+                      Uploaded images apply directly as real textures for <code>rug</code>, <code>wall_art</code>, and <code>mirror</code> recipes offline; add <code>GEMINI_API_KEY</code> in <code>.env</code> for live AI extraction from any furniture photo.
+                    </p>
+                  )}
                 </div>
               )}
 
@@ -804,6 +738,7 @@ export function CreateCatalogItemModal() {
                     required
                     value={name}
                     onChange={(e) => setName(e.target.value)}
+                    placeholder="e.g. Oak Sideboard, Area Rug, Lounge Chair"
                     className="w-full rounded-lg border border-[#E5E2DC] bg-[#F7F6F3] px-3 py-1.5 text-[13px] font-medium text-[#18181B] focus:border-[#2F5FD0] focus:bg-[#FFFFFF]"
                   />
                 </div>
@@ -834,7 +769,29 @@ export function CreateCatalogItemModal() {
                     onChange={(e) => {
                       const next = e.target.value as ParametricRecipe;
                       setRecipe(next);
-                      if (renderMode === 'compound') setRenderMode('parametric');
+                      if (
+                        (next === 'rug' || next === 'wall_art' || next === 'mirror') &&
+                        sourcePhotoUrl
+                      ) {
+                        setRenderMode('photo_mapped');
+                        setPhotoTextureUrl(sourcePhotoUrl);
+                        if (next === 'rug') {
+                          setHeightMm(20);
+                          setMountType('floor');
+                          setFrontClearanceMm(0);
+                        } else {
+                          setMountType('wall');
+                          setDefaultElevationMm(1200);
+                          setFrontClearanceMm(0);
+                        }
+                      } else {
+                        if (renderMode === 'compound' || renderMode === 'photo_mapped') {
+                          setRenderMode('parametric');
+                        }
+                        if (renderMode === 'photo_mapped') {
+                          setPhotoTextureUrl(undefined);
+                        }
+                      }
                     }}
                     className="w-full rounded-lg border border-[#E5E2DC] bg-[#F7F6F3] px-2.5 py-1.5 text-[12.5px] font-medium text-[#18181B]"
                   >

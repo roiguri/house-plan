@@ -124,6 +124,11 @@ function assert(cond, msg) {
   }
 }
 
+const PNG_1X1_BUFFER = Buffer.from(
+  '89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000a49444154789c63000100000500010d0a2db40000000049454e44ae426082',
+  'hex',
+);
+
 function buildMinimalGlbCubeBuffer() {
   const positions = new Float32Array([
     -0.5, -0.5, 0.5, 0.5, -0.5, 0.5, 0.5, 0.5, 0.5, -0.5, 0.5, 0.5, -0.5, -0.5, -0.5, 0.5, -0.5,
@@ -447,11 +452,11 @@ async function main() {
     );
 
     // Lock sofa -> verify floating Locked badge + dragging locked sofa shows hint WITHOUT moving camera or item
-    await page.getByRole('button', { name: 'Lock item' }).click();
+    await page.getByRole('button', { name: 'Lock item', exact: true }).click();
     await page.getByText('Locked', { exact: true }).first().waitFor({ timeout: 3_000 });
-    const livingBadgeBefore = await page.getByRole('button', { name: /Living & Dining/ }).boundingBox();
     await page.mouse.move(sofaClickX, sofaClickY);
-    await page.waitForTimeout(100);
+    await page.waitForTimeout(300);
+    const livingBadgeBefore = await page.getByRole('button', { name: /Living & Dining/ }).boundingBox();
     await page.mouse.down();
     await page.mouse.move(sofaClickX + 90, sofaClickY - 90, { steps: 6 });
     await page.getByText('Locked · unlock in Inspector').waitFor({ timeout: 3_000 });
@@ -461,14 +466,14 @@ async function main() {
         livingBadgeDuring &&
         Math.abs(livingBadgeDuring.x - livingBadgeBefore.x) <= 1 &&
         Math.abs(livingBadgeDuring.y - livingBadgeBefore.y) <= 1,
-      'Dragging a locked object must not pan or orbit the camera',
+      `Dragging a locked object must not pan or orbit the camera (${livingBadgeBefore?.x},${livingBadgeBefore?.y} -> ${livingBadgeDuring?.x},${livingBadgeDuring?.y})`,
     );
     await page.mouse.up();
     assert(
       (await page.locator('aside[aria-label="Nordic 3-Seat Sofa"]').count()) === 1,
       'Locked drag attempt cleared Right Inspector unexpectedly',
     );
-    await page.getByRole('button', { name: 'Unlock item' }).click();
+    await page.getByRole('button', { name: 'Unlock item', exact: true }).click();
     await page.waitForTimeout(150);
 
     await page.getByRole('button', { name: '3D', exact: true }).click();
@@ -530,12 +535,14 @@ async function main() {
     await page.getByRole('button', { name: 'Floors', exact: true }).click();
     console.log('11/11 3D Measure Tool + Cleanup OK');
 
-    // 12. Phase 3 — Quick Item Studio (From Photo) + Async HD 3D Mesh Hot-Swap
+    // 12. Phase 3 — Quick Item Studio (Real Photo Upload + Async HD 3D Mesh + Photo-Mapped Rug)
     await page.getByRole('button', { name: 'Catalog', exact: true }).click();
     await page.getByRole('button', { name: 'Create Item', exact: true }).click();
     const studioModal = page.getByRole('dialog', { name: 'Create Catalog Item' });
     await studioModal.waitFor({ timeout: 5_000 });
-    await studioModal.getByRole('button', { name: 'Try Sample Sideboard' }).click();
+    await studioModal
+      .locator('input[type="file"][accept*="image/png"]')
+      .setInputFiles({ name: 'oak-sideboard.png', mimeType: 'image/png', buffer: PNG_1X1_BUFFER });
     await studioModal.getByText('Rectilinear cabinet joinery detected').waitFor({ timeout: 10_000 });
     await studioModal.getByLabel(/Upgrade to HD 3D Mesh/).check();
     await page.waitForTimeout(450);
@@ -547,7 +554,18 @@ async function main() {
     await createdCard.hover();
     await createdCard.getByTitle('Delete catalog item').click();
     await page.waitForTimeout(300);
-    console.log('12/15 Quick Item Studio Photo + Async HD Mesh Hot-Swap OK');
+
+    // Verify neutral photo upload + manual recipe switch to rug auto-enables photo_mapped & 2 cm height
+    await page.getByRole('button', { name: 'Create Item', exact: true }).click();
+    await studioModal.waitFor({ timeout: 5_000 });
+    await studioModal
+      .locator('input[type="file"][accept*="image/png"]')
+      .setInputFiles({ name: 'living-room-photo.png', mimeType: 'image/png', buffer: PNG_1X1_BUFFER });
+    await studioModal.getByText(/Offline mode \(no GEMINI_API_KEY\)/).waitFor({ timeout: 10_000 });
+    await studioModal.locator('select').nth(1).selectOption('rug');
+    await studioModal.getByText(/100 cm × 60 cm × 2 cm/).waitFor({ timeout: 3_000 });
+    await studioModal.getByRole('button', { name: 'Cancel', exact: true }).click();
+    console.log('12/15 Quick Item Studio Real Photo + Async HD Mesh + Photo Rug OK');
 
     // 13. Phase 3 — 3D Mesh (.glb) Upload & Orientation Turntable
     await page.getByRole('button', { name: 'Create Item', exact: true }).click();
@@ -571,7 +589,9 @@ async function main() {
 
     // 14. Phase 3 — Blueprint Auto-Trace Draft Walls (AI)
     await page.getByRole('button', { name: 'Blueprint', exact: true }).click();
-    await page.getByRole('button', { name: /Load Sample Blueprint/ }).click();
+    await page
+      .locator('aside input[type="file"][accept*="application/pdf"]')
+      .setInputFiles({ name: 'floor-sketch.png', mimeType: 'image/png', buffer: PNG_1X1_BUFFER });
     const traceBtn = page.getByRole('button', { name: /Auto-Trace Draft Walls/ });
     await traceBtn.waitFor({ timeout: 10_000 });
     await traceBtn.click();
@@ -582,7 +602,7 @@ async function main() {
     await page.getByRole('button', { name: 'Floors', exact: true }).click();
     console.log('14/15 Auto-Trace Draft Walls (AI) OK');
 
-    // 15. Phase 3 — Desktop Phone Sync QR + /mobile (390x844) Upload -> Live Sync
+    // 15. Phase 3 — Desktop Phone Sync QR + /mobile (390x844) Upload -> Live Sync & Permanent Delete
     await page.getByRole('button', { name: 'Phone Sync', exact: true }).click();
     const phoneModal = page.getByRole('dialog', { name: 'Phone Sync' });
     await phoneModal.waitFor({ timeout: 5_000 });
@@ -605,8 +625,13 @@ async function main() {
       }
     });
     await mobilePage.goto(new URL('/mobile', url).toString(), { waitUntil: 'load', timeout: 30_000 });
-    await mobilePage.getByRole('button', { name: 'Sample Chair' }).click();
-    await mobilePage.getByRole('button', { name: /Send to Desktop Catalog/ }).click();
+    const mobileSubmitBtn = mobilePage.getByRole('button', { name: /Send to Desktop Catalog/ });
+    assert(await mobileSubmitBtn.isDisabled(), 'Mobile submit button must be disabled before image upload');
+    await mobilePage.getByPlaceholder(/Living Room Rug/i).fill('Showroom Oak Chair');
+    await mobilePage
+      .getByTestId('mobile-gallery-input')
+      .setInputFiles({ name: 'chair.png', mimeType: 'image/png', buffer: PNG_1X1_BUFFER });
+    await mobileSubmitBtn.click();
     await mobilePage.getByText('Showroom Sculpted Lounge Chair').first().waitFor({ timeout: 10_000 });
     await mobilePage.getByText('Synced', { exact: true }).first().waitFor({ timeout: 5_000 });
     await mobilePage.waitForTimeout(300);
@@ -618,9 +643,9 @@ async function main() {
     await phoneModal.getByText('Showroom Sculpted Lounge Chair').first().waitFor({ timeout: 6_000 });
     await phoneModal.getByRole('button', { name: /Import into Studio/ }).first().waitFor({ timeout: 3_000 });
     await phoneModal.getByTitle('Dismiss').first().click();
-    await page.waitForTimeout(250);
+    await phoneModal.getByText('No phone uploads yet').waitFor({ timeout: 5_000 });
     await phoneModal.getByRole('button', { name: 'Close Phone Sync' }).click();
-    console.log('15/15 Phone Sync QR + /mobile (390x844) Upload -> Desktop Sync OK');
+    console.log('15/15 Phone Sync QR + /mobile (390x844) Real Upload -> Desktop Sync -> Delete OK');
 
     await page.getByRole('button', { name: 'Back to Projects' }).click();
     await page.getByRole('button', { name: 'New Project' }).click();

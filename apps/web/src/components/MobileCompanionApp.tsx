@@ -20,38 +20,17 @@ import {
 import { apiClient } from '../api/client';
 import { useEditorStore } from '../store/useEditorStore';
 
-async function createSampleMobileChairPhoto(): Promise<Blob> {
-  const canvas = document.createElement('canvas');
-  canvas.width = 480;
-  canvas.height = 360;
-  const ctx = canvas.getContext('2d');
-  if (ctx) {
-    ctx.fillStyle = '#EFECE5';
-    ctx.fillRect(0, 0, 480, 360);
-    ctx.fillStyle = '#C7A27C';
-    ctx.fillRect(150, 90, 180, 120);
-    ctx.fillStyle = '#E4DDD2';
-    ctx.fillRect(145, 200, 190, 42);
-    ctx.fillStyle = '#8B6843';
-    ctx.fillRect(160, 242, 18, 72);
-    ctx.fillRect(302, 242, 18, 72);
-  }
-  return await new Promise<Blob>((resolve) => {
-    canvas.toBlob((b) => resolve(b ?? new Blob([], { type: 'image/png' })), 'image/png');
-  });
-}
-
 export function MobileCompanionApp() {
   const pushToast = useEditorStore((s) => s.pushToast);
 
   const [bottomTab, setBottomTab] = useState<'snap' | 'projects'>('snap');
   const [kind, setKind] = useState<MobileUploadKind>('furniture_photo');
-  const [label, setLabel] = useState('Showroom Oak Chair');
+  const [label, setLabel] = useState('');
   const [autoExtract, setAutoExtract] = useState(true);
-  const [priceStr, setPriceStr] = useState('240');
-  const [storeName, setStoreName] = useState('Nordic Showroom');
+  const [priceStr, setPriceStr] = useState('');
+  const [storeName, setStoreName] = useState('');
   const [selectedFile, setSelectedFile] = useState<File | Blob | null>(null);
-  const [selectedFileName, setSelectedFileName] = useState('showroom-chair.png');
+  const [selectedFileName, setSelectedFileName] = useState('');
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
@@ -86,31 +65,18 @@ export function MobileCompanionApp() {
     setSelectedFile(file);
     setSelectedFileName(file.name);
     setPreviewUrl(URL.createObjectURL(file));
-    if (!label.trim() || label === 'Showroom Oak Chair') {
+    if (!label.trim()) {
       setLabel(file.name.replace(/\.[a-z0-9]+$/i, '').replace(/[_-]+/g, ' ') || 'Captured Item');
     }
   };
 
-  const handleUseSamplePhoto = async () => {
-    if (previewUrl) URL.revokeObjectURL(previewUrl);
-    const blob = await createSampleMobileChairPhoto();
-    setSelectedFile(blob);
-    setSelectedFileName('showroom-oak-chair.png');
-    setPreviewUrl(URL.createObjectURL(blob));
-    setLabel('Showroom Oak Chair');
-    setKind('furniture_photo');
-  };
-
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!selectedFile) return;
     setSubmitting(true);
     try {
-      let fileToUpload = selectedFile;
-      let fileName = selectedFileName;
-      if (!fileToUpload) {
-        fileToUpload = await createSampleMobileChairPhoto();
-        fileName = 'showroom-oak-chair.png';
-      }
+      const fileToUpload = selectedFile;
+      const fileName = selectedFileName || 'mobile-capture.jpg';
 
       const fd = new FormData();
       fd.append('kind', kind);
@@ -123,6 +89,11 @@ export function MobileCompanionApp() {
 
       const saved = await apiClient.uploadMobileInboxItem(fd);
       setInbox((prev) => [saved, ...prev]);
+      setSelectedFile(null);
+      setSelectedFileName('');
+      setPreviewUrl(null);
+      setLabel('');
+      setPriceStr('');
       pushToast('success', `Sent "${saved.label}" to Desktop Studio!`);
     } catch (err) {
       pushToast('error', err instanceof Error ? err.message : 'Upload failed.');
@@ -207,22 +178,29 @@ export function MobileCompanionApp() {
                       Tap below to snap with Android Camera
                     </p>
                     <p className="text-[11px] text-[#8C877E]">
-                      Or test with a sample furniture photo
+                      Or choose any real photo from Gallery
                     </p>
                   </div>
                 )}
 
                 <div className="absolute right-2 bottom-2 left-2 flex items-center justify-between gap-2">
-                  <button
-                    type="button"
-                    onClick={() => void handleUseSamplePhoto()}
-                    className="rounded-lg border border-[#E5E2DC] bg-[#FFFFFF]/95 px-2.5 py-1.5 text-[11px] font-medium text-[#57534E] shadow-xs"
-                  >
-                    Sample Chair
-                  </button>
+                  <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-[#E5E2DC] bg-[#FFFFFF]/95 px-2.5 py-1.5 text-[11.5px] font-medium text-[#57534E] shadow-xs hover:text-[#18181B]">
+                    <span>Gallery / File</span>
+                    <input
+                      type="file"
+                      accept="image/*"
+                      data-testid="mobile-gallery-input"
+                      className="hidden"
+                      onChange={(e) => {
+                        const f = e.target.files?.[0];
+                        if (f) handleFilePicked(f);
+                        e.target.value = '';
+                      }}
+                    />
+                  </label>
                   <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-[#E5E2DC] bg-[#FFFFFF]/95 px-3 py-1.5 text-[12px] font-medium text-[#18181B] shadow-xs">
                     <Camera className="h-3.5 w-3.5" />
-                    <span>{previewUrl ? 'Retake / Choose' : 'Take Photo'}</span>
+                    <span>{previewUrl ? 'Retake Photo' : 'Take Photo'}</span>
                     <input
                       type="file"
                       accept="image/*"
@@ -247,6 +225,7 @@ export function MobileCompanionApp() {
                   required
                   value={label}
                   onChange={(e) => setLabel(e.target.value)}
+                  placeholder="e.g. Living Room Rug, Sketch"
                   className="w-full rounded-xl border border-[#E5E2DC] bg-[#F7F6F3] px-3 py-2 text-[13.5px] font-medium text-[#18181B] focus:border-[#2F5FD0] focus:bg-[#FFFFFF]"
                 />
               </div>
@@ -285,7 +264,7 @@ export function MobileCompanionApp() {
                     min="0"
                     value={priceStr}
                     onChange={(e) => setPriceStr(e.target.value)}
-                    placeholder="240"
+                    placeholder="Optional"
                     className="font-mono-num w-full rounded-xl border border-[#E5E2DC] bg-[#F7F6F3] px-3 py-2 text-[13px] text-[#18181B]"
                   />
                 </div>
@@ -297,7 +276,7 @@ export function MobileCompanionApp() {
                     type="text"
                     value={storeName}
                     onChange={(e) => setStoreName(e.target.value)}
-                    placeholder="Showroom"
+                    placeholder="e.g. Store name"
                     className="w-full rounded-xl border border-[#E5E2DC] bg-[#F7F6F3] px-3 py-2 text-[13px] text-[#18181B]"
                   />
                 </div>
@@ -305,7 +284,7 @@ export function MobileCompanionApp() {
 
               <button
                 type="submit"
-                disabled={submitting}
+                disabled={submitting || !selectedFile}
                 className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#1C1917] py-3 text-[13.5px] font-semibold text-white transition-colors hover:bg-[#2F2A27] disabled:opacity-50"
               >
                 {submitting ? (

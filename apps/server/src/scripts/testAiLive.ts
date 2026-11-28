@@ -1,13 +1,17 @@
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { REPO_ROOT } from '../config.js';
 import {
   autoTraceDraftWalls,
   extractFurnitureFromPhoto,
   getAiProvidersStatus,
   runImageTo3DProvider,
 } from '../ai/providers.js';
+
+const INLINE_TEST_PNG = Buffer.from(
+  '89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000a49444154789c63000100000500010d0a2db40000000049454e44ae426082',
+  'hex',
+);
 
 async function main() {
   const status = getAiProvidersStatus();
@@ -20,8 +24,7 @@ async function main() {
     return;
   }
 
-  const samplePngPath = path.join(REPO_ROOT, 'apps/web/public/samples/sample-blueprint.png');
-  const sampleBuf = await fs.readFile(samplePngPath);
+  const sampleBuf = INLINE_TEST_PNG;
 
   if (status.geminiConfigured) {
     console.log('Testing live Gemini Vision furniture extraction...');

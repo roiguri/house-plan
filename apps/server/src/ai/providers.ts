@@ -413,32 +413,68 @@ function buildMockProposal(input: {
     });
   }
 
-  // Default showroom/store sofa extraction
+  if (text.includes('sofa') || text.includes('couch') || text.includes('sectional')) {
+    return VisionItemProposalSchema.parse({
+      name: 'Curved Boucle 3-Seat Sofa',
+      category: 'seating',
+      recommendedMode: 'compound',
+      recipe: 'sofa',
+      mountType: 'floor',
+      widthMm: 2150,
+      depthMm: 940,
+      heightMm: 800,
+      defaultElevationMm: 0,
+      primaryColor: '#E4DDD2',
+      accentColor: '#B8926A',
+      materialSpec: 'Soft Oat Boucle · Natural Oak Base Rail',
+      priceCents: 134_000,
+      currency: 'EUR',
+      brand: 'Catalog Import',
+      clearanceZones: { frontMm: 600 },
+      compoundParts: buildMockSofaParts('#E4DDD2', '#B8926A'),
+      sourcePhotoUrl: input.photoUrl,
+      confidencePct: 96,
+      dimensionAnchorsFound: 3,
+      reasoning:
+        'Multi-seat sofa detected — built beveled compound seat/back/arm assembly in <1s; upgradeable to async 3D mesh.',
+      provider: 'mock',
+      extractedInMs: 520,
+    });
+  }
+
+  // Honest neutral fallback for real user photos when running offline without GEMINI_API_KEY
+  const rawName = (input.hintText ?? '')
+    .trim()
+    .replace(/\.[a-z0-9]+$/i, '')
+    .trim();
+  const baseFromFile = (input.originalFileName ?? '')
+    .replace(/\.[a-z0-9]+$/i, '')
+    .replace(/[_-]+/g, ' ')
+    .trim();
+  const derivedName = rawName || baseFromFile || 'Uploaded Furniture Item';
+
   return VisionItemProposalSchema.parse({
-    name: 'Curved Boucle 3-Seat Sofa',
+    name: derivedName.slice(0, 120),
     category: 'seating',
-    recommendedMode: 'compound',
-    recipe: 'sofa',
+    recommendedMode: 'parametric',
+    recipe: 'generic_box',
     mountType: 'floor',
-    widthMm: 2150,
-    depthMm: 940,
+    widthMm: 1000,
+    depthMm: 600,
     heightMm: 800,
     defaultElevationMm: 0,
     primaryColor: '#E4DDD2',
-    accentColor: '#B8926A',
-    materialSpec: 'Soft Oat Boucle · Natural Oak Base Rail',
-    priceCents: 134_000,
+    accentColor: '#C7A27C',
     currency: 'EUR',
-    brand: 'Catalog Import',
-    clearanceZones: { frontMm: 600 },
-    compoundParts: buildMockSofaParts('#E4DDD2', '#B8926A'),
+    clearanceZones: {},
+    compoundParts: [],
     sourcePhotoUrl: input.photoUrl,
-    confidencePct: 96,
-    dimensionAnchorsFound: 3,
+    confidencePct: 50,
+    dimensionAnchorsFound: 0,
     reasoning:
-      'Multi-seat sofa detected — built beveled compound seat/back/arm assembly in <1s; upgradeable to async 3D mesh.',
+      'Offline mode (no GEMINI_API_KEY): select the matching recipe & dimensions below, or add GEMINI_API_KEY to .env for live AI extraction from real photos.',
     provider: 'mock',
-    extractedInMs: 520,
+    extractedInMs: 80,
   });
 }
 

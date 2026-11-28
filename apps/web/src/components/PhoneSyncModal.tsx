@@ -29,6 +29,9 @@ export function PhoneSyncModal() {
 
   const [info, setInfo] = useState<CompanionInfo | null>(null);
   const [copied, setCopied] = useState(false);
+  const [customHost, setCustomHost] = useState(() =>
+    typeof window !== 'undefined' ? (window.localStorage.getItem('house-plan.mobile-host') ?? '') : '',
+  );
 
   useEffect(() => {
     if (!open) return;
@@ -37,10 +40,20 @@ export function PhoneSyncModal() {
 
   if (!open) return null;
 
+  const livePort =
+    typeof window !== 'undefined' && window.location.port ? window.location.port : '5175';
+  const cleanedHost = customHost
+    .trim()
+    .replace(/^https?:\/\//i, '')
+    .replace(/\/.*$/, '')
+    .replace(/:\d+$/, '');
+
   let targetUrl =
     info?.recommendedUrl ??
-    (typeof window !== 'undefined' ? `${window.location.origin}/mobile` : 'http://127.0.0.1:5173/mobile');
-  if (info?.recommendedUrl && typeof window !== 'undefined' && window.location.port) {
+    (typeof window !== 'undefined' ? `${window.location.origin}/mobile` : 'http://127.0.0.1:5175/mobile');
+  if (cleanedHost) {
+    targetUrl = `http://${cleanedHost}:${livePort}/mobile`;
+  } else if (info?.recommendedUrl && typeof window !== 'undefined' && window.location.port) {
     try {
       const parsed = new URL(info.recommendedUrl);
       parsed.port = window.location.port;
@@ -49,6 +62,17 @@ export function PhoneSyncModal() {
       // Keep original recommendedUrl if parsing fails
     }
   }
+
+  const handleCustomHostChange = (val: string) => {
+    setCustomHost(val);
+    if (typeof window !== 'undefined') {
+      if (val.trim()) {
+        window.localStorage.setItem('house-plan.mobile-host', val.trim());
+      } else {
+        window.localStorage.removeItem('house-plan.mobile-host');
+      }
+    }
+  };
 
   const activeItems = mobileInbox.filter((m) => m.status !== 'dismissed');
 
@@ -116,6 +140,19 @@ export function PhoneSyncModal() {
               </div>
             </div>
 
+            <div className="mt-2.5 w-full text-left">
+              <label className="block text-[10.5px] font-semibold tracking-[0.06em] text-[#57534E] uppercase">
+                Phone Wi-Fi IP (Optional Override)
+              </label>
+              <input
+                type="text"
+                value={customHost}
+                onChange={(e) => handleCustomHostChange(e.target.value)}
+                placeholder="e.g. 192.168.1.42 (Windows ipconfig)"
+                className="font-mono-num mt-1 w-full rounded-lg border border-[#E5E2DC] bg-[#FFFFFF] px-2.5 py-1 text-[11px] text-[#18181B] placeholder:text-[#8C877E]"
+              />
+            </div>
+
             <a
               href="/mobile"
               target="_blank"
@@ -123,13 +160,27 @@ export function PhoneSyncModal() {
               className="mt-3 inline-flex w-full items-center justify-center gap-1.5 rounded-lg bg-[#1C1917] py-2 text-[12px] font-medium text-white hover:bg-[#2F2A27]"
             >
               <ExternalLink className="h-3.5 w-3.5" />
-              Open Mobile View Here
+              Open Mobile View on This PC
             </a>
 
-            {info && !info.isLanExposed && (
+            {info?.isWsl && !info.isLanExposed && !cleanedHost && (
+              <div className="mt-2.5 space-y-1 rounded-lg border border-[#B45309]/30 bg-[#FFFBEB] p-2.5 text-left text-[10.5px] leading-snug text-[#B45309]">
+                <div className="font-semibold">WSL2 Wi-Fi Note</div>
+                <p>
+                  WSL2 uses an internal NAT IP (<code>{info.wslDetectedNatIp ?? '172.x'}</code>) that Android on Wi-Fi cannot reach directly. Either enable WSL mirrored networking or run in PowerShell (Admin):
+                </p>
+                <code className="block overflow-x-auto rounded bg-[#FFFFFF]/80 px-1.5 py-1 text-[10px] text-[#18181B]">
+                  netsh interface portproxy add v4tov4 listenport={livePort} listenaddress=0.0.0.0 connectport={livePort} connectaddress={info.wslDetectedNatIp ?? '172.x.x.x'}
+                </code>
+                <p>
+                  Allow TCP port <code>{livePort}</code> in Windows Firewall, then enter your Windows Wi-Fi IPv4 address above to update the QR code.
+                </p>
+              </div>
+            )}
+
+            {info && !info.isWsl && !info.isLanExposed && !cleanedHost && (
               <p className="mt-2.5 rounded-lg border border-[#B45309]/30 bg-[#FFFBEB] p-2 text-left text-[10.5px] leading-snug text-[#B45309]">
-                Bound to <code>127.0.0.1</code>. To reach from Android over Wi-Fi, set{' '}
-                <code>HOST=0.0.0.0</code> in <code>.env</code> and start Vite with <code>--host</code>.
+                No LAN Wi-Fi IP detected. Enter your PC&apos;s Wi-Fi IPv4 address above to generate a scannable QR code for Android.
               </p>
             )}
           </div>

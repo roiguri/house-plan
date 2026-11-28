@@ -256,4 +256,10 @@ export const apiClient = {
       body: JSON.stringify({ status }),
     });
   },
+
+  deleteMobileInboxItem(id: string): Promise<void> {
+    return requestJson<void>(`/api/companion/inbox/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    });
+  },
 };

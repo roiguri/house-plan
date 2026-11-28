@@ -118,6 +118,7 @@ export function InteractionLayer({ floor, elevationMm }: InteractionLayerProps) 
   const placingCatalogItemId = useEditorStore((s) => s.placingCatalogItemId);
   const catalogItems = useEditorStore((s) => s.catalogItems);
   const placingRotationDeg = useEditorStore((s) => s.placingRotationDeg);
+  const autoTracePreview = useEditorStore((s) => s.autoTracePreview);
 
   const setWallChainStart = useEditorStore((s) => s.setWallChainStart);
   const clearTypedLength = useEditorStore((s) => s.clearTypedLength);
@@ -735,6 +736,23 @@ export function InteractionLayer({ floor, elevationMm }: InteractionLayerProps) 
             </mesh>
           );
         })()
+      )}
+
+      {/* Auto-Trace Draft Walls Preview */}
+      {autoTracePreview && (
+        <group>
+          {autoTracePreview.draft.walls.map((w) => (
+            <Line
+              key={w.id}
+              points={[
+                [w.start.x * MM_TO_M, yM + 0.04, w.start.z * MM_TO_M],
+                [w.end.x * MM_TO_M, yM + 0.04, w.end.z * MM_TO_M],
+              ]}
+              color="#1E7F5C"
+              lineWidth={3}
+            />
+          ))}
+        </group>
       )}
 
       {/* Stair or Cutout hover placement ghost */}

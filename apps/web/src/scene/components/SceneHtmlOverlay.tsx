@@ -353,6 +353,22 @@ export function SceneHtmlOverlay() {
         </ProjectedPin>
       )}
 
+      {/* Selected Item Pending 3D Mesh Job Indicator */}
+      {selectedItem?.pendingMeshJobId && (
+        <ProjectedPin
+          position={[
+            selectedItem.position.x * MM_TO_M,
+            yM + (selectedItem.elevationMm + selectedItem.heightMm) * MM_TO_M + 0.34,
+            selectedItem.position.z * MM_TO_M,
+          ]}
+        >
+          <div className="inline-flex items-center gap-1.5 rounded-full border border-[#2F5FD0]/40 bg-[#EDF2FA]/96 px-2.5 py-0.5 text-[11px] font-medium text-[#2F5FD0] shadow-xs whitespace-nowrap">
+            <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-[#2F5FD0]" />
+            <span>Upgrading HD 3D mesh…</span>
+          </div>
+        </ProjectedPin>
+      )}
+
       {/* Live Clickable & Editable Distance Callout Pills for Selected Item */}
       {selectedItem &&
         distanceCallouts.map((callout) => {

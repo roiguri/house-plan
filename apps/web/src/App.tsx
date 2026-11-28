@@ -18,6 +18,37 @@ import { ToastStack } from './components/ToastStack';
 function StudioWorkspace() {
   const zenMode = useEditorStore((s) => s.zenMode);
   const toggleZenMode = useEditorStore((s) => s.toggleZenMode);
+  const assetJobs = useEditorStore((s) => s.assetJobs);
+  const phoneSyncOpen = useEditorStore((s) => s.phoneSyncOpen);
+  const pollAssetJobs = useEditorStore((s) => s.pollAssetJobs);
+  const loadAiStatus = useEditorStore((s) => s.loadAiStatus);
+  const loadMobileInbox = useEditorStore((s) => s.loadMobileInbox);
+
+  useEffect(() => {
+    void loadAiStatus();
+    void pollAssetJobs();
+    void loadMobileInbox();
+  }, [loadAiStatus, pollAssetJobs, loadMobileInbox]);
+
+  const hasActiveJobs = assetJobs.some(
+    (j) => j.status === 'queued' || j.status === 'cleaning' || j.status === 'generating_3d' || j.status === 'optimizing',
+  );
+
+  useEffect(() => {
+    if (!hasActiveJobs) return;
+    const timer = window.setInterval(() => {
+      void pollAssetJobs();
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [hasActiveJobs, pollAssetJobs]);
+
+  useEffect(() => {
+    if (!phoneSyncOpen) return;
+    const timer = window.setInterval(() => {
+      void loadMobileInbox();
+    }, 3000);
+    return () => window.clearInterval(timer);
+  }, [phoneSyncOpen, loadMobileInbox]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {

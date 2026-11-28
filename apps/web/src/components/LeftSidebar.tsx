@@ -12,6 +12,7 @@ import {
   Pencil,
   Plus,
   Search,
+  Sparkles,
   Trash2,
   Unlock,
 } from 'lucide-react';
@@ -99,6 +100,11 @@ export function LeftSidebar() {
   const removeBlueprint = useEditorStore((s) => s.removeBlueprint);
   const startCalibration = useEditorStore((s) => s.startCalibration);
   const cancelCalibration = useEditorStore((s) => s.cancelCalibration);
+  const autoTracingWalls = useEditorStore((s) => s.autoTracingWalls);
+  const autoTracePreview = useEditorStore((s) => s.autoTracePreview);
+  const runAutoTraceWalls = useEditorStore((s) => s.runAutoTraceWalls);
+  const applyAutoTraceDraft = useEditorStore((s) => s.applyAutoTraceDraft);
+  const clearAutoTracePreview = useEditorStore((s) => s.clearAutoTracePreview);
 
   const catalogItems = useEditorStore((s) => s.catalogItems);
   const catalogLoading = useEditorStore((s) => s.catalogLoading);
@@ -537,14 +543,61 @@ export function LeftSidebar() {
                     Cancel Calibration
                   </button>
                 ) : (
-                  <button
-                    type="button"
-                    onClick={startCalibration}
-                    className="flex w-full items-center justify-center gap-1.5 rounded-lg bg-[#1E7F5C] py-1.5 text-[12.5px] font-medium text-white transition-colors hover:opacity-90"
-                  >
-                    <Crosshair className="h-3.5 w-3.5" />
-                    Calibrate Scale (2-Pt)
-                  </button>
+                  <div className="space-y-1.5">
+                    <button
+                      type="button"
+                      onClick={startCalibration}
+                      className="flex w-full items-center justify-center gap-1.5 rounded-lg bg-[#1E7F5C] py-1.5 text-[12.5px] font-medium text-white transition-colors hover:opacity-90"
+                    >
+                      <Crosshair className="h-3.5 w-3.5" />
+                      Calibrate Scale (2-Pt)
+                    </button>
+                    <button
+                      type="button"
+                      disabled={autoTracingWalls}
+                      onClick={() => void runAutoTraceWalls()}
+                      className="flex w-full items-center justify-center gap-1.5 rounded-lg border border-[#E5E2DC] bg-[#F7F6F3] py-1.5 text-[12px] font-medium text-[#18181B] transition-colors hover:border-[#2F5FD0] hover:bg-[#FFFFFF] disabled:opacity-50"
+                    >
+                      <Sparkles className="h-3.5 w-3.5 text-[#2F5FD0]" />
+                      {autoTracingWalls ? 'Tracing Walls…' : 'Auto-Trace Draft Walls (AI)'}
+                    </button>
+                  </div>
+                )}
+
+                {autoTracePreview && (
+                  <div className="space-y-2 rounded-lg border border-[#1E7F5C]/40 bg-[#1E7F5C]/8 p-2.5 text-[11.5px]">
+                    <div className="font-semibold text-[#18181B]">
+                      {autoTracePreview.draft.walls.length} walls ·{' '}
+                      {autoTracePreview.draft.openings.length} openings ·{' '}
+                      {autoTracePreview.draft.roomOverrides.length} rooms detected
+                    </div>
+                    <p className="text-[11px] leading-snug text-[#57534E]">
+                      {autoTracePreview.proposal.summary}
+                    </p>
+                    <div className="grid grid-cols-3 gap-1 pt-0.5">
+                      <button
+                        type="button"
+                        onClick={() => applyAutoTraceDraft('merge')}
+                        className="rounded bg-[#1C1917] py-1 text-[11px] font-medium text-white hover:bg-[#2F2A27]"
+                      >
+                        Add Walls
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => applyAutoTraceDraft('replace')}
+                        className="rounded border border-[#E5E2DC] bg-[#FFFFFF] py-1 text-[11px] font-medium text-[#18181B] hover:border-[#2F5FD0]"
+                      >
+                        Replace
+                      </button>
+                      <button
+                        type="button"
+                        onClick={clearAutoTracePreview}
+                        className="rounded border border-[#E5E2DC] bg-[#FFFFFF] py-1 text-[11px] font-medium text-[#57534E] hover:text-[#C83232]"
+                      >
+                        Discard
+                      </button>
+                    </div>
+                  </div>
                 )}
 
                 <div className="space-y-2 border-t border-[#E5E2DC] pt-2.5">

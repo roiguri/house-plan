@@ -12,11 +12,16 @@ import {
   wallAngleDeg,
   wallDirection,
   wallLengthMm,
+  type AiProvidersStatus,
+  type AssetJob,
+  type AutoTraceFloorDraft,
+  type AutoTraceWallsProposal,
   type BlueprintUnderlay,
   type CatalogItem,
   type CreateCatalogItemInput,
   type Floor,
   type LayoutVariant,
+  type MobileInboxItem,
   type Opening,
   type OpeningKind,
   type PlacedItem,
@@ -28,6 +33,7 @@ import {
   type Stair,
   type UnitSystem,
   type UpdateCatalogItemInput,
+  type VisionItemProposal,
   type Wall,
   type WallKind,
 } from '@house-plan/shared';
@@ -86,6 +92,18 @@ export type PlacedItemPatch = Partial<
 >;
 
 export type SaveState = 'idle' | 'saving' | 'saved' | 'error';
+
+export interface StudioImportPrefill {
+  photoUrl: string;
+  label?: string;
+  proposal?: VisionItemProposal;
+  inboxId?: string;
+}
+
+export interface AutoTracePreviewState {
+  proposal: AutoTraceWallsProposal;
+  draft: AutoTraceFloorDraft;
+}
 
 export interface ToastItem {
   id: string;
@@ -210,6 +228,14 @@ export interface EditorState {
   measureEnd: Point3DMm | null;
   measureHover: Point3DMm | null;
   activeSnapGuides: SnapGuideSegment[];
+
+  aiStatus: AiProvidersStatus | null;
+  assetJobs: AssetJob[];
+  mobileInbox: MobileInboxItem[];
+  phoneSyncOpen: boolean;
+  autoTracingWalls: boolean;
+  autoTracePreview: AutoTracePreviewState | null;
+  studioImportPrefill: StudioImportPrefill | null;
 
   toasts: ToastItem[];
 
@@ -338,6 +364,28 @@ export interface EditorState {
   setCalibrationAutoDeskew: (enabled: boolean) => void;
   applyCalibration: (knownDistanceMm: number) => void;
 
+  // Phase 3 AI, async 3D mesh jobs, Auto-Trace & LAN Companion
+  loadAiStatus: () => Promise<void>;
+  pollAssetJobs: () => Promise<void>;
+  startImageTo3DJob: (payload: {
+    catalogItemId?: string;
+    sourcePhotoUrl: string;
+    promptHint?: string;
+    widthMm: number;
+    depthMm: number;
+    heightMm: number;
+    primaryColor?: string;
+    accentColor?: string;
+  }) => Promise<AssetJob | null>;
+  openQuickItemStudioFromInbox: (item: MobileInboxItem) => void;
+  setPhoneSyncOpen: (open: boolean) => void;
+  loadMobileInbox: () => Promise<void>;
+  dismissMobileInboxItem: (id: string) => Promise<void>;
+  loadMobileBlueprintToActiveFloor: (item: MobileInboxItem) => Promise<void>;
+  runAutoTraceWalls: (hintText?: string) => Promise<void>;
+  applyAutoTraceDraft: (mode: 'replace' | 'merge') => void;
+  clearAutoTracePreview: () => void;
+
   // Toasts
   pushToast: (tone: ToastItem['tone'], message: string) => void;
   dismissToast: (id: string) => void;
@@ -425,6 +473,14 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   measureEnd: null,
   measureHover: null,
   activeSnapGuides: [],
+
+  aiStatus: null,
+  assetJobs: [],
+  mobileInbox: [],
+  phoneSyncOpen: false,
+  autoTracingWalls: false,
+  autoTracePreview: null,
+  studioImportPrefill: null,
 
   toasts: [],
 
@@ -1657,6 +1713,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     set({
       createCatalogModalOpen: true,
       editingCatalogItemId: editId ?? null,
+      studioImportPrefill: editId ? null : get().studioImportPrefill,
     });
   },
 
@@ -1664,6 +1721,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     set({
       createCatalogModalOpen: false,
       editingCatalogItemId: null,
+      studioImportPrefill: null,
     });
   },
 
@@ -1861,6 +1919,272 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       'success',
       `Blueprint calibrated (${result.mmPerPixel.toFixed(2)} mm/px). Ready to trace walls.`,
     );
+  },
+
+  async loadAiStatus() {
+    try {
+      const aiStatus = await apiClient.getAiStatus();
+      set({ aiStatus });
+    } catch {
+      // Non-fatal in offline UI
+    }
+  },
+
+  async pollAssetJobs() {
+    try {
+      const jobs = await apiClient.listAssetJobs();
+      const prevJobs = get().assetJobs;
+      const newlyReady = jobs.filter((job) => {
+        if (job.status !== 'ready' || !job.resultModelAsset) return false;
+        const before = prevJobs.find((p) => p.id === job.id);
+        if (before && before.status === 'ready') return false;
+        const catMatch = job.catalogItemId
+          ? get().catalogItems.find((c) => c.id === job.catalogItemId)
+          : undefined;
+        return Boolean(
+          catMatch && (catMatch.renderMode !== 'mesh_glb' || catMatch.pendingMeshJobId === job.id),
+        );
+      });
+
+      set({ assetJobs: jobs });
+
+      if (newlyReady.length > 0) {
+        const readyByCatalogId = new Map<string, AssetJob>();
+        const readyByJobId = new Map<string, AssetJob>();
+        for (const job of newlyReady) {
+          readyByJobId.set(job.id, job);
+          if (job.catalogItemId) readyByCatalogId.set(job.catalogItemId, job);
+        }
+
+        set((s) => ({
+          catalogItems: s.catalogItems.map((cat) => {
+            const matchedJob = readyByCatalogId.get(cat.id) ?? (cat.pendingMeshJobId ? readyByJobId.get(cat.pendingMeshJobId) : undefined);
+            if (!matchedJob?.resultModelAsset) return cat;
+            return {
+              ...cat,
+              renderMode: 'mesh_glb',
+              modelAsset: matchedJob.resultModelAsset,
+              pendingMeshJobId: undefined,
+            };
+          }),
+        }));
+
+        const proj = get().project;
+        if (proj) {
+          get().mutateProject(
+            (p) => {
+              const normalized = ensureProjectVariants(p);
+              let changed = false;
+              const nextVariants = normalized.variants.map((variant) => {
+                const nextItems = variant.items.map((item) => {
+                  const matchedJob =
+                    (item.pendingMeshJobId ? readyByJobId.get(item.pendingMeshJobId) : undefined) ??
+                    (readyByCatalogId.get(item.catalogItemId) && item.renderMode !== 'mesh_glb'
+                      ? readyByCatalogId.get(item.catalogItemId)
+                      : undefined);
+                  if (!matchedJob?.resultModelAsset) return item;
+                  changed = true;
+                  return {
+                    ...item,
+                    renderMode: 'mesh_glb' as const,
+                    modelAsset: matchedJob.resultModelAsset,
+                    pendingMeshJobId: undefined,
+                  };
+                });
+                return { ...variant, items: nextItems };
+              });
+              return changed ? { ...normalized, variants: nextVariants } : null;
+            },
+            { pushHistory: false },
+          );
+        }
+
+        get().pushToast(
+          'success',
+          `HD 3D Mesh ready (${newlyReady.length === 1 ? 'updated in catalog & room' : `${newlyReady.length} items upgraded`}).`,
+        );
+      }
+    } catch {
+      // Transient polling error ignored
+    }
+  },
+
+  async startImageTo3DJob(payload) {
+    try {
+      const job = await apiClient.createImageTo3DJob(payload);
+      set((s) => ({
+        assetJobs: [job, ...s.assetJobs.filter((j) => j.id !== job.id)],
+        catalogItems: payload.catalogItemId
+          ? s.catalogItems.map((cat) =>
+              cat.id === payload.catalogItemId ? { ...cat, pendingMeshJobId: job.id } : cat,
+            )
+          : s.catalogItems,
+      }));
+      get().pushToast('info', 'Generating HD 3D mesh in background — you can keep designing.');
+      return job;
+    } catch (err) {
+      get().pushToast(
+        'error',
+        err instanceof Error ? err.message : 'Could not queue 3D mesh upgrade.',
+      );
+      return null;
+    }
+  },
+
+  openQuickItemStudioFromInbox(inboxItem) {
+    set({
+      studioImportPrefill: {
+        photoUrl: inboxItem.photoUrl,
+        label: inboxItem.label,
+        proposal: inboxItem.proposal,
+        inboxId: inboxItem.id,
+      },
+      editingCatalogItemId: null,
+      createCatalogModalOpen: true,
+      phoneSyncOpen: false,
+    });
+  },
+
+  setPhoneSyncOpen(phoneSyncOpen) {
+    set({ phoneSyncOpen });
+    if (phoneSyncOpen) {
+      void get().loadMobileInbox();
+    }
+  },
+
+  async loadMobileInbox() {
+    try {
+      const mobileInbox = await apiClient.listMobileInbox();
+      set({ mobileInbox });
+    } catch {
+      // Ignore transient offline error
+    }
+  },
+
+  async dismissMobileInboxItem(id) {
+    try {
+      const updated = await apiClient.updateMobileInboxStatus(id, 'dismissed');
+      set((s) => ({
+        mobileInbox: s.mobileInbox.map((m) => (m.id === id ? updated : m)),
+      }));
+    } catch {
+      // Ignore error
+    }
+  },
+
+  async loadMobileBlueprintToActiveFloor(inboxItem) {
+    const project = get().project;
+    if (!project) return;
+    try {
+      const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+        const el = new Image();
+        el.onload = () => resolve(el);
+        el.onerror = () => reject(new Error('Could not decode uploaded mobile image.'));
+        el.src = inboxItem.photoUrl;
+      });
+
+      const wPx = Math.max(200, img.naturalWidth || 1200);
+      const hPx = Math.max(200, img.naturalHeight || 900);
+      const mmPerPixel = Math.max(1, 14_000 / wPx);
+
+      const blueprint: BlueprintUnderlay = {
+        assetId: inboxItem.id,
+        url: inboxItem.photoUrl,
+        originalFileName: inboxItem.originalFileName,
+        imageWidthPx: wPx,
+        imageHeightPx: hPx,
+        mmPerPixel,
+        offsetXMm: 0,
+        offsetZMm: 0,
+        rotationDeg: 0,
+        opacity: 0.65,
+        visible: true,
+        locked: false,
+      };
+
+      get().mutateProject((p) =>
+        updateActiveFloorInProject(p, (fl) => ({ ...fl, blueprint })),
+      );
+      await apiClient.updateMobileInboxStatus(inboxItem.id, 'imported');
+      set((s) => ({
+        mobileInbox: s.mobileInbox.map((m) =>
+          m.id === inboxItem.id ? { ...m, status: 'imported' } : m,
+        ),
+        phoneSyncOpen: false,
+        leftTab: 'blueprint',
+        leftSidebarOpen: true,
+        cameraMode: 'top',
+        cameraFitTick: s.cameraFitTick + 1,
+      }));
+      get().pushToast('success', 'Loaded phone sketch onto active floor — calibrate or Auto-Trace!');
+    } catch (err) {
+      get().pushToast(
+        'error',
+        err instanceof Error ? err.message : 'Failed loading phone sketch as blueprint.',
+      );
+    }
+  },
+
+  async runAutoTraceWalls(hintText) {
+    const project = get().project;
+    if (!project) return;
+    const floor = getActiveFloorFromProject(project);
+    if (!floor.blueprint) {
+      get().pushToast('warning', 'Upload and calibrate a floor plan image first.');
+      return;
+    }
+
+    set({ autoTracingWalls: true });
+    try {
+      const result = await apiClient.autoTraceDraftWalls(project.id, floor.id, hintText);
+      set({
+        autoTracingWalls: false,
+        autoTracePreview: result,
+        cameraMode: 'top',
+      });
+      get().pushToast(
+        'info',
+        `Detected ${result.draft.walls.length} walls & ${result.draft.roomOverrides.length} rooms — review and click Apply.`,
+      );
+    } catch (err) {
+      set({ autoTracingWalls: false });
+      get().pushToast(
+        'error',
+        err instanceof Error ? err.message : 'Auto-trace draft walls failed.',
+      );
+    }
+  },
+
+  applyAutoTraceDraft(mode) {
+    const preview = get().autoTracePreview;
+    if (!preview) return;
+    get().mutateProject((p) =>
+      updateActiveFloorInProject(p, (floor) => {
+        if (mode === 'replace') {
+          return {
+            ...floor,
+            walls: preview.draft.walls,
+            openings: preview.draft.openings,
+            roomOverrides: preview.draft.roomOverrides,
+          };
+        }
+        return {
+          ...floor,
+          walls: [...floor.walls, ...preview.draft.walls],
+          openings: [...floor.openings, ...preview.draft.openings],
+          roomOverrides: [...floor.roomOverrides, ...preview.draft.roomOverrides],
+        };
+      }),
+    );
+    set({ autoTracePreview: null, cameraFitTick: get().cameraFitTick + 1 });
+    get().pushToast(
+      'success',
+      `Added ${preview.draft.walls.length} traced draft walls to active floor.`,
+    );
+  },
+
+  clearAutoTracePreview() {
+    set({ autoTracePreview: null });
   },
 
   pushToast(tone, message) {

@@ -11,6 +11,7 @@ import {
 } from '@house-plan/shared';
 import { useEditorStore } from '../../store/useEditorStore';
 import { buildFurnitureParts } from '../geometry/buildFurnitureGeometry';
+import { NormalizedGlbModel } from './NormalizedGlbModel';
 import { publishLiveDrawBadge } from './SceneHtmlOverlay';
 
 const MM_TO_M = 0.001;
@@ -49,17 +50,67 @@ function SinglePlacedItemMesh({
   const ownsHoverLockRef = useRef(false);
   const lockedAttemptCleanupRef = useRef<(() => void) | null>(null);
   const isLockedSelection = selected && Boolean(item.locked) && !ghost && !preview;
+  const isGlbModel = item.renderMode === 'mesh_glb' && Boolean(item.modelAsset);
+
+  const [photoTexture, setPhotoTexture] = useState<THREE.Texture | null>(null);
+  useEffect(() => {
+    if (!item.photoTextureUrl || ghost) {
+      setPhotoTexture(null);
+      return;
+    }
+    let cancelled = false;
+    let loadedTex: THREE.Texture | null = null;
+    const loader = new THREE.TextureLoader();
+    loader.load(
+      item.photoTextureUrl,
+      (tex) => {
+        if (cancelled) {
+          tex.dispose();
+          return;
+        }
+        tex.colorSpace = THREE.SRGBColorSpace;
+        tex.needsUpdate = true;
+        loadedTex = tex;
+        setPhotoTexture(tex);
+      },
+      undefined,
+      () => {
+        if (!cancelled) setPhotoTexture(null);
+      },
+    );
+    return () => {
+      cancelled = true;
+      if (loadedTex) {
+        loadedTex.dispose();
+      }
+    };
+  }, [item.photoTextureUrl, ghost]);
+
   const parts = useMemo(
     () =>
-      buildFurnitureParts({
-        recipe: item.recipe,
-        widthMm: item.widthMm,
-        depthMm: item.depthMm,
-        heightMm: item.heightMm,
-        primaryColor: item.primaryColor,
-        accentColor: item.accentColor,
-      }),
-    [item.recipe, item.widthMm, item.depthMm, item.heightMm, item.primaryColor, item.accentColor],
+      isGlbModel
+        ? []
+        : buildFurnitureParts({
+            recipe: item.recipe,
+            widthMm: item.widthMm,
+            depthMm: item.depthMm,
+            heightMm: item.heightMm,
+            primaryColor: item.primaryColor,
+            accentColor: item.accentColor,
+            renderMode: item.renderMode,
+            compoundParts: item.compoundParts,
+          }),
+    [
+      isGlbModel,
+      item.recipe,
+      item.widthMm,
+      item.depthMm,
+      item.heightMm,
+      item.primaryColor,
+      item.accentColor,
+      item.renderMode,
+      item.compoundParts,
+    ],
   );
 
   useEffect(() => {
@@ -92,12 +143,14 @@ function SinglePlacedItemMesh({
         });
       }
       const isTransparent = Boolean(p.transparent);
-      const baseColor = new THREE.Color(p.color);
+      const usePhoto = Boolean(p.isPhotoSurface && photoTexture);
+      const baseColor = new THREE.Color(usePhoto ? '#FFFFFF' : p.color);
       if (selected) {
         baseColor.lerp(selectionTint, isLockedSelection ? 0.24 : 0.26);
       }
       return new THREE.MeshStandardMaterial({
         color: baseColor,
+        map: usePhoto ? photoTexture : null,
         emissive: selected ? selectionEmissive : '#000000',
         emissiveIntensity: selected ? (isLockedSelection ? 0.1 : 0.14) : 0,
         roughness: p.roughness,
@@ -107,7 +160,7 @@ function SinglePlacedItemMesh({
         depthWrite: !isTransparent,
       });
     });
-  }, [parts, ghost, preview, selected, isLockedSelection]);
+  }, [parts, ghost, preview, selected, isLockedSelection, photoTexture]);
 
   useEffect(() => {
     return () => {
@@ -299,20 +352,38 @@ function SinglePlacedItemMesh({
       position={[item.position.x * MM_TO_M, item.elevationMm * MM_TO_M, item.position.z * MM_TO_M]}
       rotation={[0, rotY, 0]}
     >
-      {parts.map((part, idx) => (
-        <mesh
-          key={idx}
-          geometry={part.geometry}
-          material={materials[idx]}
-          castShadow={!ghost && !preview && !part.transparent}
-          receiveShadow={!ghost && !preview}
+      {isGlbModel && item.modelAsset ? (
+        <NormalizedGlbModel
+          modelAsset={item.modelAsset}
+          widthMm={item.widthMm}
+          depthMm={item.depthMm}
+          heightMm={item.heightMm}
+          selected={selected}
+          locked={Boolean(item.locked)}
+          ghost={ghost}
+          preview={preview}
           onClick={handleClick}
           onPointerDown={handlePointerDown}
           onPointerMove={handlePointerMove}
           onPointerOver={handlePointerOver}
           onPointerOut={handlePointerOut}
         />
-      ))}
+      ) : (
+        parts.map((part, idx) => (
+          <mesh
+            key={idx}
+            geometry={part.geometry}
+            material={materials[idx]}
+            castShadow={!ghost && !preview && !part.transparent}
+            receiveShadow={!ghost && !preview}
+            onClick={handleClick}
+            onPointerDown={handlePointerDown}
+            onPointerMove={handlePointerMove}
+            onPointerOver={handlePointerOver}
+            onPointerOut={handlePointerOut}
+          />
+        ))
+      )}
 
       {(selected || preview) && !ghost && (
         <group>
@@ -522,6 +593,12 @@ export function PlacedItemsMesh({ floor, elevationMm, ghost = false }: PlacedIte
       accentColor: cat.accentColor,
       currency: cat.currency,
       clearanceZones: {},
+      renderMode: cat.renderMode,
+      compoundParts: cat.compoundParts,
+      photoTextureUrl: cat.photoTextureUrl,
+      sourcePhotoUrl: cat.sourcePhotoUrl,
+      modelAsset: cat.modelAsset,
+      pendingMeshJobId: cat.pendingMeshJobId,
     };
   }, [ghost, placingCatalogItemId, placingPreview, catalogItems, floor.id]);
 

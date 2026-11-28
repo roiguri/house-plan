@@ -3,6 +3,7 @@ import {
   getCachedCatalogThumbnail,
   getCatalogThumbnailCacheKey,
   renderCatalogThumbnail,
+  renderGlbThumbnailAsync,
   type CatalogThumbnailSpec,
 } from '../scene/geometry/renderCatalogThumbnail';
 import { CatalogItemIcon } from './CatalogItemIcon';
@@ -24,9 +25,27 @@ export function CatalogThumbnail({
   const [src, setSrc] = useState<string | null>(() => getCachedCatalogThumbnail(item));
 
   useEffect(() => {
-    const rendered = renderCatalogThumbnail(item);
-    setSrc(rendered);
-    // Re-render only when visual geometry/color signature changes
+    let cancelled = false;
+    if (item.renderMode === 'photo_mapped' && item.photoTextureUrl) {
+      setSrc(item.photoTextureUrl);
+      return;
+    }
+
+    const syncThumb = renderCatalogThumbnail(item);
+    setSrc(syncThumb);
+
+    if (item.renderMode === 'mesh_glb' && item.modelAsset) {
+      void renderGlbThumbnailAsync(item).then((glbThumb) => {
+        if (!cancelled && glbThumb) {
+          setSrc(glbThumb);
+        }
+      });
+    }
+
+    return () => {
+      cancelled = true;
+    };
+    // Re-render only when geometry, mode, colors, photo URL, or GLB asset signature changes
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [cacheKey]);
 

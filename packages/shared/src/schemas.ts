@@ -145,9 +145,70 @@ export const ParametricRecipeSchema = z.enum([
   'bathtub',
   'shower_enclosure',
   'lamp',
+  'rug',
+  'wall_art',
+  'mirror',
+  'plant',
+  'sideboard',
   'generic_box',
 ]);
 export type ParametricRecipe = z.infer<typeof ParametricRecipeSchema>;
+
+export const CompoundPartShapeSchema = z.enum([
+  'box',
+  'rounded_box',
+  'cylinder',
+  'tapered_cylinder',
+  'sphere',
+]);
+export type CompoundPartShape = z.infer<typeof CompoundPartShapeSchema>;
+
+export const CompoundPartRoleSchema = z.enum([
+  'primary',
+  'accent',
+  'metal',
+  'glass',
+  'photo_surface',
+]);
+export type CompoundPartRole = z.infer<typeof CompoundPartRoleSchema>;
+
+export const CompoundPartSchema = z.object({
+  label: z.string().max(60).optional(),
+  shape: CompoundPartShapeSchema,
+  widthFrac: z.number().min(0.01).max(1.2),
+  heightFrac: z.number().min(0.01).max(1.2),
+  depthFrac: z.number().min(0.01).max(1.2),
+  cxFrac: z.number().min(-0.6).max(0.6),
+  cyFrac: z.number().min(0).max(1.1),
+  czFrac: z.number().min(-0.6).max(0.6),
+  bevelMm: z.number().int().min(0).max(80).optional(),
+  color: z.string().min(4).max(32),
+  roughness: z.number().min(0).max(1).default(0.75),
+  metalness: z.number().min(0).max(1).default(0.05),
+  opacity: z.number().min(0.05).max(1).optional(),
+  role: CompoundPartRoleSchema.optional(),
+});
+export type CompoundPart = z.infer<typeof CompoundPartSchema>;
+
+export const RenderModeSchema = z.enum(['parametric', 'compound', 'photo_mapped', 'mesh_glb']);
+export type RenderMode = z.infer<typeof RenderModeSchema>;
+
+export const MeshScaleModeSchema = z.enum(['exact_box', 'lock_aspect']);
+export type MeshScaleMode = z.infer<typeof MeshScaleModeSchema>;
+
+export const ModelAssetConfigSchema = z.object({
+  assetId: z.string().min(1),
+  url: z.string().min(1),
+  format: z.enum(['glb', 'obj']),
+  originalFileName: z.string().min(1).max(200),
+  frontYawDeg: z.number().finite().default(0),
+  zUpFix: z.boolean().default(false),
+  scaleMode: MeshScaleModeSchema.default('exact_box'),
+  triangleCount: z.number().int().nonnegative().optional(),
+  fileSizeBytes: z.number().int().nonnegative().optional(),
+  provider: z.enum(['upload', 'fal', 'tripo', 'meshy', 'mock']).optional(),
+});
+export type ModelAssetConfig = z.infer<typeof ModelAssetConfigSchema>;
 
 export const MountTypeSchema = z.enum(['floor', 'surface', 'wall']);
 export type MountType = z.infer<typeof MountTypeSchema>;
@@ -184,6 +245,12 @@ export const CatalogItemSchema = z.object({
   notes: z.string().max(1000).optional(),
   tags: z.array(z.string().min(1).max(40)).default([]),
   clearanceZones: ClearanceZonesSchema.default({}),
+  renderMode: RenderModeSchema.optional(),
+  compoundParts: z.array(CompoundPartSchema).max(48).optional(),
+  photoTextureUrl: z.string().max(500).optional(),
+  sourcePhotoUrl: z.string().max(500).optional(),
+  modelAsset: ModelAssetConfigSchema.optional(),
+  pendingMeshJobId: z.string().min(1).optional(),
   isBuiltIn: z.boolean().default(false),
   createdAt: z.string(),
   updatedAt: z.string(),
@@ -210,6 +277,12 @@ export const CreateCatalogItemInputSchema = z.object({
   notes: z.string().max(1000).optional(),
   tags: z.array(z.string().min(1).max(40)).default([]),
   clearanceZones: ClearanceZonesSchema.default({}),
+  renderMode: RenderModeSchema.optional(),
+  compoundParts: z.array(CompoundPartSchema).max(48).optional(),
+  photoTextureUrl: z.string().max(500).optional(),
+  sourcePhotoUrl: z.string().max(500).optional(),
+  modelAsset: ModelAssetConfigSchema.optional(),
+  pendingMeshJobId: z.string().min(1).optional(),
 });
 export type CreateCatalogItemInput = z.infer<typeof CreateCatalogItemInputSchema>;
 
@@ -240,6 +313,12 @@ export const PlacedItemSchema = z.object({
   productUrl: z.string().optional(),
   notes: z.string().optional(),
   clearanceZones: ClearanceZonesSchema.default({}),
+  renderMode: RenderModeSchema.optional(),
+  compoundParts: z.array(CompoundPartSchema).max(48).optional(),
+  photoTextureUrl: z.string().max(500).optional(),
+  sourcePhotoUrl: z.string().max(500).optional(),
+  modelAsset: ModelAssetConfigSchema.optional(),
+  pendingMeshJobId: z.string().min(1).optional(),
   locked: z.boolean().optional(),
 });
 export type PlacedItem = z.infer<typeof PlacedItemSchema>;
@@ -487,3 +566,144 @@ export function computeFloorElevationsMm(floors: Floor[]): Map<string, number> {
 
   return result;
 }
+
+// -----------------------------------------------------------------------------
+// Phase 3: Photo-to-Furniture AI, Async Mesh Jobs, Auto-Trace & LAN Companion
+// -----------------------------------------------------------------------------
+
+export const AssetJobStatusSchema = z.enum([
+  'queued',
+  'cleaning',
+  'generating_3d',
+  'optimizing',
+  'ready',
+  'failed',
+]);
+export type AssetJobStatus = z.infer<typeof AssetJobStatusSchema>;
+
+export const AssetJobSchema = z.object({
+  id: z.string().min(1),
+  kind: z.literal('image_to_3d'),
+  status: AssetJobStatusSchema,
+  provider: z.enum(['fal', 'tripo', 'meshy', 'mock']),
+  catalogItemId: z.string().min(1).optional(),
+  sourcePhotoUrl: z.string().min(1),
+  promptHint: z.string().max(300).optional(),
+  widthMm: PositiveIntMmSchema,
+  depthMm: PositiveIntMmSchema,
+  heightMm: PositiveIntMmSchema,
+  primaryColor: z.string().min(4).max(32).default('#E4DDD2'),
+  accentColor: z.string().min(4).max(32).default('#C7A27C'),
+  resultModelAsset: ModelAssetConfigSchema.optional(),
+  errorMessage: z.string().max(500).optional(),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+});
+export type AssetJob = z.infer<typeof AssetJobSchema>;
+
+export const VisionItemProposalSchema = z.object({
+  name: z.string().trim().min(1).max(120),
+  category: CatalogCategorySchema,
+  recommendedMode: RenderModeSchema,
+  recipe: ParametricRecipeSchema,
+  mountType: MountTypeSchema,
+  widthMm: PositiveIntMmSchema,
+  depthMm: PositiveIntMmSchema,
+  heightMm: PositiveIntMmSchema,
+  defaultElevationMm: z.number().int().nonnegative().default(0),
+  primaryColor: z.string().min(4).max(32),
+  accentColor: z.string().min(4).max(32),
+  materialSpec: z.string().max(240).optional(),
+  priceCents: z.number().int().nonnegative().optional(),
+  currency: CurrencyCodeSchema.default('EUR'),
+  brand: z.string().max(120).optional(),
+  store: z.string().max(120).optional(),
+  productUrl: z.string().max(500).optional(),
+  clearanceZones: ClearanceZonesSchema.default({}),
+  compoundParts: z.array(CompoundPartSchema).max(48).default([]),
+  photoTextureUrl: z.string().max(500).optional(),
+  sourcePhotoUrl: z.string().max(500).optional(),
+  confidencePct: z.number().int().min(1).max(100),
+  dimensionAnchorsFound: z.number().int().min(0).max(20).default(0),
+  reasoning: z.string().max(400),
+  provider: z.enum(['gemini', 'mock']),
+  extractedInMs: z.number().int().nonnegative(),
+});
+export type VisionItemProposal = z.infer<typeof VisionItemProposalSchema>;
+
+export const AutoTraceWallSegmentSchema = z.object({
+  startU: z.number().min(0).max(1),
+  startV: z.number().min(0).max(1),
+  endU: z.number().min(0).max(1),
+  endV: z.number().min(0).max(1),
+  kind: WallKindSchema.default('exterior'),
+  thicknessMm: PositiveIntMmSchema.optional(),
+  heightMm: PositiveIntMmSchema.optional(),
+});
+export type AutoTraceWallSegment = z.infer<typeof AutoTraceWallSegmentSchema>;
+
+export const AutoTraceOpeningSchema = z.object({
+  wallIndex: z.number().int().nonnegative(),
+  kind: OpeningKindSchema,
+  offsetFraction: z.number().min(0.05).max(0.95),
+  widthMm: PositiveIntMmSchema.optional(),
+});
+export type AutoTraceOpening = z.infer<typeof AutoTraceOpeningSchema>;
+
+export const AutoTraceRoomHintSchema = z.object({
+  name: z.string().trim().min(1).max(60),
+  centerU: z.number().min(0).max(1),
+  centerV: z.number().min(0).max(1),
+});
+export type AutoTraceRoomHint = z.infer<typeof AutoTraceRoomHintSchema>;
+
+export const AutoTraceWallsProposalSchema = z.object({
+  walls: z.array(AutoTraceWallSegmentSchema).min(1).max(120),
+  openings: z.array(AutoTraceOpeningSchema).max(120).default([]),
+  roomHints: z.array(AutoTraceRoomHintSchema).max(40).default([]),
+  confidencePct: z.number().int().min(1).max(100),
+  summary: z.string().max(400),
+  provider: z.enum(['gemini', 'mock']),
+  extractedInMs: z.number().int().nonnegative(),
+});
+export type AutoTraceWallsProposal = z.infer<typeof AutoTraceWallsProposalSchema>;
+
+export const MobileUploadKindSchema = z.enum([
+  'furniture_photo',
+  'blueprint_sketch',
+  'material_photo',
+]);
+export type MobileUploadKind = z.infer<typeof MobileUploadKindSchema>;
+
+export const MobileInboxItemSchema = z.object({
+  id: z.string().min(1),
+  kind: MobileUploadKindSchema,
+  label: z.string().trim().min(1).max(120),
+  photoUrl: z.string().min(1),
+  originalFileName: z.string().min(1).max(200),
+  priceCents: z.number().int().nonnegative().optional(),
+  currency: CurrencyCodeSchema.default('EUR'),
+  store: z.string().max(120).optional(),
+  proposal: VisionItemProposalSchema.optional(),
+  status: z.enum(['pending', 'imported', 'dismissed']).default('pending'),
+  createdAt: z.string(),
+});
+export type MobileInboxItem = z.infer<typeof MobileInboxItemSchema>;
+
+export const AiProvidersStatusSchema = z.object({
+  geminiConfigured: z.boolean(),
+  geminiModel: z.string(),
+  imageTo3DProvider: z.enum(['fal', 'tripo', 'meshy', 'mock']),
+  imageTo3DConfigured: z.boolean(),
+  mockFallbackActive: z.boolean(),
+});
+export type AiProvidersStatus = z.infer<typeof AiProvidersStatusSchema>;
+
+export const CompanionInfoSchema = z.object({
+  port: z.number().int().positive(),
+  host: z.string(),
+  isLanExposed: z.boolean(),
+  urls: z.array(z.string()),
+  recommendedUrl: z.string(),
+});
+export type CompanionInfo = z.infer<typeof CompanionInfoSchema>;

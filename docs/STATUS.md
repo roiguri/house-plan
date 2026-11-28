@@ -19,7 +19,7 @@
 
 ## Phase 3 Slice Progress
 
-- [ ] **Slice 1:** `packages/shared` compound parametric assembly & `.glb`/`.obj` catalog asset schemas, Gemini Vision & Auto-Trace Draft Walls Zod contracts, normalization math helpers + Vitest unit tests
+- [x] **Slice 1:** `packages/shared` compound parametric assembly & `.glb`/`.obj` catalog asset schemas, Gemini Vision & Auto-Trace Draft Walls Zod contracts, normalization math helpers + Vitest unit tests
 - [ ] **Slice 2:** `apps/server` asset storage routes (`/api/assets/models`, `/api/assets/uploads`), pluggable Gemini Vision / Image-to-3D / Auto-Trace adapters with offline mocks, LAN Mobile Companion IP/QR endpoint, `npm run test:ai:live` + Fastify `inject()` integration tests
 - [ ] **Slice 3:** `apps/web` normalized `.glb` & compound assembly 3D renderer (`MeshBVH`-verified), Quick Item Studio modal (Gemini Photo/Spec → 3D & `.glb` turntable), and 1-click Auto-Trace Draft Walls flow on calibrated blueprints
 - [ ] **Slice 4:** `apps/web` LAN Mobile Companion (`/mobile` mobile-friendly uploader & 3D project viewer + desktop QR popover) & Android/sketch mapping assist polish

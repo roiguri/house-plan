@@ -28,6 +28,7 @@ import {
   type CompoundPart,
   type CurrencyCode,
   type DetectedSceneItem,
+  type FaceTextures,
   type MeshBounds3D,
   type MeshScaleMode,
   type ModelAssetConfig,
@@ -43,6 +44,7 @@ import { NormalizedGlbModel } from '../scene/components/NormalizedGlbModel';
 import { useEditorStore } from '../store/useEditorStore';
 import { cropBBoxToPng, loadHtmlImage, rectifyQuadToPng } from '../utils/imageRectify';
 import { CatalogThumbnail } from './CatalogThumbnail';
+import { FacePhotoMapper } from './FacePhotoMapper';
 import { LengthInput } from './LengthInput';
 import { PhotoRegionSelector } from './PhotoRegionSelector';
 
@@ -171,6 +173,8 @@ export function CreateCatalogItemModal() {
   // Phase 3 fields
   const [sourcePhotoUrl, setSourcePhotoUrl] = useState<string | undefined>(undefined);
   const [photoTextureUrl, setPhotoTextureUrl] = useState<string | undefined>(undefined);
+  const [faceTextures, setFaceTextures] = useState<FaceTextures>({});
+  const [showFaceMapper, setShowFaceMapper] = useState(false);
   const [compoundParts, setCompoundParts] = useState<CompoundPart[] | undefined>(undefined);
   const [hintText, setHintText] = useState('');
   const [proposalMeta, setProposalMeta] = useState<Pick<
@@ -316,6 +320,13 @@ export function CreateCatalogItemModal() {
       setMaterialSpec(editingItem.materialSpec ?? '');
       setSourcePhotoUrl(editingItem.sourcePhotoUrl);
       setPhotoTextureUrl(editingItem.photoTextureUrl);
+      setFaceTextures(editingItem.faceTextures ? { ...editingItem.faceTextures } : {});
+      setShowFaceMapper(
+        Boolean(
+          editingItem.faceTextures &&
+            Object.values(editingItem.faceTextures).some((v) => Boolean(v)),
+        ),
+      );
       setCompoundParts(editingItem.compoundParts);
       setModelAsset(editingItem.modelAsset);
       setRawMeshBounds(null);
@@ -815,7 +826,9 @@ export function CreateCatalogItemModal() {
     const currentBBox = activeProposal?.bboxNorm ?? markedBBox ?? currentSceneItem?.bboxNorm;
     const aiKeyIdx = isCustomMark ? -1 : selectedItemIdx;
     const currentAiClean = aiCleanedByIdx[aiKeyIdx];
+    const hasMappedFaces = Object.values(faceTextures).some((v) => Boolean(v));
     const hasCustomPhotoTex =
+      hasMappedFaces ||
       Boolean(photoTextureUrl) ||
       Boolean(rectifiedPreviewUrl) ||
       Boolean(extractionMode === 'ai_clean' && currentAiClean);
@@ -823,7 +836,7 @@ export function CreateCatalogItemModal() {
     const finalRenderMode: RenderMode =
       modelAsset && renderMode === 'mesh_glb'
         ? 'mesh_glb'
-        : hasCustomPhotoTex && renderMode === 'photo_mapped'
+        : hasMappedFaces || (hasCustomPhotoTex && renderMode === 'photo_mapped')
           ? 'photo_mapped'
           : compoundParts && compoundParts.length > 0 && renderMode === 'compound'
             ? 'compound'
@@ -866,6 +879,7 @@ export function CreateCatalogItemModal() {
         renderMode: finalRenderMode,
         compoundParts: finalRenderMode === 'compound' ? compoundParts : undefined,
         photoTextureUrl: finalRenderMode === 'photo_mapped' ? persistedPhotoTextureUrl : undefined,
+        faceTextures: hasMappedFaces ? faceTextures : undefined,
         sourcePhotoUrl,
         modelAsset: finalRenderMode === 'mesh_glb' ? modelAsset : undefined,
       };
@@ -972,6 +986,7 @@ export function CreateCatalogItemModal() {
     renderMode,
     compoundParts,
     photoTextureUrl: effectivePhotoTextureUrl,
+    faceTextures: Object.values(faceTextures).some((v) => Boolean(v)) ? faceTextures : undefined,
     modelAsset,
   };
 
@@ -1706,6 +1721,44 @@ export function CreateCatalogItemModal() {
                   <strong className="text-[#18181B]">Photo-Textured 3D</strong> or{' '}
                   <strong className="text-[#18181B]">3D Shape Only</strong>, then click{' '}
                   <strong className="text-[#18181B]">Extract Selected Item</strong>.
+                </div>
+              )}
+
+              {/* Per-Face (פאה) 4-Corner Photo Mapping for Rectangular Items */}
+              {tab !== 'mesh3d' && (
+                <div className="space-y-2">
+                  <button
+                    type="button"
+                    onClick={() => setShowFaceMapper((prev) => !prev)}
+                    className="flex w-full items-center justify-between rounded-lg border border-[#E5E2DC] bg-[#FFFFFF] px-3 py-2 text-[11.5px] font-semibold text-[#18181B] hover:border-[#2F5FD0]"
+                  >
+                    <span>
+                      Map Individual Faces (Front / Sides / Top)
+                      {Object.values(faceTextures).filter(Boolean).length > 0 && (
+                        <span className="ml-1.5 rounded-full bg-[#1E7F5C]/12 px-1.5 py-0.5 text-[10px] text-[#1E7F5C]">
+                          {Object.values(faceTextures).filter(Boolean).length} mapped
+                        </span>
+                      )}
+                    </span>
+                    <span className="text-[11px] text-[#2F5FD0]">
+                      {showFaceMapper ? 'Hide' : 'Open'}
+                    </span>
+                  </button>
+                  {showFaceMapper && (
+                    <FacePhotoMapper
+                      sourcePhotoUrl={sourcePhotoUrl}
+                      widthMm={widthMm}
+                      depthMm={depthMm}
+                      heightMm={heightMm}
+                      faceTextures={faceTextures}
+                      onChangeFaceTextures={(next) => {
+                        setFaceTextures(next);
+                        if (Object.values(next).some((v) => Boolean(v))) {
+                          setRenderMode('photo_mapped');
+                        }
+                      }}
+                    />
+                  )}
                 </div>
               )}
 

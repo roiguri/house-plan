@@ -5,6 +5,7 @@ import * as THREE from 'three';
 import {
   getFloorPlacedItems,
   snapPlacedItem,
+  type FaceTextures,
   type Floor,
   type PlacedItem,
   type Point2DMm,
@@ -33,6 +34,165 @@ interface SinglePlacedItemMeshProps {
   onMeasureHover: (worldPt: THREE.Vector3) => void;
 }
 
+const FACE_ORDER: Array<keyof FaceTextures> = ['right', 'left', 'top', 'bottom', 'front', 'back'];
+
+function hasAnyFaceTexture(ft?: FaceTextures): boolean {
+  if (!ft) return false;
+  return Boolean(ft.front || ft.back || ft.left || ft.right || ft.top || ft.bottom);
+}
+
+function MultiFacePhotoBox({
+  widthMm,
+  depthMm,
+  heightMm,
+  primaryColor,
+  faceTextures,
+  fallbackFrontUrl,
+  selected,
+  isLockedSelection,
+  ghost,
+  preview,
+  onClick,
+  onPointerDown,
+  onPointerMove,
+  onPointerOver,
+  onPointerOut,
+}: {
+  widthMm: number;
+  depthMm: number;
+  heightMm: number;
+  primaryColor: string;
+  faceTextures: FaceTextures;
+  fallbackFrontUrl?: string;
+  selected: boolean;
+  isLockedSelection: boolean;
+  ghost: boolean;
+  preview: boolean;
+  onClick: (e: ThreeEvent<MouseEvent>) => void;
+  onPointerDown: (e: ThreeEvent<PointerEvent>) => void;
+  onPointerMove: (e: ThreeEvent<PointerEvent>) => void;
+  onPointerOver: (e: ThreeEvent<PointerEvent>) => void;
+  onPointerOut: (e: ThreeEvent<PointerEvent>) => void;
+}) {
+  const [loadedMap, setLoadedMap] = useState<Partial<Record<keyof FaceTextures, THREE.Texture>>>({});
+
+  const urlsKey = FACE_ORDER.map((k) => (k === 'front' ? faceTextures.front ?? fallbackFrontUrl ?? '' : faceTextures[k] ?? '')).join('|');
+
+  useEffect(() => {
+    if (ghost) {
+      setLoadedMap({});
+      return;
+    }
+    let cancelled = false;
+    const loader = new THREE.TextureLoader();
+    const created: THREE.Texture[] = [];
+    const next: Partial<Record<keyof FaceTextures, THREE.Texture>> = {};
+
+    const entries = FACE_ORDER.map((face) => [
+      face,
+      face === 'front' ? faceTextures.front ?? fallbackFrontUrl : faceTextures[face],
+    ] as const).filter((pair): pair is [keyof FaceTextures, string] => Boolean(pair[1]));
+
+    if (entries.length === 0) {
+      setLoadedMap({});
+      return;
+    }
+
+    let remaining = entries.length;
+    for (const [face, url] of entries) {
+      loader.load(
+        url,
+        (tex) => {
+          if (cancelled) {
+            tex.dispose();
+            return;
+          }
+          tex.colorSpace = THREE.SRGBColorSpace;
+          tex.anisotropy = 4;
+          tex.needsUpdate = true;
+          created.push(tex);
+          next[face] = tex;
+          remaining -= 1;
+          if (remaining === 0) {
+            setLoadedMap({ ...next });
+          }
+        },
+        undefined,
+        () => {
+          remaining -= 1;
+          if (!cancelled && remaining === 0) {
+            setLoadedMap({ ...next });
+          }
+        },
+      );
+    }
+
+    return () => {
+      cancelled = true;
+      created.forEach((t) => t.dispose());
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [urlsKey, ghost]);
+
+  const materials = useMemo(() => {
+    const selectionTint = new THREE.Color(isLockedSelection ? '#FEF3C7' : '#DCE7FD');
+    const selectionEmissive = isLockedSelection ? '#B45309' : '#2F5FD0';
+    return FACE_ORDER.map((face) => {
+      if (ghost) {
+        return new THREE.MeshStandardMaterial({
+          color: '#5B8FB9',
+          transparent: true,
+          opacity: 0.16,
+          roughness: 0.9,
+          depthWrite: false,
+        });
+      }
+      const tex = loadedMap[face] ?? null;
+      const baseColor = new THREE.Color(tex ? '#FFFFFF' : primaryColor);
+      if (selected) {
+        baseColor.lerp(selectionTint, isLockedSelection ? 0.2 : 0.22);
+      }
+      return new THREE.MeshStandardMaterial({
+        color: baseColor,
+        map: tex,
+        emissive: selected ? selectionEmissive : '#000000',
+        emissiveIntensity: selected ? 0.12 : 0,
+        roughness: tex ? 0.72 : 0.78,
+        metalness: 0.04,
+        transparent: preview,
+        opacity: preview ? 0.55 : 1,
+        depthWrite: !preview,
+      });
+    });
+  }, [loadedMap, primaryColor, selected, isLockedSelection, ghost, preview]);
+
+  useEffect(() => {
+    return () => {
+      materials.forEach((m) => m.dispose());
+    };
+  }, [materials]);
+
+  const wM = widthMm * MM_TO_M;
+  const hM = heightMm * MM_TO_M;
+  const dM = depthMm * MM_TO_M;
+
+  return (
+    <mesh
+      position={[0, hM * 0.5, 0]}
+      material={materials}
+      castShadow={!ghost && !preview}
+      receiveShadow={!ghost}
+      onClick={onClick}
+      onPointerDown={onPointerDown}
+      onPointerMove={onPointerMove}
+      onPointerOver={onPointerOver}
+      onPointerOut={onPointerOut}
+    >
+      <boxGeometry args={[wM, hM, dM]} />
+    </mesh>
+  );
+}
+
 function SinglePlacedItemMesh({
   item,
   selected,
@@ -51,6 +211,7 @@ function SinglePlacedItemMesh({
   const lockedAttemptCleanupRef = useRef<(() => void) | null>(null);
   const isLockedSelection = selected && Boolean(item.locked) && !ghost && !preview;
   const isGlbModel = item.renderMode === 'mesh_glb' && Boolean(item.modelAsset);
+  const isMultiFaceBox = !isGlbModel && hasAnyFaceTexture(item.faceTextures);
 
   const [photoTexture, setPhotoTexture] = useState<THREE.Texture | null>(null);
   useEffect(() => {
@@ -365,6 +526,24 @@ function SinglePlacedItemMesh({
           heightMm={item.heightMm}
           selected={selected}
           locked={Boolean(item.locked)}
+          ghost={ghost}
+          preview={preview}
+          onClick={handleClick}
+          onPointerDown={handlePointerDown}
+          onPointerMove={handlePointerMove}
+          onPointerOver={handlePointerOver}
+          onPointerOut={handlePointerOut}
+        />
+      ) : isMultiFaceBox && item.faceTextures ? (
+        <MultiFacePhotoBox
+          widthMm={item.widthMm}
+          depthMm={item.depthMm}
+          heightMm={item.heightMm}
+          primaryColor={item.primaryColor}
+          faceTextures={item.faceTextures}
+          fallbackFrontUrl={item.photoTextureUrl}
+          selected={selected}
+          isLockedSelection={isLockedSelection}
           ghost={ghost}
           preview={preview}
           onClick={handleClick}

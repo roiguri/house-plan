@@ -11,6 +11,7 @@ export type CatalogThumbnailSpec = Pick<
   renderMode?: PlacedItem['renderMode'];
   compoundParts?: PlacedItem['compoundParts'];
   photoTextureUrl?: PlacedItem['photoTextureUrl'];
+  faceTextures?: PlacedItem['faceTextures'];
   modelAsset?: PlacedItem['modelAsset'];
 };
 
@@ -32,7 +33,11 @@ export function getCatalogThumbnailCacheKey(spec: CatalogThumbnailSpec): string 
       ? `${spec.modelAsset.url}:${spec.modelAsset.frontYawDeg}:${spec.modelAsset.zUpFix ? 1 : 0}:${spec.modelAsset.scaleMode}`
       : '';
   const photoSig = spec.photoTextureUrl ?? '';
-  return `${spec.recipe}|${mode}|${spec.widthMm}|${spec.depthMm}|${spec.heightMm}|${spec.primaryColor}|${spec.accentColor}|${compoundSig}|${glbSig}|${photoSig}`;
+  const ft = spec.faceTextures;
+  const faceSig = ft
+    ? [ft.front, ft.back, ft.left, ft.right, ft.top, ft.bottom].map((v) => v ?? '').join(',')
+    : '';
+  return `${spec.recipe}|${mode}|${spec.widthMm}|${spec.depthMm}|${spec.heightMm}|${spec.primaryColor}|${spec.accentColor}|${compoundSig}|${glbSig}|${photoSig}|${faceSig}`;
 }
 
 export function getCachedCatalogThumbnail(spec: CatalogThumbnailSpec): string | null {
@@ -196,7 +201,11 @@ export function renderCatalogThumbnail(spec: CatalogThumbnailSpec): string | nul
 export async function renderPhotoMappedThumbnailAsync(
   spec: CatalogThumbnailSpec,
 ): Promise<string | null> {
-  if (spec.renderMode !== 'photo_mapped' || !spec.photoTextureUrl) {
+  const ft = spec.faceTextures;
+  const hasFaces = Boolean(
+    ft && (ft.front || ft.back || ft.left || ft.right || ft.top || ft.bottom),
+  );
+  if (!hasFaces && (spec.renderMode !== 'photo_mapped' || !spec.photoTextureUrl)) {
     return renderCatalogThumbnail(spec);
   }
 
@@ -206,6 +215,74 @@ export async function renderPhotoMappedThumbnailAsync(
 
   const renderer = getSharedRenderer();
   if (!renderer) return null;
+
+  if (hasFaces && ft) {
+    const faceOrder = ['right', 'left', 'top', 'bottom', 'front', 'back'] as const;
+    const loadedTexes: Array<THREE.Texture | null> = [];
+    const mats: THREE.MeshStandardMaterial[] = [];
+    const geom = new THREE.BoxGeometry(
+      spec.widthMm / 1000,
+      spec.heightMm / 1000,
+      spec.depthMm / 1000,
+    );
+    try {
+      for (const face of faceOrder) {
+        const url = face === 'front' ? ft.front ?? spec.photoTextureUrl : ft[face];
+        if (!url) {
+          loadedTexes.push(null);
+          mats.push(
+            new THREE.MeshStandardMaterial({
+              color: spec.primaryColor,
+              roughness: 0.78,
+              metalness: 0.04,
+            }),
+          );
+          continue;
+        }
+        try {
+          const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+            const el = new Image();
+            el.crossOrigin = 'anonymous';
+            el.onload = () => resolve(el);
+            el.onerror = () => reject(new Error('load failed'));
+            el.src = url;
+          });
+          const t = new THREE.Texture(img);
+          t.colorSpace = THREE.SRGBColorSpace;
+          t.needsUpdate = true;
+          loadedTexes.push(t);
+          mats.push(
+            new THREE.MeshStandardMaterial({
+              color: '#FFFFFF',
+              map: t,
+              roughness: 0.72,
+              metalness: 0.04,
+            }),
+          );
+        } catch {
+          loadedTexes.push(null);
+          mats.push(
+            new THREE.MeshStandardMaterial({
+              color: spec.primaryColor,
+              roughness: 0.78,
+              metalness: 0.04,
+            }),
+          );
+        }
+      }
+      const mesh = new THREE.Mesh(geom, mats);
+      const dataUrl = renderObject3DToDataUrl(renderer, mesh);
+      thumbnailCache.set(key, dataUrl);
+      return dataUrl;
+    } catch {
+      webglUnavailable = true;
+      return null;
+    } finally {
+      geom.dispose();
+      loadedTexes.forEach((t) => t?.dispose());
+      mats.forEach((m) => m.dispose());
+    }
+  }
 
   let loadedImg: HTMLImageElement;
   try {

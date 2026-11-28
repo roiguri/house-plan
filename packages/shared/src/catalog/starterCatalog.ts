@@ -577,6 +577,7 @@ export function createPlacedItemFromCatalog(
     renderMode: catalogItem.renderMode,
     compoundParts: catalogItem.compoundParts?.map((part) => ({ ...part })),
     photoTextureUrl: catalogItem.photoTextureUrl,
+    faceTextures: catalogItem.faceTextures ? { ...catalogItem.faceTextures } : undefined,
     sourcePhotoUrl: catalogItem.sourcePhotoUrl,
     modelAsset: catalogItem.modelAsset ? { ...catalogItem.modelAsset } : undefined,
     pendingMeshJobId: catalogItem.pendingMeshJobId,

@@ -30,7 +30,17 @@ export function CatalogThumbnail({
     const isPlanarSurface =
       item.recipe === 'rug' || item.recipe === 'wall_art' || item.recipe === 'mirror';
 
-    if (item.renderMode === 'photo_mapped' && item.photoTextureUrl && isPlanarSurface) {
+    const hasFaces = Boolean(
+      item.faceTextures &&
+        (item.faceTextures.front ||
+          item.faceTextures.back ||
+          item.faceTextures.left ||
+          item.faceTextures.right ||
+          item.faceTextures.top ||
+          item.faceTextures.bottom),
+    );
+
+    if (item.renderMode === 'photo_mapped' && item.photoTextureUrl && isPlanarSurface && !hasFaces) {
       setSrc(item.photoTextureUrl);
       return;
     }
@@ -38,7 +48,7 @@ export function CatalogThumbnail({
     const syncThumb = renderCatalogThumbnail(item);
     setSrc(syncThumb);
 
-    if (item.renderMode === 'photo_mapped' && item.photoTextureUrl) {
+    if ((item.renderMode === 'photo_mapped' && item.photoTextureUrl) || hasFaces) {
       void renderPhotoMappedThumbnailAsync(item).then((photoThumb) => {
         if (!cancelled && photoThumb) {
           setSrc(photoThumb);

@@ -373,6 +373,16 @@ export const ClearanceZonesSchema = z.object({
 });
 export type ClearanceZones = z.infer<typeof ClearanceZonesSchema>;
 
+export const FaceTexturesSchema = z.object({
+  front: z.string().max(500).optional(),
+  back: z.string().max(500).optional(),
+  left: z.string().max(500).optional(),
+  right: z.string().max(500).optional(),
+  top: z.string().max(500).optional(),
+  bottom: z.string().max(500).optional(),
+});
+export type FaceTextures = z.infer<typeof FaceTexturesSchema>;
+
 export const CatalogItemSchema = z.object({
   id: z.string().min(1),
   name: z.string().trim().min(1).max(120),
@@ -397,6 +407,7 @@ export const CatalogItemSchema = z.object({
   renderMode: RenderModeSchema.optional(),
   compoundParts: z.array(CompoundPartSchema).max(48).optional(),
   photoTextureUrl: z.string().max(500).optional(),
+  faceTextures: FaceTexturesSchema.optional(),
   sourcePhotoUrl: z.string().max(500).optional(),
   modelAsset: ModelAssetConfigSchema.optional(),
   pendingMeshJobId: z.string().min(1).optional(),
@@ -429,6 +440,7 @@ export const CreateCatalogItemInputSchema = z.object({
   renderMode: RenderModeSchema.optional(),
   compoundParts: z.array(CompoundPartSchema).max(48).optional(),
   photoTextureUrl: z.string().max(500).optional(),
+  faceTextures: FaceTexturesSchema.optional(),
   sourcePhotoUrl: z.string().max(500).optional(),
   modelAsset: ModelAssetConfigSchema.optional(),
   pendingMeshJobId: z.string().min(1).optional(),
@@ -465,6 +477,7 @@ export const PlacedItemSchema = z.object({
   renderMode: RenderModeSchema.optional(),
   compoundParts: z.array(CompoundPartSchema).max(48).optional(),
   photoTextureUrl: z.string().max(500).optional(),
+  faceTextures: FaceTexturesSchema.optional(),
   sourcePhotoUrl: z.string().max(500).optional(),
   modelAsset: ModelAssetConfigSchema.optional(),
   pendingMeshJobId: z.string().min(1).optional(),

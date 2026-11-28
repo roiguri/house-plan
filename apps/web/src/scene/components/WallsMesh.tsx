@@ -338,14 +338,41 @@ interface FloorSlabsProps {
   ghost: boolean;
 }
 
+function subtractIntervals(
+  start: number,
+  end: number,
+  blocked: Array<[number, number]>,
+): Array<[number, number]> {
+  if (end <= start) return [];
+  const sorted = blocked
+    .map(([a, b]): [number, number] => [Math.max(start, Math.min(a, b)), Math.min(end, Math.max(a, b))])
+    .filter(([a, b]) => b > a)
+    .sort((x, y) => x[0] - y[0]);
+
+  const result: Array<[number, number]> = [];
+  let cursor = start;
+  for (const [bStart, bEnd] of sorted) {
+    if (bStart > cursor + 20) {
+      result.push([cursor, bStart]);
+    }
+    cursor = Math.max(cursor, bEnd);
+  }
+  if (end > cursor + 20) {
+    result.push([cursor, end]);
+  }
+  return result;
+}
+
 function buildRoomBaseboardSegments(
   room: DetectedRoom,
   heightMm: number,
+  walls: Wall[],
+  openings: Opening[],
 ): Array<{ cx: number; cy: number; cz: number; lenM: number; rotY: number }> {
   if (heightMm <= 0 || room.polygon.length < 3) return [];
   const segs: Array<{ cx: number; cy: number; cz: number; lenM: number; rotY: number }> = [];
   const hM = heightMm * MM_TO_M;
-  const insetMm = 6; // 6mm proud inward from wall face to eliminate Z-fighting
+  const baseboardDepthMm = 14;
   const n = room.polygon.length;
 
   // Determine polygon winding so inward normal points toward room interior
@@ -364,18 +391,73 @@ function buildRoomBaseboardSegments(
     const dz = b.z - a.z;
     const lenMm = Math.hypot(dx, dz);
     if (lenMm < 80) continue;
-    const nx = (-dz / lenMm) * windingSign;
-    const nz = (dx / lenMm) * windingSign;
-    const midX = (a.x + b.x) * 0.5 + nx * insetMm;
-    const midZ = (a.z + b.z) * 0.5 + nz * insetMm;
+
+    const ux = dx / lenMm;
+    const uz = dz / lenMm;
+    const nx = -uz * windingSign;
+    const nz = ux * windingSign;
     const rotY = -Math.atan2(dz, dx);
-    segs.push({
-      cx: midX * MM_TO_M,
-      cy: hM * 0.5 + 0.002,
-      cz: midZ * MM_TO_M,
-      lenM: Math.max(0.05, (lenMm - 14) * MM_TO_M),
-      rotY,
-    });
+
+    // Find walls collinear with this room centerline edge to get exact wall thickness & door cutouts
+    let maxWallThicknessMm = 0;
+    const blockedIntervals: Array<[number, number]> = [];
+
+    for (const w of walls) {
+      const wDx = w.end.x - w.start.x;
+      const wDz = w.end.z - w.start.z;
+      const wLen = Math.hypot(wDx, wDz);
+      if (wLen < 1) continue;
+
+      // Perpendicular distance from wall endpoints to edge line (a -> b)
+      const distStart = Math.abs((w.start.x - a.x) * (-uz) + (w.start.z - a.z) * ux);
+      const distEnd = Math.abs((w.end.x - a.x) * (-uz) + (w.end.z - a.z) * ux);
+      if (distStart > 45 || distEnd > 45) continue;
+
+      const t0 = (w.start.x - a.x) * ux + (w.start.z - a.z) * uz;
+      const t1 = (w.end.x - a.x) * ux + (w.end.z - a.z) * uz;
+      const overlap = Math.min(Math.max(t0, t1), lenMm) - Math.max(Math.min(t0, t1), 0);
+      if (overlap < 60) continue;
+
+      maxWallThicknessMm = Math.max(maxWallThicknessMm, w.thicknessMm);
+
+      // Subtract floor-level openings (doors, archways) so baseboards stop at door jambs
+      const wUx = wDx / wLen;
+      const wUz = wDz / wLen;
+      for (const op of openings) {
+        if (op.wallId !== w.id || op.sillHeightMm >= heightMm) continue;
+        const opStartX = w.start.x + wUx * op.offsetAlongWallMm;
+        const opStartZ = w.start.z + wUz * op.offsetAlongWallMm;
+        const opEndX = w.start.x + wUx * (op.offsetAlongWallMm + op.widthMm);
+        const opEndZ = w.start.z + wUz * (op.offsetAlongWallMm + op.widthMm);
+
+        const ot0 = (opStartX - a.x) * ux + (opStartZ - a.z) * uz;
+        const ot1 = (opEndX - a.x) * ux + (opEndZ - a.z) * uz;
+        const padMm = 12; // clear door casing jamb
+        blockedIntervals.push([Math.min(ot0, ot1) - padMm, Math.max(ot0, ot1) + padMm]);
+      }
+    }
+
+    const halfWallMm = (maxWallThicknessMm > 0 ? maxWallThicknessMm : 100) * 0.5;
+    // Place baseboard flush against the interior wall face (center = halfWall + halfDepth + 1mm)
+    const insetMm = halfWallMm + baseboardDepthMm * 0.5 + 1;
+    // Trim ends inward so baseboards meet cleanly at room corners without poking into perpendicular walls
+    const cornerTrimMm = halfWallMm;
+    const intervals = subtractIntervals(cornerTrimMm, lenMm - cornerTrimMm, blockedIntervals);
+
+    for (const [segStart, segEnd] of intervals) {
+      const segLen = segEnd - segStart;
+      if (segLen < 40) continue;
+      const midT = (segStart + segEnd) * 0.5;
+      const midX = a.x + ux * midT + nx * insetMm;
+      const midZ = a.z + uz * midT + nz * insetMm;
+      segs.push({
+        cx: midX * MM_TO_M,
+        cy: hM * 0.5 + 0.002,
+        cz: midZ * MM_TO_M,
+        lenM: segLen * MM_TO_M,
+        rotY,
+      });
+    }
   }
   return segs;
 }
@@ -457,7 +539,7 @@ function FloorSlabs({ floor, floorBelow, materialById, ghost }: FloorSlabsProps)
         const mats = roomMaterials[i]!;
         const baseboardSegs =
           !ghost && mats.baseboard && mats.baseboardHeightMm > 0
-            ? buildRoomBaseboardSegments(room, mats.baseboardHeightMm)
+            ? buildRoomBaseboardSegments(room, mats.baseboardHeightMm, floor.walls, floor.openings)
             : [];
         return (
           <group key={room.id}>
@@ -518,7 +600,7 @@ function FloorSlabs({ floor, floorBelow, materialById, ghost }: FloorSlabsProps)
                 receiveShadow
                 castShadow={false}
               >
-                <boxGeometry args={[seg.lenM, mats.baseboardHeightMm * MM_TO_M, 0.012]} />
+                <boxGeometry args={[seg.lenM, mats.baseboardHeightMm * MM_TO_M, 0.014]} />
               </mesh>
             ))}
           </group>

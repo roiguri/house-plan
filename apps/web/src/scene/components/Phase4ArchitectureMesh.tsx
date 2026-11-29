@@ -1,6 +1,8 @@
 import { useEffect, useMemo } from 'react';
+import * as THREE from 'three';
 import { Line } from '@react-three/drei';
 import type {
+  ColumnFinishZone,
   DroppedCeilingZone,
   Floor,
   MaterialPack,
@@ -10,6 +12,59 @@ import { createPbrMaterialFromPack } from '../materials/pbrMaterialFactory';
 import { useEditorStore } from '../../store/useEditorStore';
 
 const MM_TO_M = 0.001;
+
+function buildColumnFinishZoneGeometry(
+  wM: number,
+  dM: number,
+  colHeightM: number,
+  zone: ColumnFinishZone,
+): THREE.BufferGeometry | null {
+  const fromY = Math.max(0, zone.fromHeightMm * MM_TO_M);
+  const toY = Math.min(colHeightM, zone.toHeightMm * MM_TO_M);
+  if (toY <= fromY + 0.005) return null;
+
+  const eps = 0.002;
+  const hw = wM * 0.5 + eps;
+  const hd = dM * 0.5 + eps;
+  const y0 = fromY - colHeightM * 0.5;
+  const y1 = toY - colHeightM * 0.5;
+
+  const positions: number[] = [];
+  const normals: number[] = [];
+  const uvs: number[] = [];
+  const indices: number[] = [];
+
+  const pushQuad = (
+    p0: [number, number, number],
+    p1: [number, number, number],
+    p2: [number, number, number],
+    p3: [number, number, number],
+    n: [number, number, number],
+    uSpan: number,
+  ) => {
+    const base = positions.length / 3;
+    positions.push(...p0, ...p1, ...p2, ...p3);
+    normals.push(...n, ...n, ...n, ...n);
+    uvs.push(0, fromY, uSpan, fromY, uSpan, toY, 0, toY);
+    indices.push(base, base + 1, base + 2, base, base + 2, base + 3);
+  };
+
+  // +Z face (South)
+  pushQuad([-hw, y0, hd], [hw, y0, hd], [hw, y1, hd], [-hw, y1, hd], [0, 0, 1], wM);
+  // -Z face (North)
+  pushQuad([hw, y0, -hd], [-hw, y0, -hd], [-hw, y1, -hd], [hw, y1, -hd], [0, 0, -1], wM);
+  // +X face (East)
+  pushQuad([hw, y0, hd], [hw, y0, -hd], [hw, y1, -hd], [hw, y1, hd], [1, 0, 0], dM);
+  // -X face (West)
+  pushQuad([-hw, y0, -hd], [-hw, y0, hd], [-hw, y1, hd], [-hw, y1, -hd], [-1, 0, 0], dM);
+
+  const geom = new THREE.BufferGeometry();
+  geom.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geom.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
+  geom.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  geom.setIndex(indices);
+  return geom;
+}
 
 interface ColumnMeshProps {
   column: StructuralColumn;
@@ -45,6 +100,35 @@ function ColumnMesh({ column, materialById, selected, onSelect }: ColumnMeshProp
   const hM = column.heightMm * MM_TO_M;
   const rotY = -(column.rotationDeg * Math.PI) / 180;
 
+  const zoneEntries = useMemo(() => {
+    if (!column.finishZones || column.finishZones.length === 0) return [];
+    const out: Array<{
+      zone: ColumnFinishZone;
+      geometry: THREE.BufferGeometry;
+      material: THREE.MeshStandardMaterial;
+    }> = [];
+    for (const zone of column.finishZones) {
+      const geom = buildColumnFinishZoneGeometry(wM, dM, hM, zone);
+      if (!geom) continue;
+      const zPack = materialById.get(zone.materialId) ?? null;
+      const zMat = createPbrMaterialFromPack(zPack, {
+        fallbackColor: '#E5E0D6',
+        fallbackRoughness: 0.65,
+      });
+      out.push({ zone, geometry: geom, material: zMat });
+    }
+    return out;
+  }, [column.finishZones, wM, dM, hM, materialById]);
+
+  useEffect(() => {
+    return () => {
+      for (const entry of zoneEntries) {
+        entry.geometry.dispose();
+        entry.material.dispose();
+      }
+    };
+  }, [zoneEntries]);
+
   return (
     <group
       position={[column.position.x * MM_TO_M, hM * 0.5, column.position.z * MM_TO_M]}
@@ -67,6 +151,29 @@ function ColumnMesh({ column, materialById, selected, onSelect }: ColumnMeshProp
       >
         <boxGeometry args={[wM, hM, dM]} />
       </mesh>
+      {zoneEntries.map((entry) => (
+        <mesh
+          key={entry.zone.id}
+          geometry={entry.geometry}
+          material={entry.material}
+          castShadow
+          receiveShadow
+          onClick={(e) => {
+            if (activePaintMaterialId) {
+              e.stopPropagation();
+              updateStructuralColumn(column.id, {
+                finishZones: (column.finishZones ?? []).map((z) =>
+                  z.id === entry.zone.id ? { ...z, materialId: activePaintMaterialId } : z,
+                ),
+              });
+              return;
+            }
+            if (activeTool !== 'select') return;
+            e.stopPropagation();
+            onSelect();
+          }}
+        />
+      ))}
       {selected && (
         <Line
           points={[

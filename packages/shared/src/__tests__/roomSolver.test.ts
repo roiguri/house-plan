@@ -3,6 +3,7 @@ import { createDefaultFloor, type PlacedItem, type Wall } from '../schemas.js';
 import {
   detectRooms,
   filterFloorToRoom,
+  findRoomWallAndColumnTargets,
   getEffectiveSlabCutouts,
   getRoomWallIds,
   isPlacedItemInRoom,
@@ -140,5 +141,38 @@ describe('roomSolver', () => {
 
     expect(isPlacedItemInRoom(inLeft, leftRoom)).toBe(true);
     expect(isPlacedItemInRoom(inRight, leftRoom)).toBe(false);
+  });
+
+  it('finds clipped wall faces and pillars strictly belonging to a room', () => {
+    const walls = [
+      makeWall('top', 0, 0, 8000, 0),
+      makeWall('right', 8000, 0, 8000, 3000),
+      makeWall('bottom', 8000, 3000, 0, 3000),
+      makeWall('left', 0, 3000, 0, 0),
+      makeWall('divider', 4000, 0, 4000, 3000),
+    ];
+    const columns = [
+      { id: 'col-bath', position: { x: 400, z: 400 }, widthMm: 300, depthMm: 300, rotationDeg: 0 },
+      { id: 'col-other', position: { x: 6500, z: 1500 }, widthMm: 300, depthMm: 300, rotationDeg: 0 },
+    ];
+    const rooms = detectRooms(walls);
+    const leftRoom = rooms.find((r) => r.centroid.x < 4000)!;
+
+    const targets = findRoomWallAndColumnTargets(leftRoom, walls, columns);
+    expect(targets.columnIds).toEqual(['col-bath']);
+
+    // Top wall (0..8000) must be clipped strictly to leftRoom (~0..3900) and face South (right side)
+    const topTarget = targets.wallFaces.find((f) => f.wallId === 'top');
+    expect(topTarget).toBeDefined();
+    expect(topTarget?.side).toBe('right');
+    expect(topTarget?.endMm).toBeLessThanOrEqual(4000);
+
+    // Right exterior wall (x=8000) must not be included
+    expect(targets.wallFaces.some((f) => f.wallId === 'right')).toBe(false);
+
+    // Divider wall (4000,0 -> 4000,3000) faces West (right side) into leftRoom
+    const divTarget = targets.wallFaces.find((f) => f.wallId === 'divider');
+    expect(divTarget).toBeDefined();
+    expect(divTarget?.side).toBe('right');
   });
 });

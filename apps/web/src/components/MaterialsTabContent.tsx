@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import {
   Check,
+  Copy,
   Download,
   ImagePlus,
   Paintbrush,
@@ -10,7 +11,7 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
-import type { Cc0CatalogEntry, MaterialCategory, MaterialPack } from '@house-plan/shared';
+import type { Cc0CatalogEntry, MaterialCategory, MaterialPack, MaterialSource } from '@house-plan/shared';
 import { apiClient } from '../api/client';
 import { useEditorStore } from '../store/useEditorStore';
 
@@ -198,6 +199,12 @@ export function MaterialsTabContent() {
   // Parametric Material Builder state (separates Type, Color, and Type-Specific Specs)
   const [builderType, setBuilderType] = useState<MaterialCategory>('tile');
   const [builderName, setBuilderName] = useState('');
+  const [builderBasedOn, setBuilderBasedOn] = useState<string | null>(null);
+  const [builderSource, setBuilderSource] = useState<MaterialSource>('procedural');
+  const [builderDiffuseUrl, setBuilderDiffuseUrl] = useState<string | undefined>(undefined);
+  const [builderNormalUrl, setBuilderNormalUrl] = useState<string | undefined>(undefined);
+  const [builderRoughnessUrl, setBuilderRoughnessUrl] = useState<string | undefined>(undefined);
+  const [builderAccentHex, setBuilderAccentHex] = useState<string | undefined>(undefined);
   const [builderColorHex, setBuilderColorHex] = useState('#DDD3C2');
   const [builderColorName, setBuilderColorName] = useState('Travertine Sand');
   const [builderWCm, setBuilderWCm] = useState('60');
@@ -210,6 +217,36 @@ export function MaterialsTabContent() {
   const activeSpec =
     MATERIAL_TYPE_SPECS.find((t) => t.category === builderType) ?? MATERIAL_TYPE_SPECS[0]!;
 
+  function clearBuilderClone() {
+    setBuilderBasedOn(null);
+    setBuilderSource('procedural');
+    setBuilderDiffuseUrl(undefined);
+    setBuilderNormalUrl(undefined);
+    setBuilderRoughnessUrl(undefined);
+    setBuilderAccentHex(undefined);
+  }
+
+  function startBuilderFromMaterial(pack: MaterialPack) {
+    const matchedSpec =
+      MATERIAL_TYPE_SPECS.find((t) => t.category === pack.category) ?? MATERIAL_TYPE_SPECS[0]!;
+    setBuilderType(matchedSpec.category);
+    setBuilderName(`${pack.name} Copy`);
+    setBuilderBasedOn(pack.name);
+    setBuilderSource(pack.diffuseUrl ? pack.source : 'procedural');
+    setBuilderDiffuseUrl(pack.diffuseUrl);
+    setBuilderNormalUrl(pack.normalUrl);
+    setBuilderRoughnessUrl(pack.roughnessUrl);
+    setBuilderAccentHex(pack.accentHex);
+    setBuilderColorHex(pack.colorHex);
+    setBuilderColorName(pack.name);
+    setBuilderWCm(String(Math.round(pack.tileWidthMm / 10)));
+    setBuilderHCm(String(Math.round(pack.tileHeightMm / 10)));
+    setBuilderGroutMm(pack.groutWidthMm);
+    setBuilderGroutHex(pack.groutColorHex);
+    setBuilderRoughness(pack.roughness);
+    setSubTab('builder');
+  }
+
   function handleSelectBuilderType(cat: MaterialCategory) {
     const spec = MATERIAL_TYPE_SPECS.find((t) => t.category === cat);
     if (!spec) return;
@@ -218,7 +255,7 @@ export function MaterialsTabContent() {
     setBuilderHCm(String(spec.defaultHCm));
     setBuilderGroutMm(spec.defaultGroutMm);
     setBuilderRoughness(spec.defaultRoughness);
-    if (spec.swatches[0]) {
+    if (spec.swatches[0] && !builderBasedOn) {
       setBuilderColorHex(spec.swatches[0].hex);
       setBuilderColorName(spec.swatches[0].name);
     }
@@ -284,18 +321,23 @@ export function MaterialsTabContent() {
         {
           name: finalName,
           category: activeSpec.category,
-          source: 'procedural',
+          source: builderDiffuseUrl ? builderSource : 'procedural',
           colorHex: builderColorHex,
+          accentHex: builderAccentHex,
           roughness: builderRoughness,
           metalness: 0.02,
           tileWidthMm: wMm,
           tileHeightMm: hMm,
           groutWidthMm: activeSpec.hasGrout ? builderGroutMm : 0,
           groutColorHex: builderGroutHex,
+          diffuseUrl: builderDiffuseUrl,
+          normalUrl: builderNormalUrl,
+          roughnessUrl: builderRoughnessUrl,
         },
         true,
       );
       setBuilderName('');
+      clearBuilderClone();
       setSubTab('mine');
     } finally {
       setCreatingCustom(false);
@@ -329,33 +371,46 @@ export function MaterialsTabContent() {
               <Check className="h-2.5 w-2.5" />
             </span>
           )}
-          {!pack.isBuiltIn && (
-            <div className="absolute left-1 top-1 hidden group-hover:flex items-center gap-0.5">
-              <button
-                type="button"
-                title="Rename material"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  setRenamingId(pack.id);
-                  setRenameDraft(pack.name);
-                }}
-                className="flex h-5 w-5 items-center justify-center rounded bg-black/60 text-white hover:bg-[#2F5FD0]"
-              >
-                <Pencil className="h-2.5 w-2.5" />
-              </button>
-              <button
-                type="button"
-                title="Delete material"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  void deleteMaterial(pack.id);
-                }}
-                className="flex h-5 w-5 items-center justify-center rounded bg-black/60 text-white hover:bg-red-600"
-              >
-                <Trash2 className="h-2.5 w-2.5" />
-              </button>
-            </div>
-          )}
+          <div className="absolute left-1 top-1 hidden group-hover:flex items-center gap-0.5">
+            <button
+              type="button"
+              title="Copy to Builder (edit size, grout, or color)"
+              onClick={(e) => {
+                e.stopPropagation();
+                startBuilderFromMaterial(pack);
+              }}
+              className="flex h-5 w-5 items-center justify-center rounded bg-black/60 text-white hover:bg-[#2F5FD0]"
+            >
+              <Copy className="h-2.5 w-2.5" />
+            </button>
+            {!pack.isBuiltIn && (
+              <>
+                <button
+                  type="button"
+                  title="Rename material"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setRenamingId(pack.id);
+                    setRenameDraft(pack.name);
+                  }}
+                  className="flex h-5 w-5 items-center justify-center rounded bg-black/60 text-white hover:bg-[#2F5FD0]"
+                >
+                  <Pencil className="h-2.5 w-2.5" />
+                </button>
+                <button
+                  type="button"
+                  title="Delete material"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    void deleteMaterial(pack.id);
+                  }}
+                  className="flex h-5 w-5 items-center justify-center rounded bg-black/60 text-white hover:bg-red-600"
+                >
+                  <Trash2 className="h-2.5 w-2.5" />
+                </button>
+              </>
+            )}
+          </div>
         </div>
         {isRenaming ? (
           <form
@@ -509,6 +564,23 @@ export function MaterialsTabContent() {
       <div className="flex-1 overflow-y-auto p-2.5">
         {subTab === 'builder' ? (
           <div className="space-y-3">
+            {builderBasedOn && (
+              <div className="flex items-center justify-between gap-2 rounded-md border border-[#2F5FD0]/30 bg-[#EDF2FA] px-2 py-1.5 text-[10.5px]">
+                <span className="truncate text-[#2F5FD0]">
+                  Based on: <strong className="font-semibold">{builderBasedOn}</strong>
+                  {builderDiffuseUrl ? ' (photo texture kept)' : ''}
+                </span>
+                <button
+                  type="button"
+                  onClick={clearBuilderClone}
+                  className="shrink-0 rounded px-1.5 py-0.5 text-[10px] font-medium text-[#2F5FD0] hover:bg-white/70"
+                  title="Detach from source texture"
+                >
+                  Reset
+                </button>
+              </div>
+            )}
+
             {/* Material Name */}
             <div>
               <label className="mb-1 block text-[10.5px] font-semibold uppercase tracking-wide text-[#57534E]">

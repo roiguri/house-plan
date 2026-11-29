@@ -518,3 +518,194 @@ export function filterFloorToRoom(floor: Floor, room: DetectedRoom): Floor {
     ),
   };
 }
+
+export interface RoomWallFaceTarget {
+  wallId: string;
+  side: 'left' | 'right';
+  startMm?: number;
+  endMm?: number;
+}
+
+export interface RoomFinishTargets {
+  wallFaces: RoomWallFaceTarget[];
+  columnIds: string[];
+}
+
+function subtractIntervals1D(
+  start: number,
+  end: number,
+  blocked: Array<[number, number]>,
+): Array<[number, number]> {
+  let intervals: Array<[number, number]> = [[start, end]];
+  for (const [bStart, bEnd] of blocked) {
+    const next: Array<[number, number]> = [];
+    for (const [iStart, iEnd] of intervals) {
+      if (bEnd <= iStart || bStart >= iEnd) {
+        next.push([iStart, iEnd]);
+      } else {
+        if (bStart > iStart) next.push([iStart, bStart]);
+        if (bEnd < iEnd) next.push([bEnd, iEnd]);
+      }
+    }
+    intervals = next;
+  }
+  return intervals;
+}
+
+/**
+ * Finds every wall face (clipped to the exact sub-span facing this room) and every
+ * structural column belonging to a detected room so room-wide wall/tile finishes
+ * can be applied cleanly without spilling into adjacent rooms.
+ */
+export function findRoomWallAndColumnTargets(
+  room: DetectedRoom,
+  walls: Wall[],
+  columns: Array<{
+    id: string;
+    position: Point2DMm;
+    widthMm: number;
+    depthMm: number;
+    rotationDeg?: number;
+  }> = [],
+): RoomFinishTargets {
+  const wallFaces: RoomWallFaceTarget[] = [];
+
+  for (const w of walls) {
+    const dx = w.end.x - w.start.x;
+    const dz = w.end.z - w.start.z;
+    const wLen = Math.hypot(dx, dz);
+    if (wLen < 30) continue;
+
+    const ux = dx / wLen;
+    const uz = dz / wLen;
+    // Matches wallLeftNormal: { x: dir.z, z: -dir.x }
+    const leftNx = uz;
+    const leftNz = -ux;
+    const halfThick = w.thicknessMm * 0.5;
+
+    for (const side of ['left', 'right'] as const) {
+      const sign = side === 'left' ? 1 : -1;
+      const snx = leftNx * sign;
+      const snz = leftNz * sign;
+
+      const blocked: Array<[number, number]> = [];
+      const splitPoints: number[] = [];
+
+      for (const other of walls) {
+        if (other.id === w.id) continue;
+        const oDx = other.end.x - other.start.x;
+        const oDz = other.end.z - other.start.z;
+        const oLen = Math.hypot(oDx, oDz);
+        if (oLen < 1) continue;
+
+        const oUx = oDx / oLen;
+        const oUz = oDz / oLen;
+        const crossMag = Math.abs(ux * oUz - uz * oUx);
+        if (crossMag < 0.15) continue;
+
+        const sDx = other.start.x - w.start.x;
+        const sDz = other.start.z - w.start.z;
+        const eDx = other.end.x - w.start.x;
+        const eDz = other.end.z - w.start.z;
+
+        const u1 = sDx * ux + sDz * uz;
+        const v1 = sDx * snx + sDz * snz;
+        const u2 = eDx * ux + eDz * uz;
+        const v2 = eDx * snx + eDz * snz;
+
+        const touchTol = halfThick + other.thicknessMm * 0.5 + 30;
+        const denom = v2 - v1;
+        const tSeg = Math.abs(denom) > 1e-6 ? Math.max(0, Math.min(1, -v1 / denom)) : 0.5;
+        const uHit = u1 + tSeg * (u2 - u1);
+        const vHit = v1 + tSeg * (v2 - v1);
+
+        if (Math.abs(vHit) > touchTol) continue;
+        if (uHit < -touchTol || uHit > wLen + touchTol) continue;
+
+        const halfProj = Math.min(
+          other.thicknessMm * 1.5,
+          (other.thicknessMm * 0.5) / Math.max(0.35, crossMag),
+        );
+
+        const protrudesIntoThisSide = v1 > halfThick + 12 || v2 > halfThick + 12;
+        if (protrudesIntoThisSide) {
+          blocked.push([uHit - halfProj, uHit + halfProj]);
+        } else if (uHit > halfThick + 40 && uHit < wLen - halfThick - 40) {
+          splitPoints.push(uHit);
+        }
+      }
+
+      const baseIntervals = subtractIntervals1D(0, wLen, blocked);
+      const sortedSplits = [...splitPoints].sort((a, b) => a - b);
+
+      const finalIntervals: Array<[number, number]> = [];
+      for (const [a, b] of baseIntervals) {
+        let cur = a;
+        for (const sp of sortedSplits) {
+          if (sp > cur + 20 && sp < b - 20) {
+            finalIntervals.push([cur, sp]);
+            cur = sp;
+          }
+        }
+        finalIntervals.push([cur, b]);
+      }
+
+      // Merge contiguous intervals that both probe inside this room
+      const matched: Array<[number, number]> = [];
+      for (const [segStart, segEnd] of finalIntervals) {
+        if (segEnd - segStart < 30) continue;
+        const midT = (segStart + segEnd) * 0.5;
+        const probeDist = halfThick + 45;
+        const probePt: Point2DMm = {
+          x: Math.round(w.start.x + ux * midT + snx * probeDist),
+          z: Math.round(w.start.z + uz * midT + snz * probeDist),
+        };
+        if (!isPointInRoom(probePt, room.polygon)) continue;
+        const prev = matched[matched.length - 1];
+        if (prev && Math.abs(prev[1] - segStart) < 25) {
+          prev[1] = segEnd;
+        } else {
+          matched.push([segStart, segEnd]);
+        }
+      }
+
+      for (const [segStart, segEnd] of matched) {
+        const startMm = Math.max(0, Math.round(segStart));
+        const endMm = Math.min(Math.round(wLen), Math.round(segEnd));
+        if (endMm - startMm < 30) continue;
+        const isFullWall = startMm <= w.thicknessMm + 30 && endMm >= Math.round(wLen) - w.thicknessMm - 30;
+        wallFaces.push({
+          wallId: w.id,
+          side,
+          ...(isFullWall ? {} : { startMm, endMm }),
+        });
+      }
+    }
+  }
+
+  const columnIds: string[] = [];
+  for (const col of columns) {
+    const rad = ((col.rotationDeg ?? 0) * Math.PI) / 180;
+    const cos = Math.cos(rad);
+    const sin = Math.sin(rad);
+    const hw = col.widthMm * 0.5;
+    const hd = col.depthMm * 0.5;
+    const localToWorld = (lx: number, lz: number): Point2DMm => ({
+      x: Math.round(col.position.x + lx * cos + lz * sin),
+      z: Math.round(col.position.z - lx * sin + lz * cos),
+    });
+
+    const probes: Point2DMm[] = [
+      col.position,
+      localToWorld(0, hd + 35),
+      localToWorld(0, -(hd + 35)),
+      localToWorld(hw + 35, 0),
+      localToWorld(-(hw + 35), 0),
+    ];
+    if (probes.some((p) => isPointInRoom(p, room.polygon))) {
+      columnIds.push(col.id);
+    }
+  }
+
+  return { wallFaces, columnIds };
+}

@@ -83,6 +83,11 @@ export function RightInspector() {
   );
 
   const [roomNameDraft, setRoomNameDraft] = useState('');
+  const [roomZoneMaterialId, setRoomZoneMaterialId] = useState('');
+  const [roomZoneFromMm, setRoomZoneFromMm] = useState(0);
+  const [roomZoneToMm, setRoomZoneToMm] = useState(2100);
+  const applyRoomWallFinishZone = useEditorStore((s) => s.applyRoomWallFinishZone);
+  const clearRoomWallFinishZones = useEditorStore((s) => s.clearRoomWallFinishZones);
   const [matchingDoorPhoto, setMatchingDoorPhoto] = useState(false);
   const [doorAiHint, setDoorAiHint] = useState('');
   const [savingDoorPreset, setSavingDoorPreset] = useState(false);
@@ -111,9 +116,27 @@ export function RightInspector() {
   const selectedRoomForDraft =
     selection?.kind === 'room' ? rooms.find((r) => r.id === selection.id) ?? null : null;
 
+  const selectedRoomId = selectedRoomForDraft?.id ?? null;
+  const selectedRoomName = selectedRoomForDraft?.name ?? '';
+
   useEffect(() => {
-    setRoomNameDraft(selectedRoomForDraft?.name ?? '');
-  }, [selectedRoomForDraft?.id, selectedRoomForDraft?.name]);
+    setRoomNameDraft(selectedRoomName);
+    if (!selectedRoomId || !activeFloor) return;
+    const existingWallZone = activeFloor.walls
+      .flatMap((w) => w.finishZones ?? [])
+      .find((z) => z.roomId === selectedRoomId);
+    if (existingWallZone) {
+      setRoomZoneMaterialId(existingWallZone.materialId);
+      setRoomZoneFromMm(existingWallZone.fromHeightMm);
+      setRoomZoneToMm(existingWallZone.toHeightMm);
+    } else {
+      const defaultMat =
+        materials.find((m) => m.category === 'tile' || m.category === 'stone') ?? materials[0];
+      setRoomZoneMaterialId(defaultMat?.id ?? '');
+      setRoomZoneFromMm(0);
+      setRoomZoneToMm(Math.min(2100, activeFloor.ceilingHeightMm));
+    }
+  }, [selectedRoomId, selectedRoomName, activeFloor, materials]);
 
   // CRITICAL UX INVARIANT: Contextual Right Inspector is hidden completely when nothing is selected!
   if (!project || !activeFloor || !selection) {
@@ -2391,6 +2414,121 @@ export function RightInspector() {
                       ))}
                     </div>
                   </div>
+
+                  {/* Per-Room Wall & Pillar Tile / Finish Zone */}
+                  {(() => {
+                    const roomWallZones = activeFloor.walls.flatMap((w) =>
+                      (w.finishZones ?? []).filter((z) => z.roomId === selectedRoom.id),
+                    );
+                    const roomColZones = (activeFloor.columns ?? []).flatMap((c) =>
+                      (c.finishZones ?? []).filter((z) => z.roomId === selectedRoom.id),
+                    );
+                    const appliedCount = roomWallZones.length + roomColZones.length;
+                    const effectiveMatId =
+                      roomZoneMaterialId ||
+                      materials.find((m) => m.category === 'tile' || m.category === 'stone')?.id ||
+                      materials[0]?.id ||
+                      '';
+                    return (
+                      <div className="space-y-2 border-t border-[#E5E2DC] pt-3">
+                        <div className="flex items-center justify-between">
+                          <span className="text-[11px] font-semibold tracking-[0.06em] text-[#57534E] uppercase">
+                            Room Wall &amp; Pillar Tile
+                          </span>
+                          {appliedCount > 0 && (
+                            <span className="font-mono text-[10px] tabular-nums text-[#2F5FD0]">
+                              {roomWallZones.length}w{roomColZones.length > 0 ? ` · ${roomColZones.length}p` : ''}
+                            </span>
+                          )}
+                        </div>
+                        <select
+                          aria-label="Room wall tile material"
+                          value={effectiveMatId}
+                          onChange={(e) => setRoomZoneMaterialId(e.target.value)}
+                          className="w-full rounded-md border border-[#E5E2DC] bg-[#F7F6F3] px-2 py-1.5 text-[12px] text-[#18181B]"
+                        >
+                          {materials.map((m) => (
+                            <option key={m.id} value={m.id}>
+                              {m.name} ({m.tileWidthMm / 10}×{m.tileHeightMm / 10} cm)
+                            </option>
+                          ))}
+                        </select>
+                        <div className="grid grid-cols-3 gap-1">
+                          {(
+                            [
+                              ['Bath 0–210', 0, Math.min(2100, activeFloor.ceilingHeightMm)],
+                              ['Half 0–120', 0, Math.min(1200, activeFloor.ceilingHeightMm)],
+                              ['Full Height', 0, activeFloor.ceilingHeightMm],
+                            ] as const
+                          ).map(([lbl, fMm, tMm]) => (
+                            <button
+                              key={lbl}
+                              type="button"
+                              onClick={() => {
+                                setRoomZoneFromMm(fMm);
+                                setRoomZoneToMm(tMm);
+                              }}
+                              className={`rounded border py-1 text-[10px] font-medium ${
+                                roomZoneFromMm === fMm && roomZoneToMm === tMm
+                                  ? 'border-[#2F5FD0] bg-[#EDF2FA] text-[#2F5FD0]'
+                                  : 'border-[#E5E2DC] bg-[#F7F6F3] text-[#57534E]'
+                              }`}
+                            >
+                              {lbl}
+                            </button>
+                          ))}
+                        </div>
+                        <div className="grid grid-cols-2 gap-1.5">
+                          <LengthInput
+                            label="From"
+                            valueMm={roomZoneFromMm}
+                            unitSystem={unit}
+                            minMm={0}
+                            maxMm={Math.max(0, roomZoneToMm - 10)}
+                            stepMm={50}
+                            onChangeMm={(mm) => setRoomZoneFromMm(mm)}
+                          />
+                          <LengthInput
+                            label="To"
+                            valueMm={roomZoneToMm}
+                            unitSystem={unit}
+                            minMm={roomZoneFromMm + 10}
+                            maxMm={activeFloor.ceilingHeightMm}
+                            stepMm={50}
+                            onChangeMm={(mm) => setRoomZoneToMm(mm)}
+                          />
+                        </div>
+                        <div className="flex gap-1.5">
+                          <button
+                            type="button"
+                            disabled={!effectiveMatId}
+                            onClick={() =>
+                              applyRoomWallFinishZone(selectedRoom, {
+                                materialId: effectiveMatId,
+                                fromHeightMm: roomZoneFromMm,
+                                toHeightMm: roomZoneToMm,
+                              })
+                            }
+                            className="flex-1 rounded-md bg-[#1C1917] px-2.5 py-1.5 text-[11.5px] font-semibold text-white hover:bg-[#292524] disabled:opacity-45"
+                          >
+                            {appliedCount > 0 ? 'Update Room Walls & Pillars' : 'Apply to Room Walls & Pillars'}
+                          </button>
+                          {appliedCount > 0 && (
+                            <button
+                              type="button"
+                              onClick={() => clearRoomWallFinishZones(selectedRoom.id)}
+                              className="rounded-md border border-[#C83232]/25 bg-[#C83232]/8 px-2.5 py-1.5 text-[11px] font-semibold text-[#C83232] hover:bg-[#C83232]/15"
+                            >
+                              Clear
+                            </button>
+                          )}
+                        </div>
+                        <p className="text-[10.5px] leading-snug text-[#8C877E]">
+                          Applies to every wall face &amp; pillar facing this room (clipped at room corners). You can still edit any individual wall or pillar afterward.
+                        </p>
+                      </div>
+                    );
+                  })()}
                 </div>
               );
             })()}
@@ -2460,6 +2598,147 @@ export function RightInspector() {
                 ))}
               </select>
             </div>
+
+            {/* Partial-height Tile / Finish Zones on Pillar */}
+            <div className="space-y-2 border-t border-[#E5E2DC] pt-3">
+              <div className="flex items-center justify-between">
+                <span className="text-[11px] font-semibold tracking-[0.06em] text-[#57534E] uppercase">
+                  Tile / Finish Zones ({selectedColumn.finishZones?.length ?? 0})
+                </span>
+              </div>
+              <div className="grid grid-cols-2 gap-1.5">
+                <button
+                  type="button"
+                  disabled={isLocked || materials.length === 0}
+                  onClick={() => {
+                    const defaultMat =
+                      materials.find((m) => m.category === 'tile' || m.category === 'stone') ??
+                      materials[0];
+                    if (!defaultMat) return;
+                    const nextZones = [
+                      ...(selectedColumn.finishZones ?? []),
+                      {
+                        id: `cz-${crypto.randomUUID().slice(0, 8)}`,
+                        materialId: defaultMat.id,
+                        fromHeightMm: 0,
+                        toHeightMm: Math.min(2100, selectedColumn.heightMm),
+                      },
+                    ];
+                    updateStructuralColumn(selectedColumn.id, { finishZones: nextZones });
+                  }}
+                  className="rounded-md border border-[#E5E2DC] bg-[#F7F6F3] px-2 py-1 text-[10.5px] font-semibold text-[#18181B] hover:border-[#2F5FD0] hover:text-[#2F5FD0] disabled:opacity-45"
+                >
+                  + Bath Tile (0–210)
+                </button>
+                <button
+                  type="button"
+                  disabled={isLocked || materials.length === 0}
+                  onClick={() => {
+                    const defaultMat =
+                      materials.find((m) => m.category === 'tile' || m.category === 'stone') ??
+                      materials[0];
+                    if (!defaultMat) return;
+                    const nextZones = [
+                      ...(selectedColumn.finishZones ?? []),
+                      {
+                        id: `cz-${crypto.randomUUID().slice(0, 8)}`,
+                        materialId: defaultMat.id,
+                        fromHeightMm: 0,
+                        toHeightMm: Math.min(1200, selectedColumn.heightMm),
+                      },
+                    ];
+                    updateStructuralColumn(selectedColumn.id, { finishZones: nextZones });
+                  }}
+                  className="rounded-md border border-[#E5E2DC] bg-[#F7F6F3] px-2 py-1 text-[10.5px] font-semibold text-[#18181B] hover:border-[#2F5FD0] hover:text-[#2F5FD0] disabled:opacity-45"
+                >
+                  + Wainscot (0–120)
+                </button>
+              </div>
+
+              {(selectedColumn.finishZones ?? []).map((zone) => (
+                <div
+                  key={zone.id}
+                  className="space-y-2 rounded-lg border border-[#E5E2DC] bg-[#F7F6F3] p-2"
+                >
+                  <div className="flex items-center justify-between gap-1.5">
+                    <span className="text-[10.5px] font-semibold text-[#57534E]">
+                      All 4 Faces
+                    </span>
+                    <button
+                      type="button"
+                      disabled={isLocked}
+                      title="Remove finish zone"
+                      onClick={() =>
+                        updateStructuralColumn(selectedColumn.id, {
+                          finishZones: (selectedColumn.finishZones ?? []).filter(
+                            (z) => z.id !== zone.id,
+                          ),
+                        })
+                      }
+                      className="rounded p-1 text-[#8C877E] hover:bg-[#EFECE6] hover:text-[#C83232] disabled:opacity-45"
+                    >
+                      <Trash2 className="h-3 w-3" />
+                    </button>
+                  </div>
+
+                  <select
+                    aria-label="Pillar zone material"
+                    disabled={isLocked}
+                    value={zone.materialId}
+                    onChange={(e) =>
+                      updateStructuralColumn(selectedColumn.id, {
+                        finishZones: (selectedColumn.finishZones ?? []).map((z) =>
+                          z.id === zone.id ? { ...z, materialId: e.target.value } : z,
+                        ),
+                      })
+                    }
+                    className="w-full rounded-md border border-[#E5E2DC] bg-[#FFFFFF] px-2 py-1 text-[11.5px] font-medium text-[#18181B]"
+                  >
+                    {materials.map((m) => (
+                      <option key={m.id} value={m.id}>
+                        {m.name}
+                      </option>
+                    ))}
+                  </select>
+
+                  <div className="grid grid-cols-2 gap-1.5">
+                    <LengthInput
+                      label="From"
+                      valueMm={zone.fromHeightMm}
+                      unitSystem={unit}
+                      minMm={0}
+                      maxMm={Math.max(0, zone.toHeightMm - 10)}
+                      stepMm={50}
+                      disabled={isLocked}
+                      onChangeMm={(mm) =>
+                        updateStructuralColumn(selectedColumn.id, {
+                          finishZones: (selectedColumn.finishZones ?? []).map((z) =>
+                            z.id === zone.id ? { ...z, fromHeightMm: mm } : z,
+                          ),
+                        })
+                      }
+                    />
+                    <LengthInput
+                      label="To"
+                      valueMm={zone.toHeightMm}
+                      unitSystem={unit}
+                      minMm={zone.fromHeightMm + 10}
+                      maxMm={selectedColumn.heightMm}
+                      stepMm={50}
+                      disabled={isLocked}
+                      onChangeMm={(mm) =>
+                        updateStructuralColumn(selectedColumn.id, {
+                          finishZones: (selectedColumn.finishZones ?? []).map((z) =>
+                            z.id === zone.id ? { ...z, toHeightMm: mm } : z,
+                          ),
+                        })
+                      }
+                    />
+                  </div>
+                </div>
+              ))}
+            </div>
+
             <div className="flex items-center justify-between gap-2">
               <span className="text-[12px] font-medium text-[#57534E]">Baseboard</span>
               <div className="flex rounded-md border border-[#E5E2DC] bg-[#F7F6F3] p-0.5">

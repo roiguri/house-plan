@@ -4,6 +4,7 @@ import {
   createDefaultFloor,
   createPlacedItemFromCatalog,
   ensureProjectVariants,
+  findRoomWallAndColumnTargets,
   formatFloorName,
   getActiveVariant,
   getFloorPlacedItems,
@@ -18,10 +19,12 @@ import {
   type AutoTraceWallsProposal,
   type BlueprintUnderlay,
   type CatalogItem,
+  type ColumnFinishZone,
   type CreateCatalogItemInput,
   type CreateDoorPresetInput,
   type CreateMaterialPackInput,
   type CreateWindowPresetInput,
+  type DetectedRoom,
   type DoorPreset,
   type DroppedCeilingZone,
   type Floor,
@@ -430,6 +433,11 @@ export interface EditorState {
     patch: Partial<Omit<WallFinishZone, 'id'>>,
   ) => void;
   deleteWallFinishZone: (wallId: string, zoneId: string) => void;
+  applyRoomWallFinishZone: (
+    room: DetectedRoom,
+    zone: { materialId: string; fromHeightMm: number; toHeightMm: number },
+  ) => void;
+  clearRoomWallFinishZones: (roomId: string) => void;
   moveWallEndpoint: (wallId: string, endpoint: 'start' | 'end', nextPoint: Point2DMm, pushHistory?: boolean) => void;
   deleteWall: (wallId: string) => void;
 
@@ -1314,6 +1322,92 @@ export const useEditorStore = create<EditorState>((set, get) => ({
             toHeightMm: Math.max(50, Math.min(w.heightMm, Math.round(zone.toHeightMm))),
           };
           return { ...w, finishZones: [...(w.finishZones ?? []), nextZone] };
+        }),
+      })),
+    );
+  },
+
+  applyRoomWallFinishZone(room, zone) {
+    let wallFaceCount = 0;
+    let columnCount = 0;
+    get().mutateProject((p) =>
+      updateActiveFloorInProject(p, (floor) => {
+        const targets = findRoomWallAndColumnTargets(room, floor.walls, floor.columns ?? []);
+        wallFaceCount = targets.wallFaces.length;
+        columnCount = targets.columnIds.length;
+
+        const targetsByWall = new Map<string, typeof targets.wallFaces>();
+        for (const t of targets.wallFaces) {
+          const list = targetsByWall.get(t.wallId) ?? [];
+          list.push(t);
+          targetsByWall.set(t.wallId, list);
+        }
+        const colIdSet = new Set(targets.columnIds);
+
+        return {
+          ...floor,
+          walls: floor.walls.map((w) => {
+            const existing = (w.finishZones ?? []).filter((z) => z.roomId !== room.id);
+            const wallTargets = targetsByWall.get(w.id);
+            if (!wallTargets || wallTargets.length === 0) {
+              return existing.length === (w.finishZones ?? []).length
+                ? w
+                : { ...w, finishZones: existing };
+            }
+            const nextFrom = Math.max(0, Math.min(w.heightMm - 20, Math.round(zone.fromHeightMm)));
+            const nextTo = Math.max(nextFrom + 20, Math.min(w.heightMm, Math.round(zone.toHeightMm)));
+            const added: WallFinishZone[] = wallTargets.map((t) => ({
+              id: makeId('wzone'),
+              side: t.side,
+              materialId: zone.materialId,
+              fromHeightMm: nextFrom,
+              toHeightMm: nextTo,
+              ...(t.startMm !== undefined ? { startMm: t.startMm } : {}),
+              ...(t.endMm !== undefined ? { endMm: t.endMm } : {}),
+              roomId: room.id,
+            }));
+            return { ...w, finishZones: [...existing, ...added] };
+          }),
+          columns: (floor.columns ?? []).map((col) => {
+            const existing = (col.finishZones ?? []).filter((z) => z.roomId !== room.id);
+            if (!colIdSet.has(col.id)) {
+              return existing.length === (col.finishZones ?? []).length
+                ? col
+                : { ...col, finishZones: existing };
+            }
+            const nextFrom = Math.max(0, Math.min(col.heightMm - 20, Math.round(zone.fromHeightMm)));
+            const nextTo = Math.max(nextFrom + 20, Math.min(col.heightMm, Math.round(zone.toHeightMm)));
+            const added: ColumnFinishZone = {
+              id: makeId('czone'),
+              materialId: zone.materialId,
+              fromHeightMm: nextFrom,
+              toHeightMm: nextTo,
+              roomId: room.id,
+            };
+            return { ...col, finishZones: [...existing, added] };
+          }),
+        };
+      }),
+    );
+    get().pushToast(
+      'success',
+      `Applied finish to ${wallFaceCount} wall face${wallFaceCount === 1 ? '' : 's'}${
+        columnCount > 0 ? ` & ${columnCount} pillar${columnCount === 1 ? '' : 's'}` : ''
+      } in ${room.name}.`,
+    );
+  },
+
+  clearRoomWallFinishZones(roomId) {
+    get().mutateProject((p) =>
+      updateActiveFloorInProject(p, (floor) => ({
+        ...floor,
+        walls: floor.walls.map((w) => {
+          if (!w.finishZones?.some((z) => z.roomId === roomId)) return w;
+          return { ...w, finishZones: w.finishZones.filter((z) => z.roomId !== roomId) };
+        }),
+        columns: (floor.columns ?? []).map((col) => {
+          if (!col.finishZones?.some((z) => z.roomId === roomId)) return col;
+          return { ...col, finishZones: col.finishZones.filter((z) => z.roomId !== roomId) };
         }),
       })),
     );

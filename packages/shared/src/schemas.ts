@@ -38,6 +38,7 @@ export const WallFinishZoneSchema = z.object({
   toHeightMm: z.number().int().min(10).max(8000),
   startMm: z.number().int().min(0).optional(),
   endMm: z.number().int().min(10).optional(),
+  roomId: z.string().min(1).optional(),
 });
 export type WallFinishZone = z.infer<typeof WallFinishZoneSchema>;
 
@@ -295,6 +296,15 @@ export const DroppedCeilingZoneSchema = z.object({
 });
 export type DroppedCeilingZone = z.infer<typeof DroppedCeilingZoneSchema>;
 
+export const ColumnFinishZoneSchema = z.object({
+  id: z.string().min(1),
+  materialId: z.string().min(1),
+  fromHeightMm: z.number().int().min(0).max(8000),
+  toHeightMm: z.number().int().min(10).max(8000),
+  roomId: z.string().min(1).optional(),
+});
+export type ColumnFinishZone = z.infer<typeof ColumnFinishZoneSchema>;
+
 export const StructuralColumnSchema = z.object({
   id: z.string().min(1),
   position: Point2DMmSchema,
@@ -303,6 +313,7 @@ export const StructuralColumnSchema = z.object({
   heightMm: PositiveIntMmSchema,
   rotationDeg: z.number().finite().default(0),
   materialId: z.string().min(1).optional(),
+  finishZones: z.array(ColumnFinishZoneSchema).optional(),
   label: z.string().max(60).optional(),
   baseboardEnabled: z.boolean().optional(),
   locked: z.boolean().optional(),

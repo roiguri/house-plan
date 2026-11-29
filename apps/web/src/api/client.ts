@@ -239,6 +239,7 @@ export const apiClient = {
     itemName: string;
     recipe?: string;
     mode?: CleanExtractMode;
+    targetFace?: 'front' | 'right' | 'left' | 'top' | 'back';
     bboxNorm?: NormalizedBBox2D;
     occlusionNote?: string;
     widthMm?: number;

@@ -28,7 +28,7 @@ import { CatalogThumbnail } from './CatalogThumbnail';
 import { FacePhotoMapper, SingleSurfacePhotoMapper } from './FacePhotoMapper';
 import { Mobile3DViewer } from './Mobile3DViewer';
 
-type FurnitureStep = 'pick' | 'select_box' | 'preview';
+type FurnitureStep = 'pick' | 'select_box' | 'strategy' | 'preview';
 
 export function MobileCompanionApp() {
   const pushToast = useEditorStore((s) => s.pushToast);
@@ -48,6 +48,7 @@ export function MobileCompanionApp() {
   const [detectedItems, setDetectedItems] = useState<DetectedSceneItem[]>([]);
   const [selectedBoxIndex, setSelectedBoxIndex] = useState(0);
   const [proposal, setProposal] = useState<VisionItemProposal | null>(null);
+  const [mountTypeOverride, setMountTypeOverride] = useState<'floor' | 'wall' | 'surface'>('floor');
   const [previewMapperTab, setPreviewMapperTab] = useState<'none' | 'surface' | 'faces'>('none');
   const [customPhotoTextureUrl, setCustomPhotoTextureUrl] = useState<string | undefined>(undefined);
   const [faceTextures, setFaceTextures] = useState<FaceTextures>({});
@@ -157,10 +158,14 @@ export function MobileCompanionApp() {
       });
       setProposal(extracted);
       setLabel(extracted.name);
+      setMountTypeOverride(extracted.mountType);
       setWidthCmStr(String(Math.round(extracted.widthMm / 10)));
       setDepthCmStr(String(Math.round(extracted.depthMm / 10)));
       setHeightCmStr(String(Math.round(extracted.heightMm / 10)));
-      setFurnitureStep('preview');
+      setPreviewMapperTab(
+        extracted.recommendedMode === 'photo_mapped' ? 'surface' : 'none',
+      );
+      setFurnitureStep('strategy');
     } catch (err) {
       pushToast('error', err instanceof Error ? err.message : 'Preview extraction failed.');
     } finally {
@@ -194,8 +199,11 @@ export function MobileCompanionApp() {
         widthMm,
         depthMm,
         heightMm,
-        mountType: proposal.mountType,
-        defaultElevationMm: proposal.defaultElevationMm,
+        mountType: mountTypeOverride,
+        defaultElevationMm:
+          mountTypeOverride === 'wall'
+            ? proposal.defaultElevationMm || 1450
+            : proposal.defaultElevationMm,
         primaryColor: proposal.primaryColor,
         accentColor: proposal.accentColor,
         materialSpec: proposal.materialSpec,
@@ -427,6 +435,12 @@ export function MobileCompanionApp() {
                     ))}
                   </div>
 
+                  {detectedItems[selectedBoxIndex]?.isOccluded && (
+                    <div className="rounded-lg border border-[#B45309]/30 bg-[#FEF3C7]/70 px-2.5 py-1.5 text-[11px] font-medium text-[#92400E]">
+                      Obstruction detected: {detectedItems[selectedBoxIndex]?.occlusionNote ?? 'Partially blocked — you can AI-clean it in Step 2.'}
+                    </div>
+                  )}
+
                   <button
                     type="button"
                     disabled={Boolean(busyMessage)}
@@ -438,40 +452,68 @@ export function MobileCompanionApp() {
                     ) : (
                       <Sparkles className="h-4 w-4" />
                     )}
-                    <span>{busyMessage ?? 'Extract & Preview 3D'}</span>
+                    <span>{busyMessage ?? 'Step 2: Choose 3D / Clean Textures →'}</span>
                   </button>
                 </div>
-              ) : kind === 'furniture_photo' && furnitureStep === 'preview' && proposal && previewSpec ? (
-                /* FURNITURE STEP 3: Preview Result, Name, Edit Dims & Approve/Discard */
+              ) : kind === 'furniture_photo' && furnitureStep === 'strategy' && proposal && previewSpec ? (
+                /* PHASE 2: Choose Build Mode & AI De-Occlude / Map Textures */
                 <div className="space-y-3">
-                  <div className="flex items-center justify-between">
-                    <span className="text-[12px] font-semibold text-[#1E7F5C]">
-                      Preview Ready · Review before saving
-                    </span>
+                  {/* 3-Step Pipeline Indicator */}
+                  <div className="grid grid-cols-3 gap-1 text-center text-[10px] font-semibold">
                     <button
                       type="button"
                       onClick={() => setFurnitureStep('select_box')}
-                      className="inline-flex items-center gap-1 text-[11px] font-medium text-[#2F5FD0]"
+                      className="rounded-md bg-[#EFECE6] py-1 text-[#57534E]"
                     >
-                      <RotateCcw className="h-3 w-3" /> Pick Other
+                      1. Detect
+                    </button>
+                    <div className="rounded-md bg-[#2F5FD0] py-1 text-white">
+                      2. Textures &amp; 3D
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setFurnitureStep('preview')}
+                      className="rounded-md bg-[#EFECE6] py-1 text-[#57534E]"
+                    >
+                      3. Specs &amp; Save
                     </button>
                   </div>
 
-                  {/* Live 3D Extracted Preview */}
-                  <div className="flex h-44 w-full items-center justify-center rounded-xl border border-[#E5E2DC] bg-[#F7F6F3] p-2">
-                    <CatalogThumbnail
-                      item={previewSpec}
-                      alt={label || proposal.name}
-                      className="h-40 w-40"
-                    />
+                  {/* Live 3D Preview Strip */}
+                  <div className="flex items-center gap-3 rounded-xl border border-[#E5E2DC] bg-[#F7F6F3] p-2.5">
+                    <div className="flex h-24 w-24 shrink-0 items-center justify-center rounded-lg bg-white p-1">
+                      <CatalogThumbnail
+                        item={previewSpec}
+                        alt={label || proposal.name}
+                        className="h-22 w-22"
+                      />
+                    </div>
+                    <div className="min-w-0 flex-1 space-y-1">
+                      <div className="truncate text-[13px] font-semibold text-[#18181B]">
+                        {label || proposal.name}
+                      </div>
+                      <div className="text-[10.5px] text-[#57534E]">
+                        AI suggests:{' '}
+                        <strong className="text-[#1E7F5C]">
+                          {proposal.recommendedMode === 'photo_mapped'
+                            ? 'Clean Photo Surface'
+                            : 'Sculpted 3D Mesh'}
+                        </strong>
+                      </div>
+                      {proposal.isOccluded && (
+                        <div className="text-[10px] font-medium text-[#B45309]">
+                          Obstruction: {proposal.occlusionNote ?? 'Use AI Clean below'}
+                        </div>
+                      )}
+                    </div>
                   </div>
 
-                  {/* Mobile Photo-to-Surface & Per-Face Box Mapper Switcher */}
+                  {/* Pipeline Strategy Switcher */}
                   <div className="grid grid-cols-3 gap-1 rounded-xl border border-[#E5E2DC] bg-[#EFECE6] p-1">
                     {[
-                      { id: 'none' as const, label: 'Auto 3D' },
-                      { id: 'surface' as const, label: 'Rug / Surface' },
-                      { id: 'faces' as const, label: 'Map Box Faces' },
+                      { id: 'none' as const, label: '3D Mesh' },
+                      { id: 'surface' as const, label: 'Flat Surface' },
+                      { id: 'faces' as const, label: 'Box Faces' },
                     ].map((tab) => (
                       <button
                         key={tab.id}
@@ -488,9 +530,33 @@ export function MobileCompanionApp() {
                     ))}
                   </div>
 
+                  {previewMapperTab === 'none' && (
+                    <div className="space-y-2 rounded-xl border border-[#E5E2DC] bg-[#F7F6F3] p-3 text-[11.5px] text-[#57534E]">
+                      <div>
+                        Using Gemini&apos;s sculpted 3D CAD mesh ({proposal.compoundParts?.length ?? 0} parts).
+                        Switch to <strong>Flat Surface</strong> for rugs/artwork or <strong>Box Faces</strong> to AI-extract cabinet/fridge faces.
+                      </div>
+                      <button
+                        type="button"
+                        disabled={Boolean(busyMessage)}
+                        onClick={() => void handleExtractPreview()}
+                        className="inline-flex items-center gap-1 rounded-md border border-[#E5E2DC] bg-white px-2.5 py-1 text-[11px] font-semibold text-[#18181B]"
+                      >
+                        <RotateCcw className="h-3 w-3" /> Regenerate 3D Mesh
+                      </button>
+                    </div>
+                  )}
+
                   {previewMapperTab === 'surface' && (
                     <SingleSurfacePhotoMapper
                       sourcePhotoUrl={uploadedPhotoUrl ?? proposal.sourcePhotoUrl ?? previewUrl ?? undefined}
+                      itemName={label || proposal.name}
+                      recipe={proposal.recipe}
+                      bboxNorm={proposal.bboxNorm ?? detectedItems[selectedBoxIndex]?.bboxNorm}
+                      occlusionNote={proposal.occlusionNote ?? detectedItems[selectedBoxIndex]?.occlusionNote}
+                      widthMm={previewSpec.widthMm}
+                      depthMm={previewSpec.depthMm}
+                      heightMm={previewSpec.heightMm}
                       initialQuad={proposal.surfaceQuadNorm ?? detectedItems[selectedBoxIndex]?.surfaceQuadNorm}
                       aspectRatio={
                         proposal.recipe === 'rug'
@@ -501,7 +567,7 @@ export function MobileCompanionApp() {
                       onApplySurfaceUrl={(url) => {
                         setCustomPhotoTextureUrl(url);
                         setFaceTextures({});
-                        pushToast('success', 'Applied straightened photo surface!');
+                        pushToast('success', 'Applied clean photo surface!');
                       }}
                       onClearSurface={() => setCustomPhotoTextureUrl(undefined)}
                     />
@@ -510,6 +576,10 @@ export function MobileCompanionApp() {
                   {previewMapperTab === 'faces' && (
                     <FacePhotoMapper
                       sourcePhotoUrl={uploadedPhotoUrl ?? proposal.sourcePhotoUrl ?? previewUrl ?? undefined}
+                      itemName={label || proposal.name}
+                      recipe={proposal.recipe}
+                      bboxNorm={proposal.bboxNorm ?? detectedItems[selectedBoxIndex]?.bboxNorm}
+                      occlusionNote={proposal.occlusionNote ?? detectedItems[selectedBoxIndex]?.occlusionNote}
                       widthMm={previewSpec.widthMm}
                       depthMm={previewSpec.depthMm}
                       heightMm={previewSpec.heightMm}
@@ -517,6 +587,71 @@ export function MobileCompanionApp() {
                       onChangeFaceTextures={(next) => setFaceTextures(next)}
                     />
                   )}
+
+                  <button
+                    type="button"
+                    onClick={() => setFurnitureStep('preview')}
+                    className="flex w-full items-center justify-center gap-1.5 rounded-xl bg-[#1C1917] py-2.5 text-[13px] font-semibold text-white"
+                  >
+                    <span>Step 3: Review Specs &amp; Save →</span>
+                  </button>
+                </div>
+              ) : kind === 'furniture_photo' && furnitureStep === 'preview' && proposal && previewSpec ? (
+                /* PHASE 3: Final 3D Preview, Name, Mount Type, Dims & Save/Discard */
+                <div className="space-y-3">
+                  {/* 3-Step Pipeline Indicator */}
+                  <div className="grid grid-cols-3 gap-1 text-center text-[10px] font-semibold">
+                    <button
+                      type="button"
+                      onClick={() => setFurnitureStep('select_box')}
+                      className="rounded-md bg-[#EFECE6] py-1 text-[#57534E]"
+                    >
+                      1. Detect
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setFurnitureStep('strategy')}
+                      className="rounded-md bg-[#EFECE6] py-1 text-[#57534E]"
+                    >
+                      2. Textures &amp; 3D
+                    </button>
+                    <div className="rounded-md bg-[#1E7F5C] py-1 text-white">
+                      3. Specs &amp; Save
+                    </div>
+                  </div>
+
+                  {/* Live 3D Extracted Preview */}
+                  <div className="flex h-44 w-full items-center justify-center rounded-xl border border-[#E5E2DC] bg-[#F7F6F3] p-2">
+                    <CatalogThumbnail
+                      item={previewSpec}
+                      alt={label || proposal.name}
+                      className="h-40 w-40"
+                    />
+                  </div>
+
+                  {/* Mount Type Switcher */}
+                  <div className="grid grid-cols-3 gap-1 rounded-xl border border-[#E5E2DC] bg-[#EFECE6] p-1">
+                    {(
+                      [
+                        ['floor', 'Floor'],
+                        ['wall', 'Wall Mount'],
+                        ['surface', 'Tabletop'],
+                      ] as const
+                    ).map(([mId, mLabel]) => (
+                      <button
+                        key={mId}
+                        type="button"
+                        onClick={() => setMountTypeOverride(mId)}
+                        className={`rounded-lg py-1 text-[11px] font-semibold ${
+                          mountTypeOverride === mId
+                            ? 'bg-white text-[#18181B] shadow-xs'
+                            : 'text-[#57534E]'
+                        }`}
+                      >
+                        {mLabel}
+                      </button>
+                    ))}
+                  </div>
 
                   {/* Editable Item Name */}
                   <div>

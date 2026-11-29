@@ -1747,6 +1747,8 @@ export function CreateCatalogItemModal() {
                   {showFaceMapper && (
                     <FacePhotoMapper
                       sourcePhotoUrl={sourcePhotoUrl}
+                      itemName={name}
+                      recipe={recipe}
                       widthMm={widthMm}
                       depthMm={depthMm}
                       heightMm={heightMm}

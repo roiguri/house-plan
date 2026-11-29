@@ -993,6 +993,7 @@ export async function cleanExtractItemImage(input: {
   itemName: string;
   recipe?: string;
   mode: CleanExtractMode;
+  targetFace?: 'front' | 'right' | 'left' | 'top' | 'back';
   bboxNorm?: NormalizedBBox2D;
   occlusionNote?: string;
   widthMm?: number;
@@ -1029,19 +1030,46 @@ export async function cleanExtractItemImage(input: {
   const bboxDesc = input.bboxNorm
     ? `located inside normalized bounds (xMin=${input.bboxNorm.xMin.toFixed(2)}, yMin=${input.bboxNorm.yMin.toFixed(2)}, xMax=${input.bboxNorm.xMax.toFixed(2)}, yMax=${input.bboxNorm.yMax.toFixed(2)})`
     : 'shown in the photo';
-  const aspectHint =
-    input.recipe === 'rug' && input.widthMm && input.depthMm
-      ? `Target orthographic aspect ratio ${(input.widthMm / Math.max(1, input.depthMm)).toFixed(2)}:1.`
-      : input.widthMm && input.heightMm
-        ? `Target orthographic aspect ratio ${(input.widthMm / Math.max(1, input.heightMm)).toFixed(2)}:1.`
+  const aspectHint = (() => {
+    if (input.targetFace === 'left' || input.targetFace === 'right') {
+      return input.depthMm && input.heightMm
+        ? `Target orthographic aspect ratio ${(input.depthMm / Math.max(1, input.heightMm)).toFixed(2)}:1.`
         : '';
+    }
+    if (input.targetFace === 'top' || input.recipe === 'rug') {
+      return input.widthMm && input.depthMm
+        ? `Target orthographic aspect ratio ${(input.widthMm / Math.max(1, input.depthMm)).toFixed(2)}:1.`
+        : '';
+    }
+    return input.widthMm && input.heightMm
+      ? `Target orthographic aspect ratio ${(input.widthMm / Math.max(1, input.heightMm)).toFixed(2)}:1.`
+      : '';
+  })();
 
-  const orientationDesc =
-    input.recipe === 'rug'
-      ? 'crisp, flat 90-degree orthographic top-down floor rug texture'
-      : input.recipe === 'wall_art' || input.recipe === 'mirror'
-        ? 'crisp, flat 90-degree orthographic front-on artwork/mirror face'
-        : 'crisp, flat 90-degree orthographic front elevation of the furniture front face';
+  const orientationDesc = (() => {
+    if (input.targetFace === 'right') {
+      return 'crisp, flat 90-degree orthographic RIGHT SIDE elevation of ONLY the right side panel of this item';
+    }
+    if (input.targetFace === 'left') {
+      return 'crisp, flat 90-degree orthographic LEFT SIDE elevation of ONLY the left side panel of this item';
+    }
+    if (input.targetFace === 'top') {
+      return 'crisp, flat 90-degree orthographic TOP-DOWN surface of ONLY the top face of this item';
+    }
+    if (input.targetFace === 'back') {
+      return 'crisp, flat 90-degree orthographic BACK elevation of ONLY the rear panel of this item';
+    }
+    if (input.targetFace === 'front') {
+      return 'crisp, flat 90-degree orthographic FRONT elevation of ONLY the front face (doors/drawers/front panel) of this item';
+    }
+    if (input.recipe === 'rug') {
+      return 'crisp, flat 90-degree orthographic top-down floor rug texture';
+    }
+    if (input.recipe === 'wall_art' || input.recipe === 'mirror') {
+      return 'crisp, flat 90-degree orthographic front-on artwork/mirror face';
+    }
+    return 'crisp, flat 90-degree orthographic front elevation of the furniture front face';
+  })();
 
   const prompt =
     input.mode === 'flat_texture'

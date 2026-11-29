@@ -68,6 +68,15 @@ export type WindowMullionStyle = z.infer<typeof WindowMullionStyleSchema>;
 export const WindowGlassTypeSchema = z.enum(['clear', 'frosted', 'tinted']);
 export type WindowGlassType = z.infer<typeof WindowGlassTypeSchema>;
 
+export const WindowCoveringTypeSchema = z.enum([
+  'none',
+  'roller_shutter',
+  'venetian_blinds',
+  'roller_shade',
+  'curtains',
+]);
+export type WindowCoveringType = z.infer<typeof WindowCoveringTypeSchema>;
+
 export const WindowMatchProposalSchema = z.object({
   windowStyle: WindowStyleSchema,
   windowPanelCount: z.number().int().min(1).max(4).default(2),
@@ -76,6 +85,10 @@ export const WindowMatchProposalSchema = z.object({
   frameColorHex: z.string().min(4).max(32),
   sillColorHex: z.string().min(4).max(32).optional(),
   frameThicknessMm: DoorFrameThicknessMmSchema.optional(),
+  windowCoveringType: WindowCoveringTypeSchema.optional(),
+  windowCoveringOpenPct: z.number().int().min(0).max(100).optional(),
+  windowCoveringColorHex: z.string().min(4).max(32).optional(),
+  windowCurtainFloorLength: z.boolean().optional(),
   reasoning: z.string().max(300).optional(),
   provider: z.enum(['gemini', 'mock']).default('gemini'),
 });
@@ -91,6 +104,10 @@ export const WindowPresetSchema = z.object({
   frameColorHex: z.string().min(4).max(32).default('#4B4843'),
   sillColorHex: z.string().min(4).max(32).optional(),
   frameThicknessMm: DoorFrameThicknessMmSchema.optional(),
+  windowCoveringType: WindowCoveringTypeSchema.optional(),
+  windowCoveringOpenPct: z.number().int().min(0).max(100).optional(),
+  windowCoveringColorHex: z.string().min(4).max(32).optional(),
+  windowCurtainFloorLength: z.boolean().optional(),
   widthMm: PositiveIntMmSchema.optional(),
   heightMm: PositiveIntMmSchema.optional(),
   sillHeightMm: z.number().int().nonnegative().optional(),
@@ -160,6 +177,10 @@ export const OpeningSchema = z.object({
   windowMullionStyle: WindowMullionStyleSchema.optional(),
   windowGlassType: WindowGlassTypeSchema.optional(),
   sillColorHex: z.string().min(4).max(32).optional(),
+  windowCoveringType: WindowCoveringTypeSchema.optional(),
+  windowCoveringOpenPct: z.number().int().min(0).max(100).optional(),
+  windowCoveringColorHex: z.string().min(4).max(32).optional(),
+  windowCurtainFloorLength: z.boolean().optional(),
   isOpen: z.boolean().optional(),
   locked: z.boolean().optional(),
 });

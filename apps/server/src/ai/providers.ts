@@ -1674,12 +1674,15 @@ export async function matchWindowFromPhoto(input: {
       frameColorHex: '#3A3835',
       sillColorHex: '#E6E1D8',
       frameThicknessMm: 40,
-      reasoning: 'Mock window match (offline mode).',
+      windowCoveringType: 'roller_shutter',
+      windowCoveringOpenPct: 60,
+      windowCoveringColorHex: '#E4DDD2',
+      reasoning: 'Mock window match with roller shutter (offline mode).',
       provider: 'mock',
     });
   }
 
-  const prompt = `Analyze this photo of an architectural window. Return strictly valid JSON matching:
+  const prompt = `Analyze this photo of an architectural window (including any shutters, blinds, shades, or curtains). Return strictly valid JSON matching:
 {
   "windowStyle": "fixed" | "sliding" | "casement" | "awning",
   "windowPanelCount": integer (1, 2, 3, or 4 — number of sliding wings or casement leaves),
@@ -1688,12 +1691,17 @@ export async function matchWindowFromPhoto(input: {
   "frameColorHex": "#RRGGBB" (dominant hex color of the aluminum/wood/PVC window frame),
   "sillColorHex": "#RRGGBB" | null (dominant hex color of the bottom window sill if visible),
   "frameThicknessMm": integer | null (estimated outer frame profile width in mm, typically 30-75),
+  "windowCoveringType": "none" | "roller_shutter" | "venetian_blinds" | "roller_shade" | "curtains",
+  "windowCoveringOpenPct": integer | null (0 = fully closed, 50 = half open, 100 = fully open/retracted),
+  "windowCoveringColorHex": "#RRGGBB" | null (dominant hex color of the shutter, blinds, shade, or curtains),
+  "windowCurtainFloorLength": boolean | null (true if curtains extend down toward the floor, false if they stop at the sill),
   "reasoning": string (brief 1-sentence summary)
 }
 Rules:
 - Use "sliding" for horizontal track sliding windows (with windowPanelCount 2, 3, or 4), "casement" for side-hinged swing windows (1 or 2), "awning" for top/bottom tilt-open windows, and "fixed" for non-opening picture windows.
 - Use "frosted" for translucent/privacy bathroom glass, "tinted" for dark/solar glass, and "clear" for normal transparent glass.
-- Use "grid" for French/Georgian divided-lite bars, "center" for a single cross/center bar, and "none" for clean uninterrupted glass panes.`;
+- Use "grid" for French/Georgian divided-lite bars, "center" for a single cross/center bar, and "none" for clean uninterrupted glass panes.
+- Use "roller_shutter" for exterior/recessed horizontal aluminum roll-down shutters (tris), "venetian_blinds" for interior horizontal slatted blinds, "roller_shade" for smooth fabric roll-down blinds, "curtains" for hanging fabric drapes, or "none" if uncovered.`;
 
   const raw = await callGeminiJson(prompt, {
     buffer: input.imageBuffer,
@@ -1715,6 +1723,17 @@ Rules:
     frameThicknessMm:
       typeof obj.frameThicknessMm === 'number' && Number.isFinite(obj.frameThicknessMm)
         ? Math.max(0, Math.min(120, Math.round(obj.frameThicknessMm)))
+        : undefined,
+    windowCoveringType: obj.windowCoveringType ?? 'none',
+    windowCoveringOpenPct:
+      typeof obj.windowCoveringOpenPct === 'number' && Number.isFinite(obj.windowCoveringOpenPct)
+        ? Math.max(0, Math.min(100, Math.round(obj.windowCoveringOpenPct)))
+        : undefined,
+    windowCoveringColorHex:
+      typeof obj.windowCoveringColorHex === 'string' ? obj.windowCoveringColorHex : undefined,
+    windowCurtainFloorLength:
+      typeof obj.windowCurtainFloorLength === 'boolean'
+        ? obj.windowCurtainFloorLength
         : undefined,
     reasoning: typeof obj.reasoning === 'string' ? obj.reasoning.slice(0, 280) : undefined,
     provider: 'gemini',

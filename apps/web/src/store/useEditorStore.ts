@@ -368,6 +368,10 @@ export interface EditorState {
         | 'windowMullionStyle'
         | 'windowGlassType'
         | 'sillColorHex'
+        | 'windowCoveringType'
+        | 'windowCoveringOpenPct'
+        | 'windowCoveringColorHex'
+        | 'windowCurtainFloorLength'
         | 'isOpen'
         | 'locked'
       >
@@ -399,6 +403,10 @@ export interface EditorState {
         | 'frameColorHex'
         | 'sillColorHex'
         | 'frameThicknessMm'
+        | 'windowCoveringType'
+        | 'windowCoveringOpenPct'
+        | 'windowCoveringColorHex'
+        | 'windowCurtainFloorLength'
       >
     >,
   ) => void;
@@ -1247,16 +1255,32 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   },
 
   updateOpening(openingId, patch) {
-    const isPureOpenToggle = patch.isOpen !== undefined && Object.keys(patch).length === 1;
-    if (isPureOpenToggle && get().readOnlyMode) {
-      // Allow interactive door open/close during View-Only tours without modifying saved layout
+    const patchKeys = Object.keys(patch);
+    const isPureLiveInteractiveToggle =
+      patchKeys.length === 1 &&
+      (patch.isOpen !== undefined || patch.windowCoveringOpenPct !== undefined);
+    if (isPureLiveInteractiveToggle && get().readOnlyMode) {
+      // Allow interactive door/window/shutter open/close during View-Only tours without modifying saved layout
       set((s) => {
         if (!s.project) return s;
         return {
           project: updateActiveFloorInProject(s.project, (floor) => ({
             ...floor,
             openings: floor.openings.map((o) =>
-              o.id === openingId ? { ...o, isOpen: patch.isOpen } : o,
+              o.id === openingId
+                ? {
+                    ...o,
+                    ...(patch.isOpen !== undefined ? { isOpen: patch.isOpen } : {}),
+                    ...(patch.windowCoveringOpenPct !== undefined
+                      ? {
+                          windowCoveringOpenPct: Math.max(
+                            0,
+                            Math.min(100, Math.round(patch.windowCoveringOpenPct)),
+                          ),
+                        }
+                      : {}),
+                  }
+                : o,
             ),
           })),
         };
@@ -1269,11 +1293,24 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       updateActiveFloorInProject(p, (floor) => {
         const current = floor.openings.find((o) => o.id === openingId);
         if (!current) return floor;
-        if (isPureOpenToggle) {
+        if (isPureLiveInteractiveToggle) {
           return {
             ...floor,
             openings: floor.openings.map((o) =>
-              o.id === openingId ? { ...o, isOpen: patch.isOpen } : o,
+              o.id === openingId
+                ? {
+                    ...o,
+                    ...(patch.isOpen !== undefined ? { isOpen: patch.isOpen } : {}),
+                    ...(patch.windowCoveringOpenPct !== undefined
+                      ? {
+                          windowCoveringOpenPct: Math.max(
+                            0,
+                            Math.min(100, Math.round(patch.windowCoveringOpenPct)),
+                          ),
+                        }
+                      : {}),
+                  }
+                : o,
             ),
           };
         }

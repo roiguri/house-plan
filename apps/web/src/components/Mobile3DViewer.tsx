@@ -316,6 +316,13 @@ export function Mobile3DViewer({ projectId, onBack }: Mobile3DViewerProps) {
         frameColorHex: match.frameColorHex,
         sillColorHex: match.sillColorHex ?? selectedOpening.sillColorHex,
         frameThicknessMm: match.frameThicknessMm ?? selectedOpening.frameThicknessMm,
+        windowCoveringType: match.windowCoveringType ?? selectedOpening.windowCoveringType,
+        windowCoveringOpenPct:
+          match.windowCoveringOpenPct ?? selectedOpening.windowCoveringOpenPct,
+        windowCoveringColorHex:
+          match.windowCoveringColorHex ?? selectedOpening.windowCoveringColorHex,
+        windowCurtainFloorLength:
+          match.windowCurtainFloorLength ?? selectedOpening.windowCurtainFloorLength,
       });
       pushToast('success', match.reasoning ?? 'Matched window from photo!');
     } catch (err) {
@@ -970,6 +977,47 @@ export function Mobile3DViewer({ projectId, onBack }: Mobile3DViewerProps) {
                   </div>
                 </div>
 
+                {selectedOpening.kind === 'window' &&
+                  selectedOpening.windowCoveringType &&
+                  selectedOpening.windowCoveringType !== 'none' && (
+                    <div className="flex items-center justify-between gap-2 rounded-lg bg-[#F7F6F3] px-2 py-1">
+                      <span className="text-[10.5px] font-semibold text-[#57534E]">
+                        {selectedOpening.windowCoveringType === 'roller_shutter'
+                          ? 'Shutter'
+                          : selectedOpening.windowCoveringType === 'venetian_blinds'
+                            ? 'Blinds'
+                            : selectedOpening.windowCoveringType === 'roller_shade'
+                              ? 'Shade'
+                              : 'Curtains'}{' '}
+                        ({selectedOpening.windowCoveringOpenPct ?? 50}%)
+                      </span>
+                      <div className="flex items-center gap-1">
+                        {(
+                          [
+                            [0, 'Closed'],
+                            [50, '50%'],
+                            [100, 'Open'],
+                          ] as const
+                        ).map(([pct, lbl]) => (
+                          <button
+                            key={pct}
+                            type="button"
+                            onClick={() =>
+                              updateOpening(selectedOpening.id, { windowCoveringOpenPct: pct })
+                            }
+                            className={`rounded border px-2 py-0.5 text-[10.5px] font-semibold ${
+                              (selectedOpening.windowCoveringOpenPct ?? 50) === pct
+                                ? 'border-[#2F5FD0] bg-[#EDF2FA] text-[#2F5FD0]'
+                                : 'border-[#E5E2DC] bg-white text-[#18181B]'
+                            }`}
+                          >
+                            {lbl}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
                 {editMode && !selectedOpening.locked && selectedOpeningWall && (
                   <div className="grid grid-cols-[1fr_1fr_auto] items-end gap-1.5 rounded-lg bg-[#F7F6F3] p-1.5">
                     <label className="flex flex-col gap-0.5">
@@ -1394,6 +1442,39 @@ export function Mobile3DViewer({ projectId, onBack }: Mobile3DViewerProps) {
                       ))}
                     </div>
 
+                    <div className="grid grid-cols-5 gap-0.5 rounded-lg bg-[#EFECE6] p-0.5 text-[10px]">
+                      {(
+                        [
+                          ['none', 'None'],
+                          ['roller_shutter', 'Shutter'],
+                          ['venetian_blinds', 'Blinds'],
+                          ['roller_shade', 'Shade'],
+                          ['curtains', 'Curtain'],
+                        ] as const
+                      ).map(([covVal, lbl]) => (
+                        <button
+                          key={covVal}
+                          type="button"
+                          onClick={() =>
+                            updateOpening(selectedOpening.id, {
+                              windowCoveringType: covVal,
+                              windowCoveringOpenPct:
+                                covVal === 'none'
+                                  ? undefined
+                                  : (selectedOpening.windowCoveringOpenPct ?? 50),
+                            })
+                          }
+                          className={`rounded-md py-1 font-semibold ${
+                            (selectedOpening.windowCoveringType ?? 'none') === covVal
+                              ? 'bg-white text-[#18181B] shadow-xs'
+                              : 'text-[#57534E]'
+                          }`}
+                        >
+                          {lbl}
+                        </button>
+                      ))}
+                    </div>
+
                     <div className="grid grid-cols-2 gap-1.5">
                       <label
                         className={`flex cursor-pointer items-center justify-center gap-1.5 rounded-lg bg-[#2F5FD0] py-2 text-[11.5px] font-semibold text-white ${
@@ -1476,6 +1557,10 @@ export function Mobile3DViewer({ projectId, onBack }: Mobile3DViewerProps) {
                               frameThicknessMm:
                                 selectedOpening.frameThicknessMm ??
                                 DEFAULT_WINDOW_FRAME_THICKNESS_MM,
+                              windowCoveringType: selectedOpening.windowCoveringType ?? 'none',
+                              windowCoveringOpenPct: selectedOpening.windowCoveringOpenPct,
+                              windowCoveringColorHex: selectedOpening.windowCoveringColorHex,
+                              windowCurtainFloorLength: selectedOpening.windowCurtainFloorLength,
                               widthMm: selectedOpening.widthMm,
                               heightMm: selectedOpening.heightMm,
                               sillHeightMm: selectedOpening.sillHeightMm,
@@ -1521,6 +1606,10 @@ export function Mobile3DViewer({ projectId, onBack }: Mobile3DViewerProps) {
                                     frameThicknessMm:
                                       preset.frameThicknessMm ??
                                       DEFAULT_WINDOW_FRAME_THICKNESS_MM,
+                                    windowCoveringType: preset.windowCoveringType ?? 'none',
+                                    windowCoveringOpenPct: preset.windowCoveringOpenPct,
+                                    windowCoveringColorHex: preset.windowCoveringColorHex,
+                                    windowCurtainFloorLength: preset.windowCurtainFloorLength,
                                   })
                                 }
                                 className="inline-flex items-center gap-1 font-medium text-[#18181B]"

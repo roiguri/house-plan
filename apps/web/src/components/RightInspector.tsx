@@ -1339,6 +1339,172 @@ export function RightInspector() {
                   </div>
                 )}
 
+                {/* Shutters, Blinds & Curtains */}
+                <div className="space-y-2 border-t border-[#E5E2DC] pt-2.5">
+                  <div className="text-[11px] font-semibold tracking-[0.06em] text-[#57534E] uppercase">
+                    Shutters & Blinds
+                  </div>
+                  <div className="grid grid-cols-5 gap-0.5 rounded-md border border-[#E5E2DC] bg-[#F7F6F3] p-0.5">
+                    {(
+                      [
+                        ['none', 'None'],
+                        ['roller_shutter', 'Shutter'],
+                        ['venetian_blinds', 'Blinds'],
+                        ['roller_shade', 'Shade'],
+                        ['curtains', 'Curtain'],
+                      ] as const
+                    ).map(([covVal, lbl]) => {
+                      const active = (selectedOpening.windowCoveringType ?? 'none') === covVal;
+                      return (
+                        <button
+                          key={covVal}
+                          type="button"
+                          disabled={isLocked}
+                          onClick={() =>
+                            updateOpening(selectedOpening.id, {
+                              windowCoveringType: covVal,
+                              windowCoveringOpenPct:
+                                covVal === 'none'
+                                  ? undefined
+                                  : (selectedOpening.windowCoveringOpenPct ?? 50),
+                            })
+                          }
+                          className={`rounded py-0.5 text-[10px] font-medium disabled:opacity-55 ${
+                            active
+                              ? 'bg-[#FFFFFF] text-[#18181B] shadow-xs'
+                              : 'text-[#57534E]'
+                          }`}
+                        >
+                          {lbl}
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  {selectedOpening.windowCoveringType &&
+                    selectedOpening.windowCoveringType !== 'none' && (
+                      <>
+                        <div className="space-y-1">
+                          <div className="flex items-center justify-between text-[11.5px]">
+                            <span className="font-medium text-[#57534E]">Open Position</span>
+                            <span className="font-mono-num font-semibold text-[#18181B]">
+                              {selectedOpening.windowCoveringOpenPct ?? 50}%
+                            </span>
+                          </div>
+                          <input
+                            type="range"
+                            min={0}
+                            max={100}
+                            step={5}
+                            value={selectedOpening.windowCoveringOpenPct ?? 50}
+                            onChange={(e) =>
+                              updateOpening(selectedOpening.id, {
+                                windowCoveringOpenPct: Number(e.target.value),
+                              })
+                            }
+                            className="h-1.5 w-full cursor-pointer accent-[#2F5FD0]"
+                          />
+                          <div className="grid grid-cols-3 gap-1">
+                            {(
+                              [
+                                [0, 'Closed'],
+                                [50, 'Half'],
+                                [100, 'Open'],
+                              ] as const
+                            ).map(([pct, lbl]) => (
+                              <button
+                                key={pct}
+                                type="button"
+                                onClick={() =>
+                                  updateOpening(selectedOpening.id, {
+                                    windowCoveringOpenPct: pct,
+                                  })
+                                }
+                                className={`rounded border py-0.5 text-[10px] font-medium ${
+                                  (selectedOpening.windowCoveringOpenPct ?? 50) === pct
+                                    ? 'border-[#2F5FD0] bg-[#EDF2FA] text-[#2F5FD0]'
+                                    : 'border-[#E5E2DC] bg-[#F7F6F3] text-[#57534E] hover:bg-[#EFECE6]'
+                                }`}
+                              >
+                                {lbl}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-[12px] font-medium text-[#57534E]">Color</span>
+                          <div className="flex items-center gap-1">
+                            {['#F4F2EE', '#E4DDD2', '#C8C6C2', '#3A3835', '#A67C52'].map((hex) => (
+                              <button
+                                key={hex}
+                                type="button"
+                                disabled={isLocked}
+                                title={hex}
+                                onClick={() =>
+                                  updateOpening(selectedOpening.id, {
+                                    windowCoveringColorHex: hex,
+                                  })
+                                }
+                                className={`h-5 w-5 rounded-full border transition-transform hover:scale-110 disabled:opacity-45 ${
+                                  (selectedOpening.windowCoveringColorHex ?? '#E4DDD2').toLowerCase() ===
+                                  hex.toLowerCase()
+                                    ? 'ring-2 ring-[#2F5FD0] ring-offset-1'
+                                    : 'border-[#D4D0C7]'
+                                }`}
+                                style={{ backgroundColor: hex }}
+                              />
+                            ))}
+                            <input
+                              type="color"
+                              disabled={isLocked}
+                              aria-label="Custom covering color"
+                              value={selectedOpening.windowCoveringColorHex ?? '#E4DDD2'}
+                              onChange={(e) =>
+                                updateOpening(selectedOpening.id, {
+                                  windowCoveringColorHex: e.target.value,
+                                })
+                              }
+                              className="h-5 w-5 cursor-pointer rounded border border-[#E5E2DC] bg-transparent p-0 disabled:opacity-45"
+                            />
+                          </div>
+                        </div>
+
+                        {selectedOpening.windowCoveringType === 'curtains' && (
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-[12px] font-medium text-[#57534E]">Drop Length</span>
+                            <div className="flex rounded-md border border-[#E5E2DC] bg-[#F7F6F3] p-0.5">
+                              {(
+                                [
+                                  [true, 'Floor'],
+                                  [false, 'Sill'],
+                                ] as const
+                              ).map(([flVal, lbl]) => (
+                                <button
+                                  key={lbl}
+                                  type="button"
+                                  disabled={isLocked}
+                                  onClick={() =>
+                                    updateOpening(selectedOpening.id, {
+                                      windowCurtainFloorLength: flVal,
+                                    })
+                                  }
+                                  className={`rounded px-2.5 py-0.5 text-[11px] font-medium disabled:opacity-55 ${
+                                    (selectedOpening.windowCurtainFloorLength !== false) === flVal
+                                      ? 'bg-[#FFFFFF] text-[#18181B] shadow-xs'
+                                      : 'text-[#57534E]'
+                                  }`}
+                                >
+                                  {lbl}
+                                </button>
+                              ))}
+                            </div>
+                          </div>
+                        )}
+                      </>
+                    )}
+                </div>
+
                 <label
                   className={`flex w-full cursor-pointer items-center justify-center gap-1.5 rounded-lg border border-[#2F5FD0]/35 bg-[#EDF2FA] py-1.5 text-[12px] font-semibold text-[#2F5FD0] transition-colors hover:bg-[#DCE7FD] ${
                     isLocked || matchingWindowPhoto ? 'pointer-events-none opacity-55' : ''
@@ -1376,6 +1542,15 @@ export function RightInspector() {
                           sillColorHex: match.sillColorHex ?? selectedOpening.sillColorHex,
                           frameThicknessMm:
                             match.frameThicknessMm ?? selectedOpening.frameThicknessMm,
+                          windowCoveringType:
+                            match.windowCoveringType ?? selectedOpening.windowCoveringType,
+                          windowCoveringOpenPct:
+                            match.windowCoveringOpenPct ?? selectedOpening.windowCoveringOpenPct,
+                          windowCoveringColorHex:
+                            match.windowCoveringColorHex ?? selectedOpening.windowCoveringColorHex,
+                          windowCurtainFloorLength:
+                            match.windowCurtainFloorLength ??
+                            selectedOpening.windowCurtainFloorLength,
                         });
                         pushToast(
                           'success',
@@ -1437,6 +1612,10 @@ export function RightInspector() {
                           sillColorHex: selectedOpening.sillColorHex,
                           frameThicknessMm:
                             selectedOpening.frameThicknessMm ?? DEFAULT_WINDOW_FRAME_THICKNESS_MM,
+                          windowCoveringType: selectedOpening.windowCoveringType ?? 'none',
+                          windowCoveringOpenPct: selectedOpening.windowCoveringOpenPct,
+                          windowCoveringColorHex: selectedOpening.windowCoveringColorHex,
+                          windowCurtainFloorLength: selectedOpening.windowCurtainFloorLength,
                           widthMm: selectedOpening.widthMm,
                           heightMm: selectedOpening.heightMm,
                           sillHeightMm: selectedOpening.sillHeightMm,
@@ -1483,6 +1662,10 @@ export function RightInspector() {
                                 sillColorHex: preset.sillColorHex,
                                 frameThicknessMm:
                                   preset.frameThicknessMm ?? DEFAULT_WINDOW_FRAME_THICKNESS_MM,
+                                windowCoveringType: preset.windowCoveringType ?? 'none',
+                                windowCoveringOpenPct: preset.windowCoveringOpenPct,
+                                windowCoveringColorHex: preset.windowCoveringColorHex,
+                                windowCurtainFloorLength: preset.windowCurtainFloorLength,
                               })
                             }
                             className="inline-flex items-center gap-1.5 font-medium text-[#18181B] hover:text-[#2F5FD0] disabled:opacity-45"
@@ -1531,6 +1714,10 @@ export function RightInspector() {
                         sillColorHex: selectedOpening.sillColorHex,
                         frameThicknessMm:
                           selectedOpening.frameThicknessMm ?? DEFAULT_WINDOW_FRAME_THICKNESS_MM,
+                        windowCoveringType: selectedOpening.windowCoveringType ?? 'none',
+                        windowCoveringOpenPct: selectedOpening.windowCoveringOpenPct,
+                        windowCoveringColorHex: selectedOpening.windowCoveringColorHex,
+                        windowCurtainFloorLength: selectedOpening.windowCurtainFloorLength,
                       })
                     }
                     className="w-full rounded-md border border-[#E5E2DC] bg-[#F7F6F3] py-1.5 text-[11px] font-medium text-[#57534E] hover:bg-[#EFECE6] hover:text-[#18181B]"

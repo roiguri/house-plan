@@ -352,6 +352,8 @@ export interface EditorState {
         | 'swingDirection'
         | 'swingAngleDeg'
         | 'doorStyle'
+        | 'doorPanelStyle'
+        | 'handleFinish'
         | 'leafColorHex'
         | 'frameColorHex'
         | 'isOpen'

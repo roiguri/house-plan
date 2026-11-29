@@ -6,6 +6,7 @@ import {
   CleanExtractResultSchema,
   CompoundPartSchema,
   DetectedSceneItemSchema,
+  DoorMatchProposalSchema,
   SceneDetectionResultSchema,
   VisionItemProposalSchema,
   VisionSceneProposalSchema,
@@ -20,6 +21,7 @@ import {
   type CleanExtractResult,
   type CompoundPart,
   type DetectedSceneItem,
+  type DoorMatchProposal,
   type ModelAssetConfig,
   type NormalizedBBox2D,
   type NormalizedQuad2D,
@@ -1591,6 +1593,69 @@ async function pollFalImageTo3D(
     }
   }
   throw new Error('fal.ai 3D generation timed out.');
+}
+
+export async function matchDoorFromPhoto(input: {
+  imageBuffer?: Buffer;
+  mimeType?: string;
+}): Promise<DoorMatchProposal> {
+  const status = getAiProvidersStatus();
+  if (!status.geminiConfigured || !input.imageBuffer) {
+    return DoorMatchProposalSchema.parse({
+      doorStyle: 'double',
+      doorPanelStyle: 'framed',
+      leafColorHex: '#F4F2EE',
+      frameColorHex: '#DDD8CE',
+      handleFinish: 'black',
+      reasoning: 'Mock door match (offline mode).',
+      provider: 'mock',
+    });
+  }
+
+  const prompt = `Analyze this photo of an interior or closet door. Return strictly valid JSON matching:
+{
+  "doorStyle": "single" | "double" | "sliding",
+  "doorPanelStyle": "flush" | "framed" | "glass" | "louvered",
+  "leafColorHex": "#RRGGBB" (dominant paint or wood hex color of the door leaf),
+  "frameColorHex": "#RRGGBB" (dominant hex color of the outer jamb/frame),
+  "handleFinish": "nickel" | "black" | "brass",
+  "widthMm": integer | null (estimated total door opening width in mm if clear, e.g. 800-1800),
+  "heightMm": integer | null (estimated door height in mm if clear, e.g. 2000-2400),
+  "reasoning": string (brief 1-sentence summary)
+}
+Rules:
+- Use "double" for twin hinged doors (like hallway closets or French doors), "sliding" for track/bypass sliding doors, and "single" for standard 1-leaf doors.
+- Use "louvered" for slatted vent doors, "glass" for doors with glass panes, "framed" for shaker/recessed panel doors, and "flush" for smooth flat modern doors.`;
+
+  const raw = await callGeminiJson(prompt, {
+    buffer: input.imageBuffer,
+    mimeType: input.mimeType ?? 'image/jpeg',
+  });
+  const cleaned = stripNullProperties(raw);
+  const obj = cleaned && typeof cleaned === 'object' ? (cleaned as Record<string, unknown>) : {};
+
+  const parsed = DoorMatchProposalSchema.safeParse({
+    doorStyle: obj.doorStyle ?? 'single',
+    doorPanelStyle: obj.doorPanelStyle ?? 'flush',
+    leafColorHex: typeof obj.leafColorHex === 'string' ? obj.leafColorHex : '#C7A27C',
+    frameColorHex: typeof obj.frameColorHex === 'string' ? obj.frameColorHex : '#9B7A58',
+    handleFinish: obj.handleFinish ?? 'nickel',
+    widthMm:
+      typeof obj.widthMm === 'number' && Number.isFinite(obj.widthMm)
+        ? Math.max(500, Math.min(3600, Math.round(obj.widthMm)))
+        : undefined,
+    heightMm:
+      typeof obj.heightMm === 'number' && Number.isFinite(obj.heightMm)
+        ? Math.max(1600, Math.min(2800, Math.round(obj.heightMm)))
+        : undefined,
+    reasoning: typeof obj.reasoning === 'string' ? obj.reasoning.slice(0, 280) : undefined,
+    provider: 'gemini',
+  });
+
+  if (!parsed.success) {
+    throw new Error('Gemini returned an invalid door match response.');
+  }
+  return parsed.data;
 }
 
 export async function runImageTo3DProvider(input: {

@@ -11,6 +11,7 @@ import type {
   CreateCatalogItemInput,
   CreateMaterialPackInput,
   CreateProjectInput,
+  DoorMatchProposal,
   MaterialPack,
   MeshBounds3D,
   MobileInboxItem,
@@ -226,6 +227,18 @@ export const apiClient = {
     originalFileName?: string;
   }): Promise<VisionSceneProposal> {
     return requestJson<VisionSceneProposal>('/api/ai/vision-scene', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+  },
+
+  matchDoorFromPhoto(payload: {
+    photoUrl?: string;
+    imageBase64?: string;
+    mimeType?: string;
+  }): Promise<DoorMatchProposal> {
+    return requestJson<DoorMatchProposal>('/api/ai/match-door', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),

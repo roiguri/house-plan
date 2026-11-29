@@ -1,12 +1,14 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
+  Camera,
   CheckCircle2,
   Copy,
   ExternalLink,
   FlipHorizontal,
   FlipVertical,
   Focus,
+  Loader2,
   Lock,
   RotateCw,
   Trash2,
@@ -28,6 +30,7 @@ import {
   type WallKind,
 } from '@house-plan/shared';
 import { useEditorStore } from '../store/useEditorStore';
+import { apiClient } from '../api/client';
 import { LengthInput } from './LengthInput';
 
 export function RightInspector() {
@@ -74,6 +77,8 @@ export function RightInspector() {
   );
 
   const [roomNameDraft, setRoomNameDraft] = useState('');
+  const [matchingDoorPhoto, setMatchingDoorPhoto] = useState(false);
+  const pushToast = useEditorStore((s) => s.pushToast);
   const selectedRoomForDraft =
     selection?.kind === 'room' ? rooms.find((r) => r.id === selection.id) ?? null : null;
 
@@ -619,6 +624,67 @@ export function RightInspector() {
                 </div>
 
                 <div className="flex items-center justify-between gap-2">
+                  <span className="text-[12px] font-medium text-[#57534E]">Panel Type</span>
+                  <div className="flex rounded-md border border-[#E5E2DC] bg-[#F7F6F3] p-0.5">
+                    {(
+                      [
+                        ['flush', 'Flush'],
+                        ['framed', 'Framed'],
+                        ['glass', 'Glass'],
+                        ['louvered', 'Louver'],
+                      ] as const
+                    ).map(([panelVal, lbl]) => {
+                      const active = (selectedOpening.doorPanelStyle ?? 'flush') === panelVal;
+                      return (
+                        <button
+                          key={panelVal}
+                          type="button"
+                          disabled={isLocked}
+                          onClick={() => updateOpening(selectedOpening.id, { doorPanelStyle: panelVal })}
+                          className={`rounded px-1.5 py-0.5 text-[10.5px] font-medium disabled:cursor-not-allowed disabled:opacity-55 ${
+                            active
+                              ? 'bg-[#FFFFFF] text-[#18181B] shadow-xs'
+                              : 'text-[#57534E]'
+                          }`}
+                        >
+                          {lbl}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[12px] font-medium text-[#57534E]">Handle</span>
+                  <div className="flex rounded-md border border-[#E5E2DC] bg-[#F7F6F3] p-0.5">
+                    {(
+                      [
+                        ['nickel', 'Nickel'],
+                        ['black', 'Black'],
+                        ['brass', 'Brass'],
+                      ] as const
+                    ).map(([hVal, lbl]) => {
+                      const active = (selectedOpening.handleFinish ?? 'nickel') === hVal;
+                      return (
+                        <button
+                          key={hVal}
+                          type="button"
+                          disabled={isLocked}
+                          onClick={() => updateOpening(selectedOpening.id, { handleFinish: hVal })}
+                          className={`rounded px-2 py-0.5 text-[11px] font-medium disabled:cursor-not-allowed disabled:opacity-55 ${
+                            active
+                              ? 'bg-[#FFFFFF] text-[#18181B] shadow-xs'
+                              : 'text-[#57534E]'
+                          }`}
+                        >
+                          {lbl}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <div className="flex items-center justify-between gap-2">
                   <span className="text-[12px] font-medium text-[#57534E]">Door State</span>
                   <div className="flex rounded-md border border-[#E5E2DC] bg-[#F7F6F3] p-0.5">
                     {(
@@ -645,6 +711,47 @@ export function RightInspector() {
                     })}
                   </div>
                 </div>
+
+                <label
+                  className={`flex w-full cursor-pointer items-center justify-center gap-1.5 rounded-lg border border-[#2F5FD0]/35 bg-[#EDF2FA] py-1.5 text-[12px] font-semibold text-[#2F5FD0] transition-colors hover:bg-[#DCE7FD] ${
+                    isLocked || matchingDoorPhoto ? 'pointer-events-none opacity-55' : ''
+                  }`}
+                >
+                  {matchingDoorPhoto ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <Camera className="h-3.5 w-3.5" />
+                  )}
+                  <span>{matchingDoorPhoto ? 'Matching door from photo…' : 'AI Match Door from Photo'}</span>
+                  <input
+                    type="file"
+                    accept="image/*"
+                    disabled={isLocked || matchingDoorPhoto}
+                    className="hidden"
+                    onChange={async (e) => {
+                      const file = e.target.files?.[0];
+                      e.target.value = '';
+                      if (!file) return;
+                      setMatchingDoorPhoto(true);
+                      try {
+                        const uploaded = await apiClient.uploadPhoto(file, file.name || 'door.jpg');
+                        const match = await apiClient.matchDoorFromPhoto({ photoUrl: uploaded.url });
+                        updateOpening(selectedOpening.id, {
+                          doorStyle: match.doorStyle,
+                          doorPanelStyle: match.doorPanelStyle,
+                          leafColorHex: match.leafColorHex,
+                          frameColorHex: match.frameColorHex,
+                          handleFinish: match.handleFinish,
+                        });
+                        pushToast('success', match.reasoning ?? 'Matched door style and colors from photo!');
+                      } catch (err) {
+                        pushToast('error', err instanceof Error ? err.message : 'Door photo match failed.');
+                      } finally {
+                        setMatchingDoorPhoto(false);
+                      }
+                    }}
+                  />
+                </label>
               </div>
             )}
 

@@ -49,6 +49,25 @@ export type OpeningKind = z.infer<typeof OpeningKindSchema>;
 export const DoorStyleSchema = z.enum(['single', 'double', 'sliding']);
 export type DoorStyle = z.infer<typeof DoorStyleSchema>;
 
+export const DoorPanelStyleSchema = z.enum(['flush', 'framed', 'glass', 'louvered']);
+export type DoorPanelStyle = z.infer<typeof DoorPanelStyleSchema>;
+
+export const DoorHandleFinishSchema = z.enum(['nickel', 'black', 'brass']);
+export type DoorHandleFinish = z.infer<typeof DoorHandleFinishSchema>;
+
+export const DoorMatchProposalSchema = z.object({
+  doorStyle: DoorStyleSchema,
+  doorPanelStyle: DoorPanelStyleSchema,
+  leafColorHex: z.string().min(4).max(32),
+  frameColorHex: z.string().min(4).max(32),
+  handleFinish: DoorHandleFinishSchema,
+  widthMm: PositiveIntMmSchema.optional(),
+  heightMm: PositiveIntMmSchema.optional(),
+  reasoning: z.string().max(300).optional(),
+  provider: z.enum(['gemini', 'mock']).default('gemini'),
+});
+export type DoorMatchProposal = z.infer<typeof DoorMatchProposalSchema>;
+
 export const OpeningSchema = z.object({
   id: z.string().min(1),
   wallId: z.string().min(1),
@@ -61,6 +80,8 @@ export const OpeningSchema = z.object({
   swingDirection: z.enum(['inward', 'outward']),
   swingAngleDeg: z.number().min(0).max(180),
   doorStyle: DoorStyleSchema.optional(),
+  doorPanelStyle: DoorPanelStyleSchema.optional(),
+  handleFinish: DoorHandleFinishSchema.optional(),
   leafColorHex: z.string().min(4).max(32).optional(),
   frameColorHex: z.string().min(4).max(32).optional(),
   isOpen: z.boolean().optional(),

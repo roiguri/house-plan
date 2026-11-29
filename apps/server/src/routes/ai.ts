@@ -22,6 +22,7 @@ import {
   extractFurnitureFromPhoto,
   extractSceneItemsFromPhoto,
   getAiProvidersStatus,
+  matchDoorFromPhoto,
   runImageTo3DProvider,
 } from '../ai/providers.js';
 
@@ -229,6 +230,25 @@ export function registerAiRoutes(
     } catch (err) {
       return reply.code(502).send({
         error: err instanceof Error ? err.message : 'Vision scene extraction failed.',
+      });
+    }
+  });
+
+  app.post('/api/ai/match-door', async (req, reply) => {
+    const parsed = VisionItemRequestSchema.safeParse(req.body);
+    if (!parsed.success) {
+      return reply.code(400).send({
+        error: 'Invalid door match payload',
+        details: parsed.error.flatten(),
+      });
+    }
+    const { imageBuffer, mimeType } = await resolveVisionImagePayload(assetsDir, parsed.data);
+    try {
+      const proposal = await matchDoorFromPhoto({ imageBuffer, mimeType });
+      return proposal;
+    } catch (err) {
+      return reply.code(502).send({
+        error: err instanceof Error ? err.message : 'Door photo matching failed.',
       });
     }
   });

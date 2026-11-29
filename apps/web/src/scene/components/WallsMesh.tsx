@@ -322,6 +322,7 @@ function SingleWallMesh({
                   rawMm,
                   catItem.defaultElevationMm,
                 ),
+                columns: activeFloor.columns,
               };
               if (catItem.mountType === 'wall') {
                 const dir = wallDirection(wall);
@@ -406,6 +407,7 @@ function SingleWallMesh({
                   rawMm,
                   catItem.defaultElevationMm,
                 ),
+                columns: activeFloor.columns,
               };
               if (catItem.mountType === 'wall') {
                 const dir = wallDirection(wall);

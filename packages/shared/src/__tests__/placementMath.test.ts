@@ -236,5 +236,55 @@ describe('placementMath — rotation, wall snap, stacking, distance callouts & 3
     expect(neighborSnap.position.x).toBe(2000); // exact 0 mm gap to cabA right edge (1700 + 300)
     expect(neighborSnap.elevationMm).toBe(1750); // exact straight top line: 1750 + 450 = 2200!
     expect(neighborSnap.snapLabel).toContain('Top aligned');
+
+    // 3. Structural pillar protruding from northWall at x=3000 (width=400 -> [2800..3200], depth=400 -> z=[0..400])
+    const wallPillar = {
+      id: 'col-1',
+      position: { x: 3000, z: 200 },
+      widthMm: 400,
+      depthMm: 400,
+      heightMm: 2700,
+      rotationDeg: 0,
+      label: 'Kitchen Pillar',
+    };
+    const pillarEdgeSnap = snapItemOnHostWall(
+      { id: 'cab-c', widthMm: 600, depthMm: 350, heightMm: 750, mountType: 'wall' },
+      northWall,
+      -1,
+      3440, // overlapping right edge of pillar (3200 + 300 = 3500) by 60 mm
+      1450,
+      [northWall, westWall],
+      [],
+      { gridStepMm: 50, ceilingHeightMm: 2700, columns: [wallPillar] },
+    );
+    expect(pillarEdgeSnap.position.x).toBe(3500); // pushed 0 mm flush to pillar right face (3200 + 300)
+    expect(pillarEdgeSnap.snapLabel).toContain('Flush to Kitchen Pillar');
+
+    // 4. Freestanding pillar in room at (3000, 2500), 400x400: floor cabinet near its +Z face (z=2700)
+    const freePillar = {
+      id: 'col-2',
+      position: { x: 3000, z: 2500 },
+      widthMm: 400,
+      depthMm: 400,
+      heightMm: 2700,
+      rotationDeg: 0,
+    };
+    const freeSnap = snapPlacedItem(
+      {
+        position: { x: 3000, z: 3080 }, // 80 mm away from +Z face (2700 + 300 = 3000)
+        elevationMm: 0,
+        rotationDeg: 90,
+        widthMm: 800,
+        depthMm: 600,
+        heightMm: 850,
+        mountType: 'floor',
+      },
+      [],
+      [],
+      { gridStepMm: 50, ceilingHeightMm: 2700, columns: [freePillar] },
+    );
+    expect(freeSnap.position.z).toBe(3000); // exact 0 mm flush against pillar +Z face (2700 + 300)
+    expect(freeSnap.rotationDeg).toBe(0);
+    expect(freeSnap.snapLabel).toBe('PILLAR SNAP');
   });
 });

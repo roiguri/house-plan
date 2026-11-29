@@ -1,4 +1,4 @@
-import type { Floor, MountType, PlacedItem, Point2DMm, Wall } from '../schemas.js';
+import type { Floor, MountType, PlacedItem, Point2DMm, StructuralColumn, Wall } from '../schemas.js';
 import { detectRooms, isPointInRoom } from './roomSolver.js';
 import {
   computeWallFootprints,
@@ -36,6 +36,8 @@ export interface ItemSnapOptions {
   ceilingHeightMm?: number;
   /** Protrusion of room baseboard / base tiles from bare wall face (e.g. 15 mm). */
   baseboardDepthMm?: number;
+  /** Structural pillars/columns on the active floor for flush snapping & anti-collision. */
+  columns?: StructuralColumn[];
 }
 
 /**
@@ -184,6 +186,7 @@ function snapAlongHostWall(
   gridStepMm: number,
   freeMove: boolean,
   baseboardDepthMm = 0,
+  columns: StructuralColumn[] = [],
 ): {
   alongMm: number;
   posX: number;
@@ -274,6 +277,40 @@ function snapAlongHostWall(
     tryCandidate(len - halfW, 'Wall edge flush', 140);
   }
 
+  // 2b. Structural pillars protruding from or adjacent to the host wall
+  interface PillarInterval {
+    minAlong: number;
+    maxAlong: number;
+    center: Point2DMm;
+    label: string;
+  }
+  const wallPillars: PillarInterval[] = [];
+  for (const col of columns) {
+    if (elevationMm >= col.heightMm) continue;
+    const fp = getItemFootprint2D(col);
+    let minAlong = Infinity;
+    let maxAlong = -Infinity;
+    let minPerp = Infinity;
+    let maxPerp = -Infinity;
+    for (const c of fp.corners) {
+      const rx = c.x - wall.start.x;
+      const rz = c.z - wall.start.z;
+      const a = rx * dir.x + rz * dir.z;
+      const p = rx * faceN.x + rz * faceN.z;
+      if (a < minAlong) minAlong = a;
+      if (a > maxAlong) maxAlong = a;
+      if (p < minPerp) minPerp = p;
+      if (p > maxPerp) maxPerp = p;
+    }
+    // Pillar intersects the item's depth corridor on this side of the wall
+    if (maxPerp > wall.thicknessMm / 2 + 5 && minPerp < centerOffset + halfD - 5) {
+      const label = col.label?.trim() ? `Flush to ${col.label.trim()}` : 'Pillar flush';
+      wallPillars.push({ minAlong, maxAlong, center: col.position, label });
+      tryCandidate(maxAlong + halfW, label, 165, col.position);
+      tryCandidate(minAlong - halfW, label, 165, col.position);
+    }
+  }
+
   // 3. Neighbor side-by-side 0-mm flush & vertical-stack edge alignment along the same wall
   interface WallNeighbor {
     item: PlacedItem;
@@ -349,6 +386,24 @@ function snapAlongHostWall(
     } else if (alongMm > maxAllowedAlong && rawAlongMm <= maxAllowedAlong + 240) {
       alongMm = maxAllowedAlong;
       bestLabel = bestLabel ?? 'Corner flush';
+    }
+  }
+
+  // Prevent accidental overlap with structural pillars along this wall
+  for (const p of wallPillars) {
+    const colCenterAlong = (p.minAlong + p.maxAlong) * 0.5;
+    const colHalfW = (p.maxAlong - p.minAlong) * 0.5;
+    const minSep = halfW + colHalfW;
+    if (Math.abs(alongMm - colCenterAlong) < minSep - 1) {
+      const pushRight = p.maxAlong + halfW;
+      const pushLeft = p.minAlong - halfW;
+      const candidateAlong =
+        Math.abs(rawAlongMm - pushRight) <= Math.abs(rawAlongMm - pushLeft) ? pushRight : pushLeft;
+      if (candidateAlong >= minAllowedAlong - 5 && candidateAlong <= maxAllowedAlong + 5) {
+        alongMm = candidateAlong;
+        bestLabel = p.label;
+        alignGuideTarget = p.center;
+      }
     }
   }
 
@@ -489,6 +544,7 @@ export function snapItemOnHostWall(
     options.gridStepMm,
     Boolean(options.freeMove),
     options.baseboardDepthMm ?? 0,
+    options.columns ?? [],
   );
 
   const elevCm = Math.round(vert.elevationMm / 10);
@@ -664,6 +720,7 @@ export function snapPlacedItem(
       options.gridStepMm,
       false,
       options.baseboardDepthMm ?? 0,
+      options.columns ?? [],
     );
     posX = horiz.posX;
     posZ = horiz.posZ;
@@ -685,6 +742,78 @@ export function snapPlacedItem(
       guides: horiz.guides,
       snappedWallId: wall.id,
     };
+  }
+
+  // 2b. Freestanding structural pillar face snap (snap back of item flush against any of a pillar's 4 faces)
+  const columns = options.columns ?? [];
+  if (columns.length > 0) {
+    interface PillarFaceHit {
+      col: StructuralColumn;
+      faceN: Point2DFloat;
+      posX: number;
+      posZ: number;
+      rotationDeg: number;
+      delta: number;
+    }
+    let bestPillarHit: PillarFaceHit | null = null;
+    for (const col of columns) {
+      if (elevationMm >= col.heightMm) continue;
+      const fp = getItemFootprint2D(col);
+      const dx = posX - fp.center.x;
+      const dz = posZ - fp.center.z;
+      const lx = dx * fp.axisX.x + dz * fp.axisX.z;
+      const lz = dx * fp.axisZ.x + dz * fp.axisZ.z;
+
+      const faces: Array<{
+        normal: Point2DFloat;
+        along: number;
+        maxAlong: number;
+        distFromCenter: number;
+        faceDist: number;
+      }> = [
+        { normal: fp.axisZ, along: lx, maxAlong: fp.halfW + 120, distFromCenter: lz, faceDist: fp.halfD },
+        { normal: { x: -fp.axisZ.x, z: -fp.axisZ.z }, along: lx, maxAlong: fp.halfW + 120, distFromCenter: -lz, faceDist: fp.halfD },
+        { normal: fp.axisX, along: lz, maxAlong: fp.halfD + 120, distFromCenter: lx, faceDist: fp.halfW },
+        { normal: { x: -fp.axisX.x, z: -fp.axisX.z }, along: lz, maxAlong: fp.halfD + 120, distFromCenter: -lx, faceDist: fp.halfW },
+      ];
+
+      for (const f of faces) {
+        if (Math.abs(f.along) > f.maxAlong) continue;
+        const distToFace = f.distFromCenter - f.faceDist;
+        if (distToFace < -f.faceDist * 0.5 || distToFace > halfD + 160) continue;
+        const delta = Math.abs(distToFace - halfD);
+        if (!bestPillarHit || delta < bestPillarHit.delta) {
+          const push = halfD - distToFace;
+          bestPillarHit = {
+            col,
+            faceN: f.normal,
+            posX: Math.round(posX + f.normal.x * push),
+            posZ: Math.round(posZ + f.normal.z * push),
+            rotationDeg: normalizeAngleDeg((Math.atan2(-f.normal.x, f.normal.z) * 180) / Math.PI),
+            delta,
+          };
+        }
+      }
+    }
+
+    if (bestPillarHit) {
+      return {
+        position: { x: bestPillarHit.posX, z: bestPillarHit.posZ },
+        elevationMm,
+        rotationDeg: bestPillarHit.rotationDeg,
+        snappedTo: 'wall',
+        snapLabel: bestPillarHit.col.label?.trim()
+          ? `FLUSH TO ${bestPillarHit.col.label.trim().toUpperCase()}`
+          : 'PILLAR SNAP',
+        guides: [
+          {
+            from: { x: bestPillarHit.posX, z: bestPillarHit.posZ },
+            to: bestPillarHit.col.position,
+            kind: 'wall',
+          },
+        ],
+      };
+    }
   }
 
   // 3. Neighbor edge & center alignment guides

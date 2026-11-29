@@ -814,6 +814,7 @@ export function PlacedItemsMesh({
                   gridStepMm: gridStep,
                   freeMove: e.shiftKey,
                   ceilingHeightMm: curFloor.ceilingHeightMm,
+                  columns: curFloor.columns,
                 },
               );
 
@@ -868,6 +869,7 @@ export function PlacedItemsMesh({
           freeMove: e.shiftKey,
           ceilingHeightMm: curFloor.ceilingHeightMm,
           baseboardDepthMm: computeBaseboardInsetMm(curFloor, rawPos, activeItem.elevationMm),
+          columns: curFloor.columns,
         },
       );
 

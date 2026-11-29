@@ -320,6 +320,7 @@ export function InteractionLayer({ floor, elevationMm }: InteractionLayerProps) 
             freeMove: shiftHeld,
             ceilingHeightMm: floor.ceilingHeightMm,
             baseboardDepthMm: computeBaseboardInsetMm(floor, rawMm, catItem.defaultElevationMm),
+            columns: floor.columns,
           },
         );
         setPlacingPreview({
@@ -435,6 +436,7 @@ export function InteractionLayer({ floor, elevationMm }: InteractionLayerProps) 
             freeMove: shiftHeld,
             ceilingHeightMm: floor.ceilingHeightMm,
             baseboardDepthMm: computeBaseboardInsetMm(floor, rawMm, catItem.defaultElevationMm),
+            columns: floor.columns,
           },
         );
         placeCatalogItem(placingCatalogItemId, snapped.position, {

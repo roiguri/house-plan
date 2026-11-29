@@ -44,6 +44,9 @@ export function RightInspector() {
 
   const setSelection = useEditorStore((s) => s.setSelection);
   const updateWall = useEditorStore((s) => s.updateWall);
+  const addWallFinishZone = useEditorStore((s) => s.addWallFinishZone);
+  const updateWallFinishZone = useEditorStore((s) => s.updateWallFinishZone);
+  const deleteWallFinishZone = useEditorStore((s) => s.deleteWallFinishZone);
   const deleteWall = useEditorStore((s) => s.deleteWall);
   const updateOpening = useEditorStore((s) => s.updateOpening);
   const deleteOpening = useEditorStore((s) => s.deleteOpening);
@@ -412,6 +415,194 @@ export function RightInspector() {
                 </div>
               </div>
             )}
+
+            {/* Partial-Height / Partial-Width Wall Finish Zones (Bathroom Tiling, Backsplash, Accent Bands) */}
+            <div className="space-y-2 border-t border-[#E5E2DC] pt-3">
+              <div className="flex items-center justify-between">
+                <span className="text-[11px] font-semibold tracking-[0.06em] text-[#57534E] uppercase">
+                  Tile / Finish Zones ({selectedWall.finishZones?.length ?? 0})
+                </span>
+              </div>
+              <div className="grid grid-cols-2 gap-1.5">
+                <button
+                  type="button"
+                  disabled={isLocked || materials.length === 0}
+                  onClick={() => {
+                    const defaultMat =
+                      materials.find((m) => m.category === 'tile' || m.category === 'stone') ??
+                      materials[0];
+                    if (!defaultMat) return;
+                    addWallFinishZone(selectedWall.id, {
+                      side: 'left',
+                      materialId: defaultMat.id,
+                      fromHeightMm: 0,
+                      toHeightMm: Math.min(2100, selectedWall.heightMm),
+                    });
+                  }}
+                  className="rounded-md border border-[#E5E2DC] bg-[#F7F6F3] px-2 py-1 text-[10.5px] font-semibold text-[#18181B] hover:border-[#2F5FD0] hover:text-[#2F5FD0] disabled:opacity-45"
+                >
+                  + Bath Tile (0–210)
+                </button>
+                <button
+                  type="button"
+                  disabled={isLocked || materials.length === 0}
+                  onClick={() => {
+                    const defaultMat =
+                      materials.find((m) => m.category === 'tile' || m.category === 'stone') ??
+                      materials[0];
+                    if (!defaultMat) return;
+                    addWallFinishZone(selectedWall.id, {
+                      side: 'left',
+                      materialId: defaultMat.id,
+                      fromHeightMm: 900,
+                      toHeightMm: Math.min(1500, selectedWall.heightMm),
+                    });
+                  }}
+                  className="rounded-md border border-[#E5E2DC] bg-[#F7F6F3] px-2 py-1 text-[10.5px] font-semibold text-[#18181B] hover:border-[#2F5FD0] hover:text-[#2F5FD0] disabled:opacity-45"
+                >
+                  + Backsplash (90–150)
+                </button>
+              </div>
+
+              {(selectedWall.finishZones ?? []).map((zone) => {
+                const wallLenMm = Math.round(wallLengthMm(selectedWall));
+                const isPartialSpan = zone.startMm !== undefined || zone.endMm !== undefined;
+                return (
+                  <div
+                    key={zone.id}
+                    className="space-y-2 rounded-lg border border-[#E5E2DC] bg-[#F7F6F3] p-2"
+                  >
+                    <div className="flex items-center justify-between gap-1.5">
+                      <div className="flex rounded-md border border-[#E5E2DC] bg-[#FFFFFF] p-0.5 text-[10.5px]">
+                        {(
+                          [
+                            ['left', 'Side A'],
+                            ['right', 'Side B'],
+                          ] as const
+                        ).map(([sVal, lbl]) => (
+                          <button
+                            key={sVal}
+                            type="button"
+                            disabled={isLocked}
+                            onClick={() =>
+                              updateWallFinishZone(selectedWall.id, zone.id, { side: sVal })
+                            }
+                            className={`rounded px-2 py-0.5 font-semibold disabled:opacity-55 ${
+                              zone.side === sVal
+                                ? 'bg-[#1C1917] text-white'
+                                : 'text-[#57534E]'
+                            }`}
+                          >
+                            {lbl}
+                          </button>
+                        ))}
+                      </div>
+                      <button
+                        type="button"
+                        disabled={isLocked}
+                        title="Remove finish zone"
+                        onClick={() => deleteWallFinishZone(selectedWall.id, zone.id)}
+                        className="rounded p-1 text-[#8C877E] hover:bg-[#EFECE6] hover:text-[#C83232] disabled:opacity-45"
+                      >
+                        <Trash2 className="h-3 w-3" />
+                      </button>
+                    </div>
+
+                    <select
+                      aria-label="Zone material"
+                      disabled={isLocked}
+                      value={zone.materialId}
+                      onChange={(e) =>
+                        updateWallFinishZone(selectedWall.id, zone.id, {
+                          materialId: e.target.value,
+                        })
+                      }
+                      className="w-full rounded-md border border-[#E5E2DC] bg-[#FFFFFF] px-2 py-1 text-[11.5px] font-medium text-[#18181B]"
+                    >
+                      {materials.map((m) => (
+                        <option key={m.id} value={m.id}>
+                          {m.name} ({Math.round(m.tileWidthMm / 10)}×{Math.round(m.tileHeightMm / 10)} cm)
+                        </option>
+                      ))}
+                    </select>
+
+                    <LengthInput
+                      label="From Height"
+                      valueMm={zone.fromHeightMm}
+                      unitSystem={unit}
+                      minMm={0}
+                      maxMm={Math.max(0, selectedWall.heightMm - 20)}
+                      stepMm={10}
+                      disabled={isLocked}
+                      onChangeMm={(mm) =>
+                        updateWallFinishZone(selectedWall.id, zone.id, { fromHeightMm: mm })
+                      }
+                    />
+                    <LengthInput
+                      label="To Height"
+                      valueMm={zone.toHeightMm}
+                      unitSystem={unit}
+                      minMm={Math.min(selectedWall.heightMm, zone.fromHeightMm + 20)}
+                      maxMm={selectedWall.heightMm}
+                      stepMm={10}
+                      disabled={isLocked}
+                      onChangeMm={(mm) =>
+                        updateWallFinishZone(selectedWall.id, zone.id, { toHeightMm: mm })
+                      }
+                    />
+
+                    <div className="flex items-center justify-between pt-0.5 text-[11px]">
+                      <span className="font-medium text-[#57534E]">Horizontal Span</span>
+                      <button
+                        type="button"
+                        disabled={isLocked}
+                        onClick={() =>
+                          updateWallFinishZone(
+                            selectedWall.id,
+                            zone.id,
+                            isPartialSpan
+                              ? { startMm: undefined, endMm: undefined }
+                              : { startMm: 0, endMm: Math.round(wallLenMm * 0.5) },
+                          )
+                        }
+                        className="font-semibold text-[#2F5FD0] hover:underline disabled:opacity-45"
+                      >
+                        {isPartialSpan ? 'Reset to Full Wall' : 'Limit Width…'}
+                      </button>
+                    </div>
+
+                    {isPartialSpan && (
+                      <>
+                        <LengthInput
+                          label="Start"
+                          valueMm={zone.startMm ?? 0}
+                          unitSystem={unit}
+                          minMm={0}
+                          maxMm={Math.max(0, wallLenMm - 50)}
+                          stepMm={10}
+                          disabled={isLocked}
+                          onChangeMm={(mm) =>
+                            updateWallFinishZone(selectedWall.id, zone.id, { startMm: mm })
+                          }
+                        />
+                        <LengthInput
+                          label="End"
+                          valueMm={zone.endMm ?? wallLenMm}
+                          unitSystem={unit}
+                          minMm={Math.min(wallLenMm, (zone.startMm ?? 0) + 50)}
+                          maxMm={wallLenMm}
+                          stepMm={10}
+                          disabled={isLocked}
+                          onChangeMm={(mm) =>
+                            updateWallFinishZone(selectedWall.id, zone.id, { endMm: mm })
+                          }
+                        />
+                      </>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
 
             <div className="flex items-center justify-between gap-2 border-t border-[#E5E2DC] pt-3">
               <span className="text-[12px] font-medium text-[#57534E]">Baseboard</span>

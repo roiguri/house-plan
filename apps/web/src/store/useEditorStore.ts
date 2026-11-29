@@ -44,6 +44,7 @@ import {
   type Stair,
   type StructuralColumn,
   type SunSettings,
+  type WallFinishZone,
   type WindowPreset,
   type UnitSystem,
   type UpdateCatalogItemInput,
@@ -422,6 +423,13 @@ export interface EditorState {
   ) => Wall | null;
   addRoomRectangle: (cornerA: Point2DMm, cornerB: Point2DMm, kind?: WallKind) => void;
   updateWall: (wallId: string, patch: { thicknessMm?: number; heightMm?: number; kind?: WallKind; lengthMm?: number; angleDeg?: number; locked?: boolean; baseboardEnabled?: boolean }) => void;
+  addWallFinishZone: (wallId: string, zone: Omit<WallFinishZone, 'id'>) => void;
+  updateWallFinishZone: (
+    wallId: string,
+    zoneId: string,
+    patch: Partial<Omit<WallFinishZone, 'id'>>,
+  ) => void;
+  deleteWallFinishZone: (wallId: string, zoneId: string) => void;
   moveWallEndpoint: (wallId: string, endpoint: 'start' | 'end', nextPoint: Point2DMm, pushHistory?: boolean) => void;
   deleteWall: (wallId: string) => void;
 
@@ -1289,6 +1297,85 @@ export const useEditorStore = create<EditorState>((set, get) => ({
           };
         }),
       { pushHistory },
+    );
+  },
+
+  addWallFinishZone(wallId, zone) {
+    get().mutateProject((p) =>
+      updateActiveFloorInProject(p, (floor) => ({
+        ...floor,
+        walls: floor.walls.map((w) => {
+          if (w.id !== wallId || w.locked) return w;
+          const nextZone: WallFinishZone = {
+            ...zone,
+            id: makeId('wzone'),
+            fromHeightMm: Math.max(0, Math.min(w.heightMm - 50, Math.round(zone.fromHeightMm))),
+            toHeightMm: Math.max(50, Math.min(w.heightMm, Math.round(zone.toHeightMm))),
+          };
+          return { ...w, finishZones: [...(w.finishZones ?? []), nextZone] };
+        }),
+      })),
+    );
+  },
+
+  updateWallFinishZone(wallId, zoneId, patch) {
+    get().mutateProject((p) =>
+      updateActiveFloorInProject(p, (floor) => ({
+        ...floor,
+        walls: floor.walls.map((w) => {
+          if (w.id !== wallId || w.locked) return w;
+          const wallLen = Math.round(wallLengthMm(w));
+          return {
+            ...w,
+            finishZones: (w.finishZones ?? []).map((z) => {
+              if (z.id !== zoneId) return z;
+              const nextFrom =
+                patch.fromHeightMm !== undefined
+                  ? Math.max(0, Math.min(w.heightMm - 20, Math.round(patch.fromHeightMm)))
+                  : z.fromHeightMm;
+              const nextTo =
+                patch.toHeightMm !== undefined
+                  ? Math.max(nextFrom + 20, Math.min(w.heightMm, Math.round(patch.toHeightMm)))
+                  : Math.max(nextFrom + 20, z.toHeightMm);
+              const nextStart =
+                'startMm' in patch
+                  ? patch.startMm !== undefined
+                    ? Math.max(0, Math.min(wallLen - 50, Math.round(patch.startMm)))
+                    : undefined
+                  : z.startMm;
+              const nextEnd =
+                'endMm' in patch
+                  ? patch.endMm !== undefined
+                    ? Math.max((nextStart ?? 0) + 50, Math.min(wallLen, Math.round(patch.endMm)))
+                    : undefined
+                  : z.endMm;
+              return {
+                ...z,
+                ...patch,
+                fromHeightMm: nextFrom,
+                toHeightMm: nextTo,
+                startMm: nextStart,
+                endMm: nextEnd,
+              };
+            }),
+          };
+        }),
+      })),
+    );
+  },
+
+  deleteWallFinishZone(wallId, zoneId) {
+    get().mutateProject((p) =>
+      updateActiveFloorInProject(p, (floor) => ({
+        ...floor,
+        walls: floor.walls.map((w) => {
+          if (w.id !== wallId || w.locked) return w;
+          return {
+            ...w,
+            finishZones: (w.finishZones ?? []).filter((z) => z.id !== zoneId),
+          };
+        }),
+      })),
     );
   },
 

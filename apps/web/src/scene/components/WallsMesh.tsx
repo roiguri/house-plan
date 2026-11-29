@@ -21,6 +21,7 @@ import {
   type SlabCutout,
   type StructuralColumn,
   type Wall,
+  type WallFinishZone,
   type WallFootprint,
 } from '@house-plan/shared';
 import { buildWallGeometry } from '../geometry/buildWallGeometry';
@@ -32,6 +33,71 @@ import { publishLiveDrawBadge } from './SceneHtmlOverlay';
 
 const MM_TO_M = 0.001;
 const EMPTY_OPENINGS: Opening[] = [];
+
+function buildWallFinishZoneGeometry(
+  wall: Wall,
+  zone: WallFinishZone,
+  openings: Opening[],
+): THREE.ShapeGeometry | null {
+  const wallLenMm = Math.hypot(wall.end.x - wall.start.x, wall.end.z - wall.start.z);
+  if (wallLenMm < 40) return null;
+
+  const x0Mm = Math.max(0, Math.min(wallLenMm - 20, zone.startMm ?? 0));
+  const x1Mm = Math.max(x0Mm + 20, Math.min(wallLenMm, zone.endMm ?? wallLenMm));
+  const y0Mm = Math.max(0, Math.min(wall.heightMm - 20, zone.fromHeightMm));
+  const y1Mm = Math.max(y0Mm + 20, Math.min(wall.heightMm, zone.toHeightMm));
+
+  const x0 = x0Mm * MM_TO_M;
+  const x1 = x1Mm * MM_TO_M;
+  const y0 = y0Mm * MM_TO_M;
+  const y1 = y1Mm * MM_TO_M;
+
+  // For 'left' face, mesh is rotated Math.PI around Y so local +Z normal points along +leftNormal.
+  // Mirroring X in shape space keeps world positions aligned with [x0..x1].
+  const isLeft = zone.side === 'left';
+  const sx0 = isLeft ? -x1 : x0;
+  const sx1 = isLeft ? -x0 : x1;
+
+  const shape = new THREE.Shape();
+  shape.moveTo(sx0, y0);
+  shape.lineTo(sx1, y0);
+  shape.lineTo(sx1, y1);
+  shape.lineTo(sx0, y1);
+  shape.closePath();
+
+  // Subtract any overlapping door / window / archway cutouts cleanly
+  const eps = 0.002;
+  for (const op of openings) {
+    const ox0 = Math.max(x0 + eps, op.offsetAlongWallMm * MM_TO_M);
+    const ox1 = Math.min(x1 - eps, (op.offsetAlongWallMm + op.widthMm) * MM_TO_M);
+    const oy0 = Math.max(y0 + eps, op.sillHeightMm * MM_TO_M);
+    const oy1 = Math.min(y1 - eps, (op.sillHeightMm + op.heightMm) * MM_TO_M);
+    if (ox1 <= ox0 + 0.01 || oy1 <= oy0 + 0.01) continue;
+
+    const hx0 = isLeft ? -ox1 : ox0;
+    const hx1 = isLeft ? -ox0 : ox1;
+    const hole = new THREE.Path();
+    hole.moveTo(hx0, oy0);
+    hole.lineTo(hx0, oy1);
+    hole.lineTo(hx1, oy1);
+    hole.lineTo(hx1, oy0);
+    hole.closePath();
+    shape.holes.push(hole);
+  }
+
+  const geom = new THREE.ShapeGeometry(shape);
+  // Assign exact world-meter UVs so tiles keep their true physical cm dimensions
+  const pos = geom.attributes.position;
+  if (pos) {
+    const uvs = new Float32Array(pos.count * 2);
+    for (let i = 0; i < pos.count; i++) {
+      uvs[i * 2] = isLeft ? -pos.getX(i) : pos.getX(i);
+      uvs[i * 2 + 1] = pos.getY(i);
+    }
+    geom.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
+  }
+  return geom;
+}
 
 function findRoomOverride(room: DetectedRoom, overrides: RoomOverride[]): RoomOverride | null {
   return (
@@ -134,6 +200,40 @@ function SingleWallMesh({
     };
   }, [materials]);
 
+  const wallRotY = useMemo(() => {
+    const dir = wallDirection(wall);
+    return -Math.atan2(dir.z, dir.x);
+  }, [wall]);
+
+  const zoneEntries = useMemo(() => {
+    if (ghost || !wall.finishZones || wall.finishZones.length === 0) return [];
+    const out: Array<{
+      zone: WallFinishZone;
+      geometry: THREE.ShapeGeometry;
+      material: THREE.MeshStandardMaterial;
+    }> = [];
+    for (const zone of wall.finishZones) {
+      const geom = buildWallFinishZoneGeometry(wall, zone, openings);
+      if (!geom) continue;
+      const pack = materialById.get(zone.materialId) ?? null;
+      const mat = createPbrMaterialFromPack(pack, {
+        fallbackColor: '#E5E0D6',
+        fallbackRoughness: 0.65,
+      });
+      out.push({ zone, geometry: geom, material: mat });
+    }
+    return out;
+  }, [ghost, wall, openings, materialById]);
+
+  useEffect(() => {
+    return () => {
+      for (const entry of zoneEntries) {
+        entry.geometry.dispose();
+        entry.material.dispose();
+      }
+    };
+  }, [zoneEntries]);
+
   const topY = wall.heightMm * MM_TO_M + 0.004;
   const outlinePts = useMemo<[number, number, number][]>(() => {
     const sl: [number, number, number] = [footprint.startLeft.x * MM_TO_M, topY, footprint.startLeft.z * MM_TO_M];
@@ -195,6 +295,15 @@ function SingleWallMesh({
           mat.transparent = isTranslucent;
           mat.depthWrite = !isTranslucent;
           mat.needsUpdate = true;
+        }
+      }
+      for (const entry of zoneEntries) {
+        const zMat = entry.material;
+        if (zMat.opacity !== nextOpacity || zMat.transparent !== isTranslucent) {
+          zMat.opacity = nextOpacity;
+          zMat.transparent = isTranslucent;
+          zMat.depthWrite = !isTranslucent;
+          zMat.needsUpdate = true;
         }
       }
     }
@@ -495,6 +604,27 @@ function SingleWallMesh({
           }
         }}
       />
+      {zoneEntries.length > 0 && (
+        <group
+          position={[wall.start.x * MM_TO_M, 0, wall.start.z * MM_TO_M]}
+          rotation={[0, wallRotY, 0]}
+        >
+          {zoneEntries.map(({ zone, geometry: zGeom, material: zMat }) => {
+            const zOffsetM = (wall.thicknessMm * 0.5 + 2) * MM_TO_M;
+            const isLeft = zone.side === 'left';
+            return (
+              <mesh
+                key={zone.id}
+                geometry={zGeom}
+                material={zMat}
+                position={[0, 0, isLeft ? -zOffsetM : zOffsetM]}
+                rotation={[0, isLeft ? Math.PI : 0, 0]}
+                receiveShadow
+              />
+            );
+          })}
+        </group>
+      )}
       {(selected || ghost || (wallVisibility === 'fade' && cameraMode === 'orbit')) && (
         <Line
           points={outlinePts}

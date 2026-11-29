@@ -30,6 +30,17 @@ export type BlueprintUnderlay = z.infer<typeof BlueprintUnderlaySchema>;
 export const WallKindSchema = z.enum(['exterior', 'interior', 'partition']);
 export type WallKind = z.infer<typeof WallKindSchema>;
 
+export const WallFinishZoneSchema = z.object({
+  id: z.string().min(1),
+  side: z.enum(['left', 'right']),
+  materialId: z.string().min(1),
+  fromHeightMm: z.number().int().min(0).max(8000),
+  toHeightMm: z.number().int().min(10).max(8000),
+  startMm: z.number().int().min(0).optional(),
+  endMm: z.number().int().min(10).optional(),
+});
+export type WallFinishZone = z.infer<typeof WallFinishZoneSchema>;
+
 export const WallSchema = z.object({
   id: z.string().min(1),
   start: Point2DMmSchema,
@@ -41,6 +52,7 @@ export const WallSchema = z.object({
   baseboardEnabled: z.boolean().optional(),
   materialLeftId: z.string().optional(),
   materialRightId: z.string().optional(),
+  finishZones: z.array(WallFinishZoneSchema).optional(),
 });
 export type Wall = z.infer<typeof WallSchema>;
 

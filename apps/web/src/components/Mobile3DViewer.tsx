@@ -67,6 +67,7 @@ export function Mobile3DViewer({ projectId, onBack }: Mobile3DViewerProps) {
   const rotatePlacedItem = useEditorStore((s) => s.rotatePlacedItem);
   const duplicatePlacedItem = useEditorStore((s) => s.duplicatePlacedItem);
   const deletePlacedItem = useEditorStore((s) => s.deletePlacedItem);
+  const deleteCatalogItem = useEditorStore((s) => s.deleteCatalogItem);
   const updatePlacedItem = useEditorStore((s) => s.updatePlacedItem);
   const nudgeSelectedItem = useEditorStore((s) => s.nudgeSelectedItem);
   const undo = useEditorStore((s) => s.undo);
@@ -78,6 +79,7 @@ export function Mobile3DViewer({ projectId, onBack }: Mobile3DViewerProps) {
   const [catalogOpen, setCatalogOpen] = useState(false);
   const [catalogQuery, setCatalogQuery] = useState('');
   const [catalogScope, setCatalogScope] = useState<'all' | 'mine' | 'general'>('mine');
+  const [confirmDeleteCatalogId, setConfirmDeleteCatalogId] = useState<string | null>(null);
   const [dimW, setDimW] = useState('');
   const [dimD, setDimD] = useState('');
   const [dimH, setDimH] = useState('');
@@ -745,27 +747,58 @@ export function Mobile3DViewer({ projectId, onBack }: Mobile3DViewerProps) {
             </div>
 
             <div className="grid flex-1 grid-cols-2 gap-2 overflow-y-auto p-3">
-              {filteredCatalog.map((item) => (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={() => {
-                    startPlacingCatalogItem(item.id);
-                    setCatalogOpen(false);
-                  }}
-                  className="flex flex-col items-center rounded-xl border border-[#E5E2DC] bg-[#F7F6F3]/60 p-2 text-left hover:border-[#2F5FD0]"
-                >
-                  <div className="flex h-20 w-full items-center justify-center rounded-lg bg-white p-1">
-                    <CatalogThumbnail item={item} alt={item.name} className="h-18 w-24" />
+              {filteredCatalog.map((item) => {
+                const isConfirming = confirmDeleteCatalogId === item.id;
+                return (
+                  <div
+                    key={item.id}
+                    className="relative flex flex-col items-center rounded-xl border border-[#E5E2DC] bg-[#F7F6F3]/60 p-2 text-left hover:border-[#2F5FD0]"
+                  >
+                    {!item.isBuiltIn && (
+                      <button
+                        type="button"
+                        aria-label={isConfirming ? `Confirm delete ${item.name}` : `Delete ${item.name}`}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          if (isConfirming) {
+                            setConfirmDeleteCatalogId(null);
+                            void deleteCatalogItem(item.id);
+                          } else {
+                            setConfirmDeleteCatalogId(item.id);
+                          }
+                        }}
+                        className={`absolute top-1.5 right-1.5 z-10 inline-flex items-center gap-0.5 rounded-md border px-1.5 py-0.5 text-[10px] font-semibold shadow-xs ${
+                          isConfirming
+                            ? 'border-[#C83232] bg-[#C83232] text-white'
+                            : 'border-[#E5E2DC] bg-white/95 text-[#8C877E] hover:text-[#C83232]'
+                        }`}
+                      >
+                        <Trash2 className="h-3 w-3" />
+                        {isConfirming && <span>Delete?</span>}
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setConfirmDeleteCatalogId(null);
+                        startPlacingCatalogItem(item.id);
+                        setCatalogOpen(false);
+                      }}
+                      className="flex w-full flex-col items-center text-left"
+                    >
+                      <div className="flex h-20 w-full items-center justify-center rounded-lg bg-white p-1">
+                        <CatalogThumbnail item={item} alt={item.name} className="h-18 w-24" />
+                      </div>
+                      <div className="mt-1.5 w-full truncate text-[11.5px] font-semibold text-[#18181B]">
+                        {item.name}
+                      </div>
+                      <div className="font-mono-num w-full text-[10px] text-[#57534E]">
+                        {formatLength(item.widthMm, unit)} × {formatLength(item.depthMm, unit)}
+                      </div>
+                    </button>
                   </div>
-                  <div className="mt-1.5 w-full truncate text-[11.5px] font-semibold text-[#18181B]">
-                    {item.name}
-                  </div>
-                  <div className="font-mono-num w-full text-[10px] text-[#57534E]">
-                    {formatLength(item.widthMm, unit)} × {formatLength(item.depthMm, unit)}
-                  </div>
-                </button>
-              ))}
+                );
+              })}
             </div>
           </div>
         )}

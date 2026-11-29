@@ -89,9 +89,11 @@ export function StudioCanvas() {
   const belowElevationMm = floorBelow ? elevations.get(floorBelow.id) ?? 0 : 0;
 
   const cursorStyle =
-    calibrationActive || placingCatalogItemId || activeTool !== 'select'
+    calibrationActive || placingCatalogItemId || (activeTool !== 'select' && activeTool !== 'view')
       ? 'crosshair'
-      : 'default';
+      : activeTool === 'view'
+        ? 'grab'
+        : 'default';
 
   return (
     <div

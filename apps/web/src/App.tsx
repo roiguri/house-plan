@@ -189,6 +189,9 @@ function StudioWorkspace() {
         case 'v':
           store.setTool('select');
           break;
+        case 'h':
+          store.setTool('view');
+          break;
         case 'w':
           store.setTool('wall');
           break;

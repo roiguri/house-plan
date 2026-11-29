@@ -13,6 +13,8 @@ export function BottomHintBar() {
     'W Wall · R Room · D Door · N Window · M Measure · 1 / 2 View · Tab Zen';
   if (calibrationActive) {
     text = 'Calibration active — click 2 known endpoints · Esc to cancel';
+  } else if (activeTool === 'view') {
+    text = 'Pure View Mode — selection locked · Orbit, pan & zoom freely · Press V to edit';
   } else if (placingCatalogItemId) {
     text = 'Click floor, table, or wall to place · R Rotate 90° · Shift Free move · Esc Cancel';
   } else if (activeTool === 'measure') {

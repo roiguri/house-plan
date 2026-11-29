@@ -353,7 +353,10 @@ export function SceneCameraRig() {
   });
 
   // Left-click acts as CAD drawing tool whenever a drawing tool, placement, or calibration is active.
-  const isDrawingMode = activeTool !== 'select' || calibrationActive || Boolean(placingCatalogItemId);
+  const isDrawingMode =
+    (activeTool !== 'select' && activeTool !== 'view') ||
+    calibrationActive ||
+    Boolean(placingCatalogItemId);
   const disableLeftOrbit = isDrawingMode || hoveringSelectedObject;
 
   return (

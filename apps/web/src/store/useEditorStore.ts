@@ -51,6 +51,7 @@ import { apiClient } from '../api/client';
 import { prepareBlueprintFile } from '../utils/pdfToPng';
 
 export type ToolId =
+  | 'view'
   | 'select'
   | 'wall'
   | 'room'
@@ -760,6 +761,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   setTool(tool) {
     set((s) => ({
       activeTool: tool,
+      selection: tool === 'view' ? null : s.selection,
       hoveringSelectedObject: false,
       wallChainStart: null,
       typedLengthBuffer: '',

@@ -1,4 +1,5 @@
-import type { MountType, PlacedItem, Point2DMm, Wall } from '../schemas.js';
+import type { Floor, MountType, PlacedItem, Point2DMm, Wall } from '../schemas.js';
+import { detectRooms, isPointInRoom } from './roomSolver.js';
 import {
   computeWallFootprints,
   projectPointOntoSegment,
@@ -33,6 +34,35 @@ export interface ItemSnapOptions {
   alignRadiusMm?: number;
   freeMove?: boolean;
   ceilingHeightMm?: number;
+  /** Protrusion of room baseboard / base tiles from bare wall face (e.g. 15 mm). */
+  baseboardDepthMm?: number;
+}
+
+/**
+ * Returns the inward baseboard/base-tile protrusion (15 mm) when `pos` lies inside a room
+ * with active baseboards and the item's bottom (`elevationMm`) is below the baseboard top.
+ */
+export function computeBaseboardInsetMm(
+  floor: Pick<Floor, 'walls' | 'roomOverrides'>,
+  pos: Point2DMm,
+  elevationMm: number,
+): number {
+  if (elevationMm >= 200 || floor.roomOverrides.length === 0) return 0;
+  const rooms = detectRooms(floor.walls, floor.roomOverrides);
+  for (const room of rooms) {
+    if (!isPointInRoom(pos, room.polygon, 80)) continue;
+    const ov = floor.roomOverrides.find(
+      (r) =>
+        r.id === room.id ||
+        Math.hypot(r.anchor.x - room.centroid.x, r.anchor.z - room.centroid.z) < 400,
+    );
+    const baseboardHeightMm = ov?.baseboardHeightMm ?? (ov?.floorMaterialId ? 80 : 0);
+    if (baseboardHeightMm > 0 && elevationMm < baseboardHeightMm) {
+      return 15; // 14 mm baseboard depth + 1 mm wall clearance
+    }
+    return 0;
+  }
+  return 0;
 }
 
 export interface ItemSnapCandidate {
@@ -153,6 +183,7 @@ function snapAlongHostWall(
   otherItems: PlacedItem[],
   gridStepMm: number,
   freeMove: boolean,
+  baseboardDepthMm = 0,
 ): {
   alongMm: number;
   posX: number;
@@ -162,7 +193,8 @@ function snapAlongHostWall(
 } {
   const halfW = candidate.widthMm / 2;
   const halfD = candidate.depthMm / 2;
-  const centerOffset = wall.thicknessMm / 2 + halfD;
+  const effectiveBaseboardMm = elevationMm < 200 ? Math.max(0, baseboardDepthMm) : 0;
+  const centerOffset = wall.thicknessMm / 2 + effectiveBaseboardMm + halfD;
 
   const toWorld = (along: number) => ({
     x: Math.round(wall.start.x + dir.x * along + faceN.x * centerOffset),
@@ -224,7 +256,7 @@ function snapAlongHostWall(
     if (tHost < -250 || tHost > len + 250 || tOther < -250 || tOther > len2 + 250) continue;
 
     // Check which side of w2 our cabinet is on (or if w2 is near start vs end of host wall)
-    const offsetClear = w2.thicknessMm / 2 + halfW;
+    const offsetClear = w2.thicknessMm / 2 + effectiveBaseboardMm + halfW;
     if (tHost <= len * 0.5) {
       const flushStart = tHost + offsetClear;
       minAllowedAlong = Math.max(minAllowedAlong, flushStart);
@@ -456,6 +488,7 @@ export function snapItemOnHostWall(
     otherItems,
     options.gridStepMm,
     Boolean(options.freeMove),
+    options.baseboardDepthMm ?? 0,
   );
 
   const elevCm = Math.round(vert.elevationMm / 10);
@@ -630,6 +663,7 @@ export function snapPlacedItem(
       otherItems,
       options.gridStepMm,
       false,
+      options.baseboardDepthMm ?? 0,
     );
     posX = horiz.posX;
     posZ = horiz.posZ;

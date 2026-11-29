@@ -3,6 +3,7 @@ import { type ThreeEvent, useThree } from '@react-three/fiber';
 import { Line } from '@react-three/drei';
 import * as THREE from 'three';
 import {
+  computeBaseboardInsetMm,
   getFloorPlacedItems,
   isPlacedItemInRoom,
   snapItemOnHostWall,
@@ -866,6 +867,7 @@ export function PlacedItemsMesh({
           gridStepMm: gridStep,
           freeMove: e.shiftKey,
           ceilingHeightMm: curFloor.ceilingHeightMm,
+          baseboardDepthMm: computeBaseboardInsetMm(curFloor, rawPos, activeItem.elevationMm),
         },
       );
 

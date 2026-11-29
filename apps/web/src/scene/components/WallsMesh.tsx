@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { useFrame } from '@react-three/fiber';
 import { Line } from '@react-three/drei';
 import {
+  computeBaseboardInsetMm,
   computeWallFootprints,
   detectRooms,
   getEffectiveSlabCutouts,
@@ -316,6 +317,11 @@ function SingleWallMesh({
                 gridStepMm: st.display.gridSnapEnabled ? st.display.gridStepMm : 0,
                 freeMove: Boolean(e.shiftKey),
                 ceilingHeightMm: activeFloor.ceilingHeightMm,
+                baseboardDepthMm: computeBaseboardInsetMm(
+                  activeFloor,
+                  rawMm,
+                  catItem.defaultElevationMm,
+                ),
               };
               if (catItem.mountType === 'wall') {
                 const dir = wallDirection(wall);
@@ -395,6 +401,11 @@ function SingleWallMesh({
                 gridStepMm: st.display.gridSnapEnabled ? st.display.gridStepMm : 0,
                 freeMove: Boolean(e.shiftKey),
                 ceilingHeightMm: activeFloor.ceilingHeightMm,
+                baseboardDepthMm: computeBaseboardInsetMm(
+                  activeFloor,
+                  rawMm,
+                  catItem.defaultElevationMm,
+                ),
               };
               if (catItem.mountType === 'wall') {
                 const dir = wallDirection(wall);

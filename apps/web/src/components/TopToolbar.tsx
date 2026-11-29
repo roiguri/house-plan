@@ -54,7 +54,7 @@ function StairIcon({ className }: { className?: string }) {
 
 const TOOLS: Array<{ id: ToolId; label: string; keyHint: string; icon: ComponentType<{ className?: string }> }> = [
   { id: 'select', label: 'Select', keyHint: 'V', icon: MousePointer2 },
-  { id: 'view', label: 'Pure View (Lock Selection)', keyHint: 'H', icon: Hand },
+  { id: 'view', label: 'View', keyHint: 'H', icon: Hand },
   { id: 'wall', label: 'Wall', keyHint: 'W', icon: PenLine },
   { id: 'room', label: 'Room', keyHint: 'R', icon: Square },
   { id: 'door', label: 'Door', keyHint: 'D', icon: DoorOpen },

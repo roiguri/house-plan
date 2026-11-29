@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import type { ThreeEvent } from '@react-three/fiber';
 import { Line } from '@react-three/drei';
 import {
+  computeBaseboardInsetMm,
   constrainWallAngle,
   formatArea,
   formatLength,
@@ -318,6 +319,7 @@ export function InteractionLayer({ floor, elevationMm }: InteractionLayerProps) 
             gridStepMm: gridStep,
             freeMove: shiftHeld,
             ceilingHeightMm: floor.ceilingHeightMm,
+            baseboardDepthMm: computeBaseboardInsetMm(floor, rawMm, catItem.defaultElevationMm),
           },
         );
         setPlacingPreview({
@@ -432,6 +434,7 @@ export function InteractionLayer({ floor, elevationMm }: InteractionLayerProps) 
             gridStepMm: gridStep,
             freeMove: shiftHeld,
             ceilingHeightMm: floor.ceilingHeightMm,
+            baseboardDepthMm: computeBaseboardInsetMm(floor, rawMm, catItem.defaultElevationMm),
           },
         );
         placeCatalogItem(placingCatalogItemId, snapped.position, {

@@ -79,6 +79,8 @@ interface CadOverlays3DProps {
 export function CadOverlays3D({ floor, elevationMm, placedItems }: CadOverlays3DProps) {
   const selection = useEditorStore((s) => s.selection);
   const display = useEditorStore((s) => s.display);
+  const placingCatalogItemId = useEditorStore((s) => s.placingCatalogItemId);
+  const isDraggingHandle = useEditorStore((s) => s.isDraggingHandle);
   const activeTool = useEditorStore((s) => s.activeTool);
   const activeSnapGuides = useEditorStore((s) => s.activeSnapGuides);
   const measureStart = useEditorStore((s) => s.measureStart);
@@ -95,10 +97,13 @@ export function CadOverlays3D({ floor, elevationMm, placedItems }: CadOverlays3D
     return computeItemDistanceCallouts(selectedItem, floor.walls, placedItems);
   }, [selectedItem, floor.walls, placedItems]);
 
+  const clearancesVisible =
+    display.showClearances || Boolean(placingCatalogItemId) || isDraggingHandle;
+
   const clearanceIssues = useMemo(() => {
-    if (!display.showClearances || placedItems.length === 0) return [];
+    if (!clearancesVisible || placedItems.length === 0) return [];
     return evaluateFloorClearances(floor, placedItems);
-  }, [display.showClearances, floor, placedItems]);
+  }, [clearancesVisible, floor, placedItems]);
 
   const activeMeasureEnd = activeTool === 'measure' ? measureEnd ?? measureHover : null;
 

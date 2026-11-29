@@ -124,6 +124,8 @@ export function SceneHtmlOverlay() {
   const cameraMode = useEditorStore((s) => s.cameraMode);
   const showRoomAreas = useEditorStore((s) => s.display.showRoomAreas);
   const showClearances = useEditorStore((s) => s.display.showClearances);
+  const placingCatalogItemId = useEditorStore((s) => s.placingCatalogItemId);
+  const isDraggingHandle = useEditorStore((s) => s.isDraggingHandle);
   const activeTool = useEditorStore((s) => s.activeTool);
   const activePaintMaterialId = useEditorStore((s) => s.activePaintMaterialId);
   const mepPlacementKind = useEditorStore((s) => s.mepPlacementKind);
@@ -180,8 +182,11 @@ export function SceneHtmlOverlay() {
     return computeItemDistanceCallouts(selectedItem, activeFloor.walls, placedItems);
   }, [activeFloor, selectedItem, placedItems]);
 
+  const clearancesVisible =
+    showClearances || Boolean(placingCatalogItemId) || isDraggingHandle;
+
   const clearanceBadges = useMemo(() => {
-    if (!activeFloor || !showClearances || placedItems.length === 0) return [];
+    if (!activeFloor || !clearancesVisible || placedItems.length === 0) return [];
     const raw = evaluateFloorClearances(activeFloor, placedItems);
     const placedAnchors: Array<{ x: number; z: number }> = [];
     return raw.slice(0, 6).map((issue) => {
@@ -197,7 +202,7 @@ export function SceneHtmlOverlay() {
         offsetYpx: -overlapCount * 32,
       };
     });
-  }, [activeFloor, showClearances, placedItems]);
+  }, [activeFloor, clearancesVisible, placedItems]);
 
   if (!project || !activeFloor) return null;
 

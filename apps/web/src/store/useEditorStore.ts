@@ -528,7 +528,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     showGrid: true,
     gridSnapEnabled: true,
     gridStepMm: 50,
-    showClearances: true,
+    showClearances: false,
     showMepLayer: false,
     wallVisibility: 'fade',
     showSunShadows: true,

@@ -16,6 +16,7 @@ import {
   formatLength,
   formatPriceCents,
   type DetectedSceneItem,
+  type FaceTextures,
   type MobileInboxItem,
   type MobileUploadKind,
   type ProjectSummary,
@@ -24,6 +25,7 @@ import {
 import { apiClient } from '../api/client';
 import { useEditorStore } from '../store/useEditorStore';
 import { CatalogThumbnail } from './CatalogThumbnail';
+import { FacePhotoMapper, SingleSurfacePhotoMapper } from './FacePhotoMapper';
 import { Mobile3DViewer } from './Mobile3DViewer';
 
 type FurnitureStep = 'pick' | 'select_box' | 'preview';
@@ -46,6 +48,9 @@ export function MobileCompanionApp() {
   const [detectedItems, setDetectedItems] = useState<DetectedSceneItem[]>([]);
   const [selectedBoxIndex, setSelectedBoxIndex] = useState(0);
   const [proposal, setProposal] = useState<VisionItemProposal | null>(null);
+  const [previewMapperTab, setPreviewMapperTab] = useState<'none' | 'surface' | 'faces'>('none');
+  const [customPhotoTextureUrl, setCustomPhotoTextureUrl] = useState<string | undefined>(undefined);
+  const [faceTextures, setFaceTextures] = useState<FaceTextures>({});
   const [widthCmStr, setWidthCmStr] = useState('');
   const [depthCmStr, setDepthCmStr] = useState('');
   const [heightCmStr, setHeightCmStr] = useState('');
@@ -93,6 +98,9 @@ export function MobileCompanionApp() {
     setDetectedItems([]);
     setSelectedBoxIndex(0);
     setProposal(null);
+    setPreviewMapperTab('none');
+    setCustomPhotoTextureUrl(undefined);
+    setFaceTextures({});
     setWidthCmStr('');
     setDepthCmStr('');
     setHeightCmStr('');
@@ -174,6 +182,11 @@ export function MobileCompanionApp() {
           ? Math.round(parsedPrice * 100)
           : proposal.priceCents;
 
+      const hasMappedFaces = Object.values(faceTextures).some(Boolean);
+      const effectivePhotoUrl = customPhotoTextureUrl ?? proposal.photoTextureUrl;
+      const effectiveRenderMode =
+        hasMappedFaces || customPhotoTextureUrl ? 'photo_mapped' : proposal.recommendedMode;
+
       const created = await apiClient.createCatalogItem({
         name: label.trim() || proposal.name,
         category: proposal.category,
@@ -192,9 +205,10 @@ export function MobileCompanionApp() {
         store: storeName.trim() || proposal.store,
         productUrl: proposal.productUrl,
         clearanceZones: proposal.clearanceZones,
-        renderMode: proposal.recommendedMode,
+        renderMode: effectiveRenderMode,
         compoundParts: proposal.compoundParts,
-        photoTextureUrl: proposal.photoTextureUrl,
+        photoTextureUrl: effectivePhotoUrl,
+        faceTextures: hasMappedFaces ? faceTextures : undefined,
         sourcePhotoUrl: uploadedPhotoUrl ?? proposal.sourcePhotoUrl,
         tags: ['mobile-capture'],
       });
@@ -260,6 +274,7 @@ export function MobileCompanionApp() {
     }
   };
 
+  const hasMappedFaces = Object.values(faceTextures).some(Boolean);
   const previewSpec = proposal
     ? {
         id: 'mobile-preview',
@@ -269,9 +284,11 @@ export function MobileCompanionApp() {
         heightMm: Math.max(10, Math.round((parseFloat(heightCmStr) || proposal.heightMm / 10) * 10)),
         primaryColor: proposal.primaryColor,
         accentColor: proposal.accentColor,
-        renderMode: proposal.recommendedMode,
+        renderMode:
+          hasMappedFaces || customPhotoTextureUrl ? ('photo_mapped' as const) : proposal.recommendedMode,
         compoundParts: proposal.compoundParts,
-        photoTextureUrl: proposal.photoTextureUrl,
+        photoTextureUrl: customPhotoTextureUrl ?? proposal.photoTextureUrl,
+        faceTextures: hasMappedFaces ? faceTextures : undefined,
       }
     : null;
 
@@ -448,6 +465,58 @@ export function MobileCompanionApp() {
                       className="h-40 w-40"
                     />
                   </div>
+
+                  {/* Mobile Photo-to-Surface & Per-Face Box Mapper Switcher */}
+                  <div className="grid grid-cols-3 gap-1 rounded-xl border border-[#E5E2DC] bg-[#EFECE6] p-1">
+                    {[
+                      { id: 'none' as const, label: 'Auto 3D' },
+                      { id: 'surface' as const, label: 'Rug / Surface' },
+                      { id: 'faces' as const, label: 'Map Box Faces' },
+                    ].map((tab) => (
+                      <button
+                        key={tab.id}
+                        type="button"
+                        onClick={() => setPreviewMapperTab(tab.id)}
+                        className={`rounded-lg py-1.5 text-[11px] font-semibold transition-all ${
+                          previewMapperTab === tab.id
+                            ? 'bg-white text-[#18181B] shadow-xs'
+                            : 'text-[#57534E]'
+                        }`}
+                      >
+                        {tab.label}
+                      </button>
+                    ))}
+                  </div>
+
+                  {previewMapperTab === 'surface' && (
+                    <SingleSurfacePhotoMapper
+                      sourcePhotoUrl={uploadedPhotoUrl ?? proposal.sourcePhotoUrl ?? previewUrl ?? undefined}
+                      initialQuad={proposal.surfaceQuadNorm ?? detectedItems[selectedBoxIndex]?.surfaceQuadNorm}
+                      aspectRatio={
+                        proposal.recipe === 'rug'
+                          ? previewSpec.widthMm / Math.max(50, previewSpec.depthMm)
+                          : previewSpec.widthMm / Math.max(50, previewSpec.heightMm)
+                      }
+                      appliedUrl={customPhotoTextureUrl}
+                      onApplySurfaceUrl={(url) => {
+                        setCustomPhotoTextureUrl(url);
+                        setFaceTextures({});
+                        pushToast('success', 'Applied straightened photo surface!');
+                      }}
+                      onClearSurface={() => setCustomPhotoTextureUrl(undefined)}
+                    />
+                  )}
+
+                  {previewMapperTab === 'faces' && (
+                    <FacePhotoMapper
+                      sourcePhotoUrl={uploadedPhotoUrl ?? proposal.sourcePhotoUrl ?? previewUrl ?? undefined}
+                      widthMm={previewSpec.widthMm}
+                      depthMm={previewSpec.depthMm}
+                      heightMm={previewSpec.heightMm}
+                      faceTextures={faceTextures}
+                      onChangeFaceTextures={(next) => setFaceTextures(next)}
+                    />
+                  )}
 
                   {/* Editable Item Name */}
                   <div>

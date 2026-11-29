@@ -221,7 +221,7 @@ export function FacePhotoMapper({
                   left: `${pt.x * 100}%`,
                   top: `${pt.y * 100}%`,
                 }}
-                className="absolute flex h-5 w-5 -translate-x-1/2 -translate-y-1/2 cursor-grab items-center justify-center rounded-full border-2 border-white bg-[#1E7F5C] text-[9px] font-bold text-white shadow-md active:cursor-grabbing"
+                className="absolute flex h-7 w-7 -translate-x-1/2 -translate-y-1/2 cursor-grab touch-none items-center justify-center rounded-full border-2 border-white bg-[#1E7F5C] text-[10px] font-bold text-white shadow-md active:cursor-grabbing sm:h-5 sm:w-5 sm:text-[9px]"
               >
                 {idx + 1}
               </button>
@@ -297,6 +297,183 @@ export function FacePhotoMapper({
           })}
         </div>
       )}
+
+      {errorMsg && <div className="text-[11px] font-medium text-[#C83232]">{errorMsg}</div>}
+    </div>
+  );
+}
+
+interface SingleSurfacePhotoMapperProps {
+  sourcePhotoUrl?: string;
+  initialQuad?: NormalizedQuad2D | null;
+  aspectRatio: number;
+  appliedUrl?: string;
+  onApplySurfaceUrl: (url: string) => void;
+  onClearSurface?: () => void;
+}
+
+export function SingleSurfacePhotoMapper({
+  sourcePhotoUrl,
+  initialQuad,
+  aspectRatio,
+  appliedUrl,
+  onApplySurfaceUrl,
+  onClearSurface,
+}: SingleSurfacePhotoMapperProps) {
+  const [quad, setQuad] = useState<NormalizedQuad2D>(initialQuad ?? DEFAULT_QUAD);
+  const [draggingIdx, setDraggingIdx] = useState<number | null>(null);
+  const [applying, setApplying] = useState(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const imgBoxRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (initialQuad) {
+      setQuad(initialQuad);
+    }
+  }, [initialQuad]);
+
+  useEffect(() => {
+    if (draggingIdx === null) return;
+    const onMove = (e: PointerEvent) => {
+      const el = imgBoxRef.current;
+      if (!el) return;
+      const rect = el.getBoundingClientRect();
+      if (rect.width <= 0 || rect.height <= 0) return;
+      const nx = Math.max(0.01, Math.min(0.99, (e.clientX - rect.left) / rect.width));
+      const ny = Math.max(0.01, Math.min(0.99, (e.clientY - rect.top) / rect.height));
+      setQuad((prev) => {
+        const next: NormalizedQuad2D = [{ ...prev[0] }, { ...prev[1] }, { ...prev[2] }, { ...prev[3] }];
+        next[draggingIdx] = { x: nx, y: ny };
+        return next;
+      });
+    };
+    const onUp = () => setDraggingIdx(null);
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+    return () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+    };
+  }, [draggingIdx]);
+
+  async function handleApplyQuad() {
+    if (!sourcePhotoUrl) return;
+    setApplying(true);
+    setErrorMsg(null);
+    try {
+      const img = await loadHtmlImage(sourcePhotoUrl);
+      const rectified = await rectifyQuadToPng(img, quad, Math.max(0.2, Math.min(5, aspectRatio)), 768);
+      const uploaded = await apiClient.uploadPhoto(rectified.blob, 'surface-rectified.png');
+      onApplySurfaceUrl(uploaded.url);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Failed to straighten surface');
+    } finally {
+      setApplying(false);
+    }
+  }
+
+  if (!sourcePhotoUrl) {
+    return (
+      <div className="rounded-lg border border-dashed border-[#D4D0C7] bg-white p-3 text-center text-[11px] text-[#57534E]">
+        Take or upload a photo first to match its flat surface (rug, artwork, front panel).
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-2.5 rounded-xl border border-[#E5E2DC] bg-[#F7F6F3] p-3">
+      <div>
+        <div className="text-[11px] font-semibold text-[#18181B]">
+          Match Flat Surface (Rug / Art / Front)
+        </div>
+        <div className="text-[10.5px] text-[#57534E]">
+          Drag the 4 corners onto the rug, painting, or front face to straighten &amp; apply.
+        </div>
+      </div>
+
+      <div className="flex flex-col items-center gap-2">
+        <div
+          ref={imgBoxRef}
+          className="relative inline-block max-h-56 overflow-hidden rounded-lg border border-[#D4D0C7] bg-black/5 select-none touch-none"
+        >
+          <img
+            src={sourcePhotoUrl}
+            alt="Source for surface matching"
+            draggable={false}
+            className="block max-h-56 w-auto object-contain"
+          />
+          <svg
+            viewBox="0 0 100 100"
+            preserveAspectRatio="none"
+            className="pointer-events-none absolute inset-0 h-full w-full"
+          >
+            <polygon
+              points={quad.map((p) => `${p.x * 100},${p.y * 100}`).join(' ')}
+              fill="rgba(47, 95, 208, 0.2)"
+              stroke="#2F5FD0"
+              strokeWidth="0.9"
+            />
+          </svg>
+          {quad.map((pt, idx) => (
+            <button
+              key={idx}
+              type="button"
+              aria-label={`Surface corner ${idx + 1}`}
+              onPointerDown={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                setDraggingIdx(idx);
+              }}
+              style={{
+                left: `${pt.x * 100}%`,
+                top: `${pt.y * 100}%`,
+              }}
+              className="absolute flex h-7 w-7 -translate-x-1/2 -translate-y-1/2 cursor-grab touch-none items-center justify-center rounded-full border-2 border-white bg-[#2F5FD0] text-[10px] font-bold text-white shadow-md active:cursor-grabbing sm:h-5 sm:w-5 sm:text-[9px]"
+            >
+              {idx + 1}
+            </button>
+          ))}
+        </div>
+
+        <div className="flex w-full flex-wrap items-center justify-between gap-1.5">
+          <button
+            type="button"
+            disabled={applying}
+            onClick={() => void handleApplyQuad()}
+            className="inline-flex items-center gap-1.5 rounded-md bg-[#2F5FD0] px-3 py-1.5 text-[11.5px] font-semibold text-white hover:bg-[#244EB0] disabled:opacity-50"
+          >
+            {applying ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Check className="h-3.5 w-3.5" />}
+            Apply Straightened Surface
+          </button>
+
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() =>
+                setQuad([
+                  { x: 0.02, y: 0.02 },
+                  { x: 0.98, y: 0.02 },
+                  { x: 0.98, y: 0.98 },
+                  { x: 0.02, y: 0.98 },
+                ])
+              }
+              className="rounded-md border border-[#E5E2DC] bg-white px-2 py-1 text-[10.5px] font-medium text-[#57534E]"
+            >
+              Full Photo
+            </button>
+            {appliedUrl && onClearSurface && (
+              <button
+                type="button"
+                onClick={onClearSurface}
+                className="inline-flex items-center gap-1 rounded-md border border-[#C83232]/25 bg-white px-2 py-1 text-[10.5px] font-medium text-[#C83232]"
+              >
+                <Trash2 className="h-3 w-3" />
+                Reset
+              </button>
+            )}
+          </div>
+        </div>
+      </div>
 
       {errorMsg && <div className="text-[11px] font-medium text-[#C83232]">{errorMsg}</div>}
     </div>

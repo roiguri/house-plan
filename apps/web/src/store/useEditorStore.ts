@@ -152,6 +152,86 @@ export interface DisplaySettings {
   showSunShadows: boolean;
 }
 
+const DISPLAY_SETTINGS_STORAGE_KEY = 'house-plan:display-settings:v1';
+
+const DEFAULT_DISPLAY_SETTINGS: DisplaySettings = {
+  ghostFloorBelow: true,
+  showDoorSwings: true,
+  showRoomAreas: true,
+  showGrid: true,
+  gridSnapEnabled: true,
+  gridStepMm: 50,
+  showClearances: false,
+  showMepLayer: false,
+  wallVisibility: 'fade',
+  showSunShadows: true,
+};
+
+function loadSavedDisplaySettings(): DisplaySettings {
+  if (typeof window === 'undefined') return { ...DEFAULT_DISPLAY_SETTINGS };
+  try {
+    const raw = window.localStorage.getItem(DISPLAY_SETTINGS_STORAGE_KEY);
+    if (!raw) return { ...DEFAULT_DISPLAY_SETTINGS };
+    const parsed = JSON.parse(raw) as Partial<DisplaySettings>;
+    const validWallMode =
+      parsed.wallVisibility === 'solid' ||
+      parsed.wallVisibility === 'fade' ||
+      parsed.wallVisibility === 'cut'
+        ? parsed.wallVisibility
+        : DEFAULT_DISPLAY_SETTINGS.wallVisibility;
+    return {
+      ghostFloorBelow:
+        typeof parsed.ghostFloorBelow === 'boolean'
+          ? parsed.ghostFloorBelow
+          : DEFAULT_DISPLAY_SETTINGS.ghostFloorBelow,
+      showDoorSwings:
+        typeof parsed.showDoorSwings === 'boolean'
+          ? parsed.showDoorSwings
+          : DEFAULT_DISPLAY_SETTINGS.showDoorSwings,
+      showRoomAreas:
+        typeof parsed.showRoomAreas === 'boolean'
+          ? parsed.showRoomAreas
+          : DEFAULT_DISPLAY_SETTINGS.showRoomAreas,
+      showGrid:
+        typeof parsed.showGrid === 'boolean'
+          ? parsed.showGrid
+          : DEFAULT_DISPLAY_SETTINGS.showGrid,
+      gridSnapEnabled:
+        typeof parsed.gridSnapEnabled === 'boolean'
+          ? parsed.gridSnapEnabled
+          : DEFAULT_DISPLAY_SETTINGS.gridSnapEnabled,
+      gridStepMm:
+        typeof parsed.gridStepMm === 'number' && parsed.gridStepMm > 0
+          ? parsed.gridStepMm
+          : DEFAULT_DISPLAY_SETTINGS.gridStepMm,
+      showClearances:
+        typeof parsed.showClearances === 'boolean'
+          ? parsed.showClearances
+          : DEFAULT_DISPLAY_SETTINGS.showClearances,
+      showMepLayer:
+        typeof parsed.showMepLayer === 'boolean'
+          ? parsed.showMepLayer
+          : DEFAULT_DISPLAY_SETTINGS.showMepLayer,
+      wallVisibility: validWallMode,
+      showSunShadows:
+        typeof parsed.showSunShadows === 'boolean'
+          ? parsed.showSunShadows
+          : DEFAULT_DISPLAY_SETTINGS.showSunShadows,
+    };
+  } catch {
+    return { ...DEFAULT_DISPLAY_SETTINGS };
+  }
+}
+
+function saveDisplaySettings(next: DisplaySettings): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(DISPLAY_SETTINGS_STORAGE_KEY, JSON.stringify(next));
+  } catch {
+    // Ignore storage quota / private-mode errors
+  }
+}
+
 const MAX_HISTORY_STEPS = 100;
 const SAVE_DEBOUNCE_MS = 450;
 
@@ -587,18 +667,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   shortcutsOpen: false,
   calibrationModalOpen: false,
 
-  display: {
-    ghostFloorBelow: true,
-    showDoorSwings: true,
-    showRoomAreas: true,
-    showGrid: true,
-    gridSnapEnabled: true,
-    gridStepMm: 50,
-    showClearances: false,
-    showMepLayer: false,
-    wallVisibility: 'fade',
-    showSunShadows: true,
-  },
+  display: loadSavedDisplaySettings(),
 
   calibration: {
     active: false,
@@ -897,7 +966,11 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   },
 
   setDisplayOption(key, value) {
-    set((s) => ({ display: { ...s.display, [key]: value } }));
+    set((s) => {
+      const next = { ...s.display, [key]: value };
+      saveDisplaySettings(next);
+      return { display: next };
+    });
   },
 
   setCommandPaletteOpen(open) {

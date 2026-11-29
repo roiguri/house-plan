@@ -559,102 +559,7 @@ function buildRoomBaseboardSegments(
   const segs: Array<{ cx: number; cy: number; cz: number; lenM: number; rotY: number }> = [];
   const hM = heightMm * MM_TO_M;
   const baseboardDepthMm = 14;
-  const n = room.polygon.length;
 
-  // Determine polygon winding so inward normal points toward room interior
-  let signedArea = 0;
-  for (let i = 0; i < n; i++) {
-    const a = room.polygon[i]!;
-    const b = room.polygon[(i + 1) % n]!;
-    signedArea += a.x * b.z - b.x * a.z;
-  }
-  const windingSign = signedArea >= 0 ? 1 : -1;
-  const perimeterWallIds = new Set<string>();
-
-  for (let i = 0; i < n; i++) {
-    const a = room.polygon[i]!;
-    const b = room.polygon[(i + 1) % n]!;
-    const dx = b.x - a.x;
-    const dz = b.z - a.z;
-    const lenMm = Math.hypot(dx, dz);
-    if (lenMm < 80) continue;
-
-    const ux = dx / lenMm;
-    const uz = dz / lenMm;
-    const nx = -uz * windingSign;
-    const nz = ux * windingSign;
-    const rotY = -Math.atan2(dz, dx);
-
-    // Find walls collinear with this room centerline edge to get exact wall thickness & door cutouts
-    let maxWallThicknessMm = 0;
-    const blockedIntervals: Array<[number, number]> = [];
-
-    for (const w of walls) {
-      const wDx = w.end.x - w.start.x;
-      const wDz = w.end.z - w.start.z;
-      const wLen = Math.hypot(wDx, wDz);
-      if (wLen < 1) continue;
-
-      // Perpendicular distance from wall endpoints to edge line (a -> b)
-      const distStart = Math.abs((w.start.x - a.x) * (-uz) + (w.start.z - a.z) * ux);
-      const distEnd = Math.abs((w.end.x - a.x) * (-uz) + (w.end.z - a.z) * ux);
-      if (distStart > 45 || distEnd > 45) continue;
-
-      const t0 = (w.start.x - a.x) * ux + (w.start.z - a.z) * uz;
-      const t1 = (w.end.x - a.x) * ux + (w.end.z - a.z) * uz;
-      const overlap = Math.min(Math.max(t0, t1), lenMm) - Math.max(Math.min(t0, t1), 0);
-      if (overlap < 60) continue;
-
-      perimeterWallIds.add(w.id);
-      maxWallThicknessMm = Math.max(maxWallThicknessMm, w.thicknessMm);
-
-      // If this specific wall has baseboards explicitly disabled, block its span
-      if (w.baseboardEnabled === false) {
-        blockedIntervals.push([Math.min(t0, t1), Math.max(t0, t1)]);
-        continue;
-      }
-
-      // Subtract floor-level openings (doors, archways) so baseboards stop at door jambs
-      const wUx = wDx / wLen;
-      const wUz = wDz / wLen;
-      for (const op of openings) {
-        if (op.wallId !== w.id || op.sillHeightMm >= heightMm) continue;
-        const opStartX = w.start.x + wUx * op.offsetAlongWallMm;
-        const opStartZ = w.start.z + wUz * op.offsetAlongWallMm;
-        const opEndX = w.start.x + wUx * (op.offsetAlongWallMm + op.widthMm);
-        const opEndZ = w.start.z + wUz * (op.offsetAlongWallMm + op.widthMm);
-
-        const ot0 = (opStartX - a.x) * ux + (opStartZ - a.z) * uz;
-        const ot1 = (opEndX - a.x) * ux + (opEndZ - a.z) * uz;
-        const padMm = 12; // clear door casing jamb
-        blockedIntervals.push([Math.min(ot0, ot1) - padMm, Math.max(ot0, ot1) + padMm]);
-      }
-    }
-
-    const halfWallMm = (maxWallThicknessMm > 0 ? maxWallThicknessMm : 100) * 0.5;
-    // Place baseboard flush against the interior wall face (center = halfWall + halfDepth + 1mm)
-    const insetMm = halfWallMm + baseboardDepthMm * 0.5 + 1;
-    // Trim ends inward so baseboards meet cleanly at room corners without poking into perpendicular walls
-    const cornerTrimMm = halfWallMm;
-    const intervals = subtractIntervals(cornerTrimMm, lenMm - cornerTrimMm, blockedIntervals);
-
-    for (const [segStart, segEnd] of intervals) {
-      const segLen = segEnd - segStart;
-      if (segLen < 40) continue;
-      const midT = (segStart + segEnd) * 0.5;
-      const midX = a.x + ux * midT + nx * insetMm;
-      const midZ = a.z + uz * midT + nz * insetMm;
-      segs.push({
-        cx: midX * MM_TO_M,
-        cy: hM * 0.5 + 0.002,
-        cz: midZ * MM_TO_M,
-        lenM: segLen * MM_TO_M,
-        rotY,
-      });
-    }
-  }
-
-  // 2. Free-standing / peninsula interior divider walls inside this room (both faces + free end caps)
   const isEndpointAttached = (pt: { x: number; z: number }, selfId: string): boolean => {
     for (const other of walls) {
       if (other.id === selfId) continue;
@@ -662,7 +567,10 @@ function buildRoomBaseboardSegments(
       const oDz = other.end.z - other.start.z;
       const oLenSq = oDx * oDx + oDz * oDz;
       if (oLenSq < 1) continue;
-      const t = Math.max(0, Math.min(1, ((pt.x - other.start.x) * oDx + (pt.z - other.start.z) * oDz) / oLenSq));
+      const t = Math.max(
+        0,
+        Math.min(1, ((pt.x - other.start.x) * oDx + (pt.z - other.start.z) * oDz) / oLenSq),
+      );
       const projX = other.start.x + t * oDx;
       const projZ = other.start.z + t * oDz;
       if (Math.hypot(pt.x - projX, pt.z - projZ) <= other.thicknessMm * 0.5 + 45) {
@@ -672,15 +580,14 @@ function buildRoomBaseboardSegments(
     return false;
   };
 
+  // 1. Unified wall-face baseboard solver (handles outer walls, shared inner walls,
+  //    peninsula/divider tails like office->living, and both concave & convex corners)
   for (const w of walls) {
-    if (perimeterWallIds.has(w.id) || w.baseboardEnabled === false) continue;
+    if (w.baseboardEnabled === false) continue;
     const wDx = w.end.x - w.start.x;
     const wDz = w.end.z - w.start.z;
     const wLen = Math.hypot(wDx, wDz);
-    if (wLen < 80) continue;
-
-    const midPt = { x: (w.start.x + w.end.x) * 0.5, z: (w.start.z + w.end.z) * 0.5 };
-    if (!isPointInRoom(midPt, room.polygon)) continue;
+    if (wLen < 40) continue;
 
     const ux = wDx / wLen;
     const uz = wDz / wLen;
@@ -690,24 +597,104 @@ function buildRoomBaseboardSegments(
     const halfThick = w.thicknessMm * 0.5;
     const faceOffset = halfThick + baseboardDepthMm * 0.5 + 1;
 
-    const blocked: Array<[number, number]> = [];
+    // Collect floor-level door/archway cutouts on this wall
+    const openingBlocks: Array<[number, number]> = [];
     for (const op of openings) {
       if (op.wallId !== w.id || op.sillHeightMm >= heightMm) continue;
-      blocked.push([op.offsetAlongWallMm - 12, op.offsetAlongWallMm + op.widthMm + 12]);
+      openingBlocks.push([op.offsetAlongWallMm - 12, op.offsetAlongWallMm + op.widthMm + 12]);
     }
-    const startAttached = isEndpointAttached(w.start, w.id);
-    const endAttached = isEndpointAttached(w.end, w.id);
-    const startTrim = startAttached ? halfThick : 0;
-    const endTrim = endAttached ? halfThick : 0;
-    const intervals = subtractIntervals(startTrim, wLen - endTrim, blocked);
 
     for (const sideSign of [-1, 1] as const) {
-      for (const [segStart, segEnd] of intervals) {
+      const snx = lnx * sideSign;
+      const snz = lnz * sideSign;
+      const blocked: Array<[number, number]> = [...openingBlocks];
+      const splitPoints: number[] = [];
+      let startExtent = 0;
+      let endExtent = wLen;
+
+      for (const other of walls) {
+        if (other.id === w.id) continue;
+        const oDx = other.end.x - other.start.x;
+        const oDz = other.end.z - other.start.z;
+        const oLen = Math.hypot(oDx, oDz);
+        if (oLen < 1) continue;
+
+        const oUx = oDx / oLen;
+        const oUz = oDz / oLen;
+        const crossMag = Math.abs(ux * oUz - uz * oUx);
+        if (crossMag < 0.15) continue;
+
+        const sDx = other.start.x - w.start.x;
+        const sDz = other.start.z - w.start.z;
+        const eDx = other.end.x - w.start.x;
+        const eDz = other.end.z - w.start.z;
+
+        const u1 = sDx * ux + sDz * uz;
+        const v1 = sDx * snx + sDz * snz;
+        const u2 = eDx * ux + eDz * uz;
+        const v2 = eDx * snx + eDz * snz;
+
+        const touchTol = halfThick + other.thicknessMm * 0.5 + 30;
+        const denom = v2 - v1;
+        const tSeg = Math.abs(denom) > 1e-6 ? Math.max(0, Math.min(1, -v1 / denom)) : 0.5;
+        const uHit = u1 + tSeg * (u2 - u1);
+        const vHit = v1 + tSeg * (v2 - v1);
+
+        if (Math.abs(vHit) > touchTol) continue;
+        if (uHit < -touchTol || uHit > wLen + touchTol) continue;
+
+        const halfProj = Math.min(
+          other.thicknessMm * 1.5,
+          (other.thicknessMm * 0.5) / Math.max(0.35, crossMag),
+        );
+
+        const protrudesIntoThisSide = v1 > halfThick + 12 || v2 > halfThick + 12;
+        if (protrudesIntoThisSide) {
+          // Concave corner or T-junction on this face: trim flush to the intersecting wall's face
+          blocked.push([uHit - halfProj, uHit + halfProj]);
+        } else {
+          // Convex outer corner or T-junction on opposite side:
+          // - At wall ends, extend flush around the outer corner (no gap!)
+          // - In the middle, add a split point so rooms on either side probe independently
+          if (uHit <= halfThick + 40) {
+            startExtent = Math.min(startExtent, uHit - halfProj - baseboardDepthMm);
+          } else if (uHit >= wLen - halfThick - 40) {
+            endExtent = Math.max(endExtent, uHit + halfProj + baseboardDepthMm);
+          } else {
+            splitPoints.push(uHit);
+          }
+        }
+      }
+
+      const baseIntervals = subtractIntervals(startExtent, endExtent, blocked);
+      const sortedSplits = [...splitPoints].sort((a, b) => a - b);
+
+      // Subdivide intervals at opposite-side T-junctions so each room segment probes cleanly
+      const finalIntervals: Array<[number, number]> = [];
+      for (const [a, b] of baseIntervals) {
+        let cur = a;
+        for (const sp of sortedSplits) {
+          if (sp > cur + 20 && sp < b - 20) {
+            finalIntervals.push([cur, sp]);
+            cur = sp;
+          }
+        }
+        finalIntervals.push([cur, b]);
+      }
+
+      for (const [segStart, segEnd] of finalIntervals) {
         const segLen = segEnd - segStart;
-        if (segLen < 40) continue;
+        if (segLen < 25) continue;
         const midT = (segStart + segEnd) * 0.5;
-        const cx = w.start.x + ux * midT + lnx * sideSign * faceOffset;
-        const cz = w.start.z + uz * midT + lnz * sideSign * faceOffset;
+        const probeDist = halfThick + 45;
+        const probePt = {
+          x: w.start.x + ux * midT + snx * probeDist,
+          z: w.start.z + uz * midT + snz * probeDist,
+        };
+        if (!isPointInRoom(probePt, room.polygon)) continue;
+
+        const cx = w.start.x + ux * midT + snx * faceOffset;
+        const cz = w.start.z + uz * midT + snz * faceOffset;
         segs.push({
           cx: cx * MM_TO_M,
           cy: hM * 0.5 + 0.002,
@@ -718,34 +705,40 @@ function buildRoomBaseboardSegments(
       }
     }
 
-    // Exposed peninsula end-cap baseboards
+    // Exposed free-standing / peninsula wall end caps
     const capLen = w.thicknessMm + baseboardDepthMm * 2;
     const capRotY = rotY + Math.PI * 0.5;
-    if (!startAttached) {
-      const capX = w.start.x - ux * (baseboardDepthMm * 0.5 + 1);
-      const capZ = w.start.z - uz * (baseboardDepthMm * 0.5 + 1);
-      segs.push({
-        cx: capX * MM_TO_M,
-        cy: hM * 0.5 + 0.002,
-        cz: capZ * MM_TO_M,
-        lenM: capLen * MM_TO_M,
-        rotY: capRotY,
-      });
+    if (!isEndpointAttached(w.start, w.id)) {
+      const probePt = { x: w.start.x - ux * 45, z: w.start.z - uz * 45 };
+      if (isPointInRoom(probePt, room.polygon)) {
+        const capX = w.start.x - ux * (baseboardDepthMm * 0.5 + 1);
+        const capZ = w.start.z - uz * (baseboardDepthMm * 0.5 + 1);
+        segs.push({
+          cx: capX * MM_TO_M,
+          cy: hM * 0.5 + 0.002,
+          cz: capZ * MM_TO_M,
+          lenM: capLen * MM_TO_M,
+          rotY: capRotY,
+        });
+      }
     }
-    if (!endAttached) {
-      const capX = w.end.x + ux * (baseboardDepthMm * 0.5 + 1);
-      const capZ = w.end.z + uz * (baseboardDepthMm * 0.5 + 1);
-      segs.push({
-        cx: capX * MM_TO_M,
-        cy: hM * 0.5 + 0.002,
-        cz: capZ * MM_TO_M,
-        lenM: capLen * MM_TO_M,
-        rotY: capRotY,
-      });
+    if (!isEndpointAttached(w.end, w.id)) {
+      const probePt = { x: w.end.x + ux * 45, z: w.end.z + uz * 45 };
+      if (isPointInRoom(probePt, room.polygon)) {
+        const capX = w.end.x + ux * (baseboardDepthMm * 0.5 + 1);
+        const capZ = w.end.z + uz * (baseboardDepthMm * 0.5 + 1);
+        segs.push({
+          cx: capX * MM_TO_M,
+          cy: hM * 0.5 + 0.002,
+          cz: capZ * MM_TO_M,
+          lenM: capLen * MM_TO_M,
+          rotY: capRotY,
+        });
+      }
     }
   }
 
-  // 3. Structural pillars inside or bordering this room (wrap exposed interior faces)
+  // 2. Structural pillars inside or bordering this room (wrap exposed interior faces)
   for (const col of columns) {
     if (col.baseboardEnabled === false) continue;
     const rad = ((col.rotationDeg ?? 0) * Math.PI) / 180;
@@ -760,10 +753,8 @@ function buildRoomBaseboardSegments(
     });
 
     const faces = [
-      // +Z and -Z faces (span widthMm)
       { lx: 0, lz: hd + baseboardDepthMm * 0.5 + 1, checkLz: hd + 35, lenMm: col.widthMm + baseboardDepthMm * 2, rotY: rad },
       { lx: 0, lz: -(hd + baseboardDepthMm * 0.5 + 1), checkLz: -(hd + 35), lenMm: col.widthMm + baseboardDepthMm * 2, rotY: rad },
-      // +X and -X faces (span depthMm)
       { lx: hw + baseboardDepthMm * 0.5 + 1, lz: 0, checkLx: hw + 35, lenMm: col.depthMm + baseboardDepthMm * 2, rotY: rad + Math.PI * 0.5 },
       { lx: -(hw + baseboardDepthMm * 0.5 + 1), lz: 0, checkLx: -(hw + 35), lenMm: col.depthMm + baseboardDepthMm * 2, rotY: rad + Math.PI * 0.5 },
     ];

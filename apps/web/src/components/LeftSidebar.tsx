@@ -654,77 +654,48 @@ export function LeftSidebar() {
               )}
             </div>
 
-            {/* Openings (Doors & Windows + Saved Presets) */}
-            <div className="space-y-2.5 border-t border-[#E5E2DC] pt-3.5">
-              <div className="text-[11px] font-semibold tracking-[0.06em] text-[#57534E] uppercase">
-                Doors &amp; Windows
+            {/* Doors Section + My Doors Collection */}
+            <div className="space-y-2 border-t border-[#E5E2DC] pt-3.5">
+              <div className="flex items-center justify-between">
+                <span className="text-[11px] font-semibold tracking-[0.06em] text-[#57534E] uppercase">
+                  Doors
+                </span>
+                <span className="font-mono text-[10px] text-[#8C877E]">
+                  {doorPresets.length} saved
+                </span>
               </div>
-              <div className="grid grid-cols-2 gap-1.5">
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (activeTool === 'door' && !placingDoorPresetId) {
-                      setTool('select');
-                    } else {
-                      startPlacingDoorPreset(null);
-                    }
-                  }}
-                  className={`flex items-center justify-between gap-1.5 rounded-lg border px-2.5 py-2 text-[12px] font-medium transition-colors ${
-                    activeTool === 'door' && !placingDoorPresetId
-                      ? 'border-[#1C1917] bg-[#1C1917] text-white shadow-xs'
-                      : 'border-[#E5E2DC] bg-[#FFFFFF] text-[#18181B] hover:border-[#2F5FD0] hover:text-[#2F5FD0]'
+              <button
+                type="button"
+                onClick={() => {
+                  if (activeTool === 'door' && !placingDoorPresetId) {
+                    setTool('select');
+                  } else {
+                    startPlacingDoorPreset(null);
+                  }
+                }}
+                className={`flex w-full items-center justify-between gap-1.5 rounded-lg border px-2.5 py-2 text-[12px] font-medium transition-colors ${
+                  activeTool === 'door' && !placingDoorPresetId
+                    ? 'border-[#1C1917] bg-[#1C1917] text-white shadow-xs'
+                    : 'border-[#E5E2DC] bg-[#FFFFFF] text-[#18181B] hover:border-[#2F5FD0] hover:text-[#2F5FD0]'
+                }`}
+              >
+                <span className="flex items-center gap-1.5">
+                  <DoorOpen className="h-3.5 w-3.5 shrink-0" />
+                  <span>Place Door</span>
+                </span>
+                <span
+                  className={`font-mono text-[10px] ${
+                    activeTool === 'door' && !placingDoorPresetId ? 'text-white/70' : 'text-[#8C877E]'
                   }`}
                 >
-                  <span className="flex items-center gap-1.5">
-                    <DoorOpen className="h-3.5 w-3.5 shrink-0" />
-                    <span>Door</span>
-                  </span>
-                  <span
-                    className={`font-mono text-[10px] ${
-                      activeTool === 'door' && !placingDoorPresetId ? 'text-white/70' : 'text-[#8C877E]'
-                    }`}
-                  >
-                    D
-                  </span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (activeTool === 'window' && !placingWindowPresetId) {
-                      setTool('select');
-                    } else {
-                      startPlacingWindowPreset(null);
-                    }
-                  }}
-                  className={`flex items-center justify-between gap-1.5 rounded-lg border px-2.5 py-2 text-[12px] font-medium transition-colors ${
-                    activeTool === 'window' && !placingWindowPresetId
-                      ? 'border-[#1C1917] bg-[#1C1917] text-white shadow-xs'
-                      : 'border-[#E5E2DC] bg-[#FFFFFF] text-[#18181B] hover:border-[#2F5FD0] hover:text-[#2F5FD0]'
-                  }`}
-                >
-                  <span className="flex items-center gap-1.5">
-                    <AppWindow className="h-3.5 w-3.5 shrink-0" />
-                    <span>Window</span>
-                  </span>
-                  <span
-                    className={`font-mono text-[10px] ${
-                      activeTool === 'window' && !placingWindowPresetId ? 'text-white/70' : 'text-[#8C877E]'
-                    }`}
-                  >
-                    N
-                  </span>
-                </button>
-              </div>
+                  D
+                </span>
+              </button>
 
-              {(activeTool === 'door' || activeTool === 'window') && (
+              {activeTool === 'door' && (
                 <div className="flex items-center justify-between gap-2 rounded-lg border border-[#2F5FD0]/30 bg-[#EDF2FA] px-2.5 py-1.5 text-[11px] text-[#2F5FD0]">
                   <span className="truncate font-medium">
-                    Click any wall to place{' '}
-                    {activeDoorPreset
-                      ? activeDoorPreset.name
-                      : activeWindowPreset
-                        ? activeWindowPreset.name
-                        : activeTool}
+                    Click any wall to place {activeDoorPreset ? activeDoorPreset.name : 'door'}
                   </span>
                   <button
                     type="button"
@@ -736,83 +707,135 @@ export function LeftSidebar() {
                 </div>
               )}
 
-              {doorPresets.length > 0 && (
-                <div className="space-y-1.5">
-                  <div className="text-[10.5px] font-semibold text-[#8C877E]">
-                    My Doors ({doorPresets.length})
-                  </div>
-                  <div className="flex flex-wrap gap-1.5">
-                    {doorPresets.map((preset) => {
-                      const active = activeTool === 'door' && placingDoorPresetId === preset.id;
-                      return (
-                        <button
-                          key={preset.id}
-                          type="button"
-                          onClick={() =>
-                            active ? setTool('select') : startPlacingDoorPreset(preset.id)
-                          }
-                          className={`inline-flex items-center gap-1.5 rounded-full border px-2 py-1 text-[11px] font-medium transition-colors ${
-                            active
-                              ? 'border-[#2F5FD0] bg-[#EDF2FA] text-[#2F5FD0]'
-                              : 'border-[#E5E2DC] bg-[#FFFFFF] text-[#18181B] hover:border-[#2F5FD0]'
-                          }`}
-                          title={`Click to place "${preset.name}" on any wall`}
-                        >
-                          <span
-                            className="h-3 w-3 shrink-0 rounded-full border"
-                            style={{
-                              backgroundColor: preset.leafColorHex,
-                              borderColor: preset.frameColorHex,
-                            }}
-                          />
-                          <span className="max-w-[120px] truncate">{preset.name}</span>
-                        </button>
-                      );
-                    })}
-                  </div>
+              {doorPresets.length > 0 ? (
+                <div className="flex flex-wrap gap-1.5">
+                  {doorPresets.map((preset) => {
+                    const active = activeTool === 'door' && placingDoorPresetId === preset.id;
+                    return (
+                      <button
+                        key={preset.id}
+                        type="button"
+                        onClick={() =>
+                          active ? setTool('select') : startPlacingDoorPreset(preset.id)
+                        }
+                        className={`inline-flex items-center gap-1.5 rounded-full border px-2 py-1 text-[11px] font-medium transition-colors ${
+                          active
+                            ? 'border-[#2F5FD0] bg-[#EDF2FA] text-[#2F5FD0]'
+                            : 'border-[#E5E2DC] bg-[#FFFFFF] text-[#18181B] hover:border-[#2F5FD0]'
+                        }`}
+                        title={`Click to place "${preset.name}" on any wall`}
+                      >
+                        <span
+                          className="h-3 w-3 shrink-0 rounded-full border"
+                          style={{
+                            backgroundColor: preset.leafColorHex,
+                            borderColor: preset.frameColorHex,
+                          }}
+                        />
+                        <span className="max-w-[120px] truncate">{preset.name}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              ) : (
+                <p className="text-[10.5px] text-[#8C877E]">
+                  Save customized doors in the Inspector to reuse them here.
+                </p>
+              )}
+            </div>
+
+            {/* Windows Section + My Windows Collection */}
+            <div className="space-y-2 border-t border-[#E5E2DC] pt-3.5">
+              <div className="flex items-center justify-between">
+                <span className="text-[11px] font-semibold tracking-[0.06em] text-[#57534E] uppercase">
+                  Windows
+                </span>
+                <span className="font-mono text-[10px] text-[#8C877E]">
+                  {windowPresets.length} saved
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  if (activeTool === 'window' && !placingWindowPresetId) {
+                    setTool('select');
+                  } else {
+                    startPlacingWindowPreset(null);
+                  }
+                }}
+                className={`flex w-full items-center justify-between gap-1.5 rounded-lg border px-2.5 py-2 text-[12px] font-medium transition-colors ${
+                  activeTool === 'window' && !placingWindowPresetId
+                    ? 'border-[#1C1917] bg-[#1C1917] text-white shadow-xs'
+                    : 'border-[#E5E2DC] bg-[#FFFFFF] text-[#18181B] hover:border-[#2F5FD0] hover:text-[#2F5FD0]'
+                }`}
+              >
+                <span className="flex items-center gap-1.5">
+                  <AppWindow className="h-3.5 w-3.5 shrink-0" />
+                  <span>Place Window</span>
+                </span>
+                <span
+                  className={`font-mono text-[10px] ${
+                    activeTool === 'window' && !placingWindowPresetId ? 'text-white/70' : 'text-[#8C877E]'
+                  }`}
+                >
+                  N
+                </span>
+              </button>
+
+              {activeTool === 'window' && (
+                <div className="flex items-center justify-between gap-2 rounded-lg border border-[#2F5FD0]/30 bg-[#EDF2FA] px-2.5 py-1.5 text-[11px] text-[#2F5FD0]">
+                  <span className="truncate font-medium">
+                    Click any wall to place {activeWindowPreset ? activeWindowPreset.name : 'window'}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setTool('select')}
+                    className="shrink-0 font-semibold underline"
+                  >
+                    Cancel
+                  </button>
                 </div>
               )}
 
-              {windowPresets.length > 0 && (
-                <div className="space-y-1.5">
-                  <div className="text-[10.5px] font-semibold text-[#8C877E]">
-                    My Windows ({windowPresets.length})
-                  </div>
-                  <div className="flex flex-wrap gap-1.5">
-                    {windowPresets.map((preset) => {
-                      const active = activeTool === 'window' && placingWindowPresetId === preset.id;
-                      return (
-                        <button
-                          key={preset.id}
-                          type="button"
-                          onClick={() =>
-                            active ? setTool('select') : startPlacingWindowPreset(preset.id)
-                          }
-                          className={`inline-flex items-center gap-1.5 rounded-full border px-2 py-1 text-[11px] font-medium transition-colors ${
-                            active
-                              ? 'border-[#2F5FD0] bg-[#EDF2FA] text-[#2F5FD0]'
-                              : 'border-[#E5E2DC] bg-[#FFFFFF] text-[#18181B] hover:border-[#2F5FD0]'
-                          }`}
-                          title={`Click to place "${preset.name}" on any wall`}
-                        >
-                          <span
-                            className="h-3 w-3 shrink-0 rounded-sm border-2"
-                            style={{
-                              backgroundColor:
-                                preset.windowGlassType === 'tinted'
-                                  ? '#556573'
-                                  : preset.windowGlassType === 'frosted'
-                                    ? '#E5ECF0'
-                                    : '#DCEEFB',
-                              borderColor: preset.frameColorHex,
-                            }}
-                          />
-                          <span className="max-w-[120px] truncate">{preset.name}</span>
-                        </button>
-                      );
-                    })}
-                  </div>
+              {windowPresets.length > 0 ? (
+                <div className="flex flex-wrap gap-1.5">
+                  {windowPresets.map((preset) => {
+                    const active = activeTool === 'window' && placingWindowPresetId === preset.id;
+                    return (
+                      <button
+                        key={preset.id}
+                        type="button"
+                        onClick={() =>
+                          active ? setTool('select') : startPlacingWindowPreset(preset.id)
+                        }
+                        className={`inline-flex items-center gap-1.5 rounded-full border px-2 py-1 text-[11px] font-medium transition-colors ${
+                          active
+                            ? 'border-[#2F5FD0] bg-[#EDF2FA] text-[#2F5FD0]'
+                            : 'border-[#E5E2DC] bg-[#FFFFFF] text-[#18181B] hover:border-[#2F5FD0]'
+                        }`}
+                        title={`Click to place "${preset.name}" on any wall`}
+                      >
+                        <span
+                          className="h-3 w-3 shrink-0 rounded-sm border-2"
+                          style={{
+                            backgroundColor:
+                              preset.windowGlassType === 'tinted'
+                                ? '#556573'
+                                : preset.windowGlassType === 'frosted'
+                                  ? '#E5ECF0'
+                                  : '#DCEEFB',
+                            borderColor: preset.frameColorHex,
+                          }}
+                        />
+                        <span className="max-w-[120px] truncate">{preset.name}</span>
+                      </button>
+                    );
+                  })}
                 </div>
+              ) : (
+                <p className="text-[10.5px] text-[#8C877E]">
+                  Save customized windows in the Inspector to reuse them here.
+                </p>
               )}
             </div>
 

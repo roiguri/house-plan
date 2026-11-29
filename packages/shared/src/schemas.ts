@@ -992,6 +992,22 @@ export const VisionItemProposalSchema = z.object({
 });
 export type VisionItemProposal = z.infer<typeof VisionItemProposalSchema>;
 
+export const EnhanceCatalogItemProposalSchema = z.object({
+  name: z.string().trim().min(1).max(160),
+  renderMode: z.enum(['parametric', 'compound']).default('compound'),
+  recipe: ParametricRecipeSchema,
+  widthMm: PositiveIntMmSchema,
+  depthMm: PositiveIntMmSchema,
+  heightMm: PositiveIntMmSchema,
+  primaryColor: z.string().min(4).max(32),
+  accentColor: z.string().min(4).max(32),
+  materialSpec: z.string().max(160).optional(),
+  compoundParts: z.array(CompoundPartSchema).max(48).default([]),
+  reasoning: z.string().max(400).optional(),
+  provider: z.enum(['gemini', 'mock']).default('gemini'),
+});
+export type EnhanceCatalogItemProposal = z.infer<typeof EnhanceCatalogItemProposalSchema>;
+
 export const VisionSceneProposalSchema = z.object({
   items: z.array(VisionItemProposalSchema).min(1).max(8),
   primaryIndex: z.number().int().nonnegative().default(0),

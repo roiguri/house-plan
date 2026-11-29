@@ -9,6 +9,7 @@ import { RightInspector } from './components/RightInspector';
 import { LightingStudyPanel, WalkthroughHud } from './components/LightingStudyPanel';
 import { BomDrawer } from './components/BomDrawer';
 import { CreateCatalogItemModal } from './components/CreateCatalogItemModal';
+import { EnhanceCatalogItemModal } from './components/EnhanceCatalogItemModal';
 import { CustomMaterialModal } from './components/CustomMaterialModal';
 import { CalibrationModal } from './components/CalibrationModal';
 import { BottomHintBar } from './components/BottomHintBar';
@@ -272,6 +273,7 @@ function StudioWorkspace() {
       <CommandPalette />
       <ShortcutsModal />
       <CreateCatalogItemModal />
+      <EnhanceCatalogItemModal />
       <CustomMaterialModal />
       <PhoneSyncModal />
     </div>

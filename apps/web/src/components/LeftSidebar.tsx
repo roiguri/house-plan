@@ -158,6 +158,7 @@ export function LeftSidebar() {
   const startPlacingCatalogItem = useEditorStore((s) => s.startPlacingCatalogItem);
   const cancelPlacingCatalogItem = useEditorStore((s) => s.cancelPlacingCatalogItem);
   const openCreateCatalogModal = useEditorStore((s) => s.openCreateCatalogModal);
+  const openEnhanceCatalogModal = useEditorStore((s) => s.openEnhanceCatalogModal);
   const deleteCatalogItem = useEditorStore((s) => s.deleteCatalogItem);
   const addStructuralColumn = useEditorStore((s) => s.addStructuralColumn);
   const addDroppedCeiling = useEditorStore((s) => s.addDroppedCeiling);
@@ -559,26 +560,45 @@ export function LeftSidebar() {
                         )}
                       </button>
 
-                      {!item.isBuiltIn && (
-                        <div className="absolute top-1.5 right-1.5 hidden items-center gap-0.5 rounded bg-[#FFFFFF]/95 p-0.5 shadow-xs group-hover:flex">
-                          <button
-                            type="button"
-                            title="Edit catalog item"
-                            onClick={() => openCreateCatalogModal(item.id)}
-                            className="rounded p-0.5 text-[#57534E] hover:text-[#2F5FD0]"
-                          >
-                            <Pencil className="h-3 w-3" />
-                          </button>
-                          <button
-                            type="button"
-                            title="Delete catalog item"
-                            onClick={() => void deleteCatalogItem(item.id)}
-                            className="rounded p-0.5 text-[#57534E] hover:text-[#C83232]"
-                          >
-                            <Trash2 className="h-3 w-3" />
-                          </button>
-                        </div>
-                      )}
+                      <div className="absolute top-1.5 right-1.5 hidden items-center gap-0.5 rounded bg-[#FFFFFF]/95 p-0.5 shadow-xs group-hover:flex">
+                        <button
+                          type="button"
+                          title="Enhance with AI (prompt / photos)"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            openEnhanceCatalogModal(item.id);
+                          }}
+                          className="rounded p-0.5 text-[#57534E] hover:text-[#2F5FD0]"
+                        >
+                          <Sparkles className="h-3 w-3" />
+                        </button>
+                        {!item.isBuiltIn && (
+                          <>
+                            <button
+                              type="button"
+                              title="Edit catalog item"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                openCreateCatalogModal(item.id);
+                              }}
+                              className="rounded p-0.5 text-[#57534E] hover:text-[#2F5FD0]"
+                            >
+                              <Pencil className="h-3 w-3" />
+                            </button>
+                            <button
+                              type="button"
+                              title="Delete catalog item"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                void deleteCatalogItem(item.id);
+                              }}
+                              className="rounded p-0.5 text-[#57534E] hover:text-[#C83232]"
+                            >
+                              <Trash2 className="h-3 w-3" />
+                            </button>
+                          </>
+                        )}
+                      </div>
                     </div>
                   );
                 })}

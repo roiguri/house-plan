@@ -19,6 +19,7 @@ import {
   autoTraceDraftWalls,
   cleanExtractItemImage,
   detectSceneItemsFromPhoto,
+  enhanceCatalogItemWithAi,
   extractFurnitureFromPhoto,
   extractSceneItemsFromPhoto,
   getAiProvidersStatus,
@@ -508,6 +509,62 @@ export function registerAiRoutes(
     })();
 
     return reply.code(202).send(job);
+  });
+
+  app.post('/api/ai/enhance-catalog-item', async (req, reply) => {
+    const BodySchema = z.object({
+      catalogItemId: z.string().min(1),
+      prompt: z.string().max(1000).default(''),
+      photoUrls: z.array(z.string().min(1)).max(4).default([]),
+      keepDimensions: z.boolean().default(true),
+    });
+    const parsed = BodySchema.safeParse(req.body);
+    if (!parsed.success) {
+      return reply.code(400).send({
+        error: 'Invalid enhance catalog item payload',
+        details: parsed.error.flatten(),
+      });
+    }
+
+    if (!parsed.data.prompt.trim() && parsed.data.photoUrls.length === 0) {
+      return reply.code(400).send({
+        error: 'Provide an enhancement prompt or at least one reference image.',
+      });
+    }
+
+    const row = db
+      .prepare('SELECT data_json FROM catalog_items WHERE id = ?')
+      .get(parsed.data.catalogItemId) as { data_json: string } | undefined;
+    if (!row) {
+      return reply.code(404).send({ error: 'Catalog item not found.' });
+    }
+    const item = CatalogItemSchema.parse(JSON.parse(row.data_json));
+
+    const images: Array<{ buffer: Buffer; mimeType: string }> = [];
+    for (const url of parsed.data.photoUrls) {
+      const localPath = resolveLocalAssetPath(assetsDir, url);
+      if (!localPath) continue;
+      try {
+        const buffer = await fs.readFile(localPath);
+        images.push({ buffer, mimeType: guessMimeFromExt(localPath) });
+      } catch {
+        // Ignore unreadable image
+      }
+    }
+
+    try {
+      const proposal = await enhanceCatalogItemWithAi({
+        item,
+        prompt: parsed.data.prompt,
+        keepDimensions: parsed.data.keepDimensions,
+        images,
+      });
+      return reply.code(200).send(proposal);
+    } catch (err) {
+      return reply.code(502).send({
+        error: err instanceof Error ? err.message : 'Failed to generate enhanced item preview.',
+      });
+    }
   });
 
   app.get('/api/ai/jobs', async () => {

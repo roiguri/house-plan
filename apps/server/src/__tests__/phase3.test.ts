@@ -402,4 +402,43 @@ describe('House Plan Phase 3 Server APIs — Assets, Vision AI, Async 3D Jobs, A
     expect(patchRes.statusCode).toBe(200);
     expect((patchRes.json() as { status: string }).status).toBe('imported');
   });
+
+  it('generates a non-destructive AI enhancement preview for a catalog item without mutating the original', async () => {
+    const listRes = await instance.app.inject({ method: 'GET', url: '/api/catalog' });
+    expect(listRes.statusCode).toBe(200);
+    const firstItem = (listRes.json() as CatalogItem[])[0]!;
+
+    const enhanceRes = await instance.app.inject({
+      method: 'POST',
+      url: '/api/ai/enhance-catalog-item',
+      payload: {
+        catalogItemId: firstItem.id,
+        prompt: 'Warm walnut finish with brushed brass handles',
+        keepDimensions: true,
+      },
+    });
+    expect(enhanceRes.statusCode).toBe(200);
+    const proposal = enhanceRes.json() as {
+      name: string;
+      widthMm: number;
+      depthMm: number;
+      heightMm: number;
+      compoundParts: unknown[];
+      provider: string;
+    };
+    expect(proposal.widthMm).toBe(firstItem.widthMm);
+    expect(proposal.depthMm).toBe(firstItem.depthMm);
+    expect(proposal.heightMm).toBe(firstItem.heightMm);
+    expect(proposal.compoundParts.length).toBeGreaterThan(0);
+
+    // Original catalog item in SQLite must remain untouched
+    const checkRes = await instance.app.inject({
+      method: 'GET',
+      url: `/api/catalog/${firstItem.id}`,
+    });
+    expect(checkRes.statusCode).toBe(200);
+    const after = checkRes.json() as CatalogItem;
+    expect(after.name).toBe(firstItem.name);
+    expect(after.primaryColor).toBe(firstItem.primaryColor);
+  });
 });

@@ -345,6 +345,7 @@ export interface EditorState {
   bomDrawerOpen: boolean;
   createCatalogModalOpen: boolean;
   editingCatalogItemId: string | null;
+  enhancingCatalogItemId: string | null;
   measureStart: Point3DMm | null;
   measureEnd: Point3DMm | null;
   measureHover: Point3DMm | null;
@@ -557,6 +558,8 @@ export interface EditorState {
   setBomDrawerOpen: (open: boolean) => void;
   openCreateCatalogModal: (editId?: string | null) => void;
   closeCreateCatalogModal: () => void;
+  openEnhanceCatalogModal: (itemId: string) => void;
+  closeEnhanceCatalogModal: () => void;
 
   // 3D tape measure
   recordMeasurePoint: (pt: Point3DMm) => void;
@@ -714,6 +717,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   bomDrawerOpen: false,
   createCatalogModalOpen: false,
   editingCatalogItemId: null,
+  enhancingCatalogItemId: null,
   measureStart: null,
   measureEnd: null,
   measureHover: null,
@@ -2425,6 +2429,14 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       editingCatalogItemId: null,
       studioImportPrefill: null,
     });
+  },
+
+  openEnhanceCatalogModal(itemId) {
+    set({ enhancingCatalogItemId: itemId });
+  },
+
+  closeEnhanceCatalogModal() {
+    set({ enhancingCatalogItemId: null });
   },
 
   recordMeasurePoint(pt) {

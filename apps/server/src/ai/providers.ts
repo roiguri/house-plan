@@ -7,6 +7,7 @@ import {
   CompoundPartSchema,
   DetectedSceneItemSchema,
   DoorMatchProposalSchema,
+  EnhanceCatalogItemProposalSchema,
   SceneDetectionResultSchema,
   VisionItemProposalSchema,
   VisionSceneProposalSchema,
@@ -18,11 +19,13 @@ import {
   quadFromGeminiQuad2D,
   type AiProvidersStatus,
   type AutoTraceWallsProposal,
+  type CatalogItem,
   type CleanExtractMode,
   type CleanExtractResult,
   type CompoundPart,
   type DetectedSceneItem,
   type DoorMatchProposal,
+  type EnhanceCatalogItemProposal,
   type ModelAssetConfig,
   type NormalizedBBox2D,
   type NormalizedQuad2D,
@@ -134,7 +137,9 @@ function stripJsonFences(raw: string): string {
 
 async function callGeminiJson(
   prompt: string,
-  image?: { buffer: Buffer; mimeType: string },
+  image?:
+    | { buffer: Buffer; mimeType: string }
+    | Array<{ buffer: Buffer; mimeType: string }>,
 ): Promise<unknown> {
   const apiKey = process.env.GEMINI_API_KEY?.trim();
   const model = process.env.GEMINI_MODEL?.trim() || DEFAULT_GEMINI_MODEL;
@@ -143,11 +148,12 @@ async function callGeminiJson(
   }
 
   const parts: Array<Record<string, unknown>> = [{ text: prompt }];
-  if (image) {
+  const imageList = Array.isArray(image) ? image : image ? [image] : [];
+  for (const img of imageList) {
     parts.push({
       inlineData: {
-        mimeType: image.mimeType,
-        data: image.buffer.toString('base64'),
+        mimeType: img.mimeType,
+        data: img.buffer.toString('base64'),
       },
     });
   }
@@ -1815,4 +1821,292 @@ export async function runImageTo3DProvider(input: {
     fileSizeBytes: glbBuffer.length,
     provider: providerUsed,
   };
+}
+
+function inferMockPaletteFromPrompt(
+  prompt: string,
+  fallbackPrimary: string,
+  fallbackAccent: string,
+): { primary: string; accent: string; materialNote: string } {
+  const lower = prompt.toLowerCase();
+  let primary = fallbackPrimary;
+  let accent = fallbackAccent;
+  const notes: string[] = [];
+
+  if (lower.includes('walnut')) {
+    primary = '#6B4C35';
+    notes.push('Warm Walnut');
+  } else if (lower.includes('oak')) {
+    primary = '#C4A076';
+    notes.push('Natural Oak');
+  } else if (lower.includes('white') || lower.includes('ivory') || lower.includes('cream')) {
+    primary = '#F2EFE9';
+    notes.push('Matte Ivory');
+  } else if (lower.includes('black') || lower.includes('charcoal') || lower.includes('dark')) {
+    primary = '#2F3134';
+    notes.push('Matte Charcoal');
+  } else if (lower.includes('sage') || lower.includes('green') || lower.includes('olive')) {
+    primary = '#8E9E8B';
+    notes.push('Sage Finish');
+  } else if (lower.includes('navy') || lower.includes('blue')) {
+    primary = '#3E536E';
+    notes.push('Deep Navy');
+  } else if (lower.includes('terracotta') || lower.includes('rust')) {
+    primary = '#B86B4E';
+    notes.push('Terracotta');
+  } else if (lower.includes('beige') || lower.includes('sand') || lower.includes('linen')) {
+    primary = '#D8CFC1';
+    notes.push('Warm Linen');
+  }
+
+  if (lower.includes('brass') || lower.includes('gold')) {
+    accent = '#C59B43';
+    notes.push('Brushed Brass');
+  } else if (lower.includes('chrome') || lower.includes('nickel') || lower.includes('silver')) {
+    accent = '#C8CCD0';
+    notes.push('Brushed Nickel');
+  } else if (lower.includes('marble') || lower.includes('stone')) {
+    accent = '#EAE6DF';
+    notes.push('Marble Top');
+  } else if (lower.includes('black metal') || lower.includes('black leg') || lower.includes('matte black')) {
+    accent = '#232426';
+    notes.push('Black Metal');
+  }
+
+  return {
+    primary,
+    accent,
+    materialNote: notes.join(' & ') || 'Enhanced Studio Finish',
+  };
+}
+
+export async function enhanceCatalogItemWithAi(input: {
+  item: CatalogItem;
+  prompt: string;
+  keepDimensions: boolean;
+  images: Array<{ buffer: Buffer; mimeType: string }>;
+}): Promise<EnhanceCatalogItemProposal> {
+  const status = getAiProvidersStatus();
+  const promptText = input.prompt.trim();
+
+  if (!status.geminiConfigured) {
+    const palette = inferMockPaletteFromPrompt(
+      promptText,
+      input.item.primaryColor,
+      input.item.accentColor,
+    );
+    const mockParts: CompoundPart[] =
+      input.item.compoundParts && input.item.compoundParts.length > 0
+        ? input.item.compoundParts.map((p, idx) => ({
+            ...p,
+            color: idx % 3 === 0 ? palette.primary : idx % 3 === 1 ? palette.accent : p.color,
+          }))
+        : [
+            {
+              label: 'Main Body',
+              shape: 'rounded_box',
+              widthFrac: 0.96,
+              heightFrac: 0.72,
+              depthFrac: 0.94,
+              cxFrac: 0,
+              cyFrac: 0.52,
+              czFrac: 0,
+              bevelMm: 22,
+              color: palette.primary,
+              roughness: 0.65,
+              metalness: 0.05,
+            },
+            {
+              label: 'Top Trim',
+              shape: 'rounded_box',
+              widthFrac: 1.0,
+              heightFrac: 0.08,
+              depthFrac: 1.0,
+              cxFrac: 0,
+              cyFrac: 0.94,
+              czFrac: 0,
+              bevelMm: 10,
+              color: palette.accent,
+              roughness: 0.42,
+              metalness: 0.15,
+            },
+            {
+              label: 'Base Leg FL',
+              shape: 'tapered_cylinder',
+              widthFrac: 0.06,
+              heightFrac: 0.18,
+              depthFrac: 0.06,
+              cxFrac: -0.42,
+              cyFrac: 0.09,
+              czFrac: 0.4,
+              color: palette.accent,
+              roughness: 0.35,
+              metalness: 0.7,
+            },
+            {
+              label: 'Base Leg FR',
+              shape: 'tapered_cylinder',
+              widthFrac: 0.06,
+              heightFrac: 0.18,
+              depthFrac: 0.06,
+              cxFrac: 0.42,
+              cyFrac: 0.09,
+              czFrac: 0.4,
+              color: palette.accent,
+              roughness: 0.35,
+              metalness: 0.7,
+            },
+            {
+              label: 'Base Leg BL',
+              shape: 'tapered_cylinder',
+              widthFrac: 0.06,
+              heightFrac: 0.18,
+              depthFrac: 0.06,
+              cxFrac: -0.42,
+              cyFrac: 0.09,
+              czFrac: -0.4,
+              color: palette.accent,
+              roughness: 0.35,
+              metalness: 0.7,
+            },
+            {
+              label: 'Base Leg BR',
+              shape: 'tapered_cylinder',
+              widthFrac: 0.06,
+              heightFrac: 0.18,
+              depthFrac: 0.06,
+              cxFrac: 0.42,
+              cyFrac: 0.09,
+              czFrac: -0.4,
+              color: palette.accent,
+              roughness: 0.35,
+              metalness: 0.7,
+            },
+          ];
+
+    return EnhanceCatalogItemProposalSchema.parse({
+      name: `${input.item.name} (Enhanced)`,
+      renderMode: 'compound',
+      recipe: input.item.recipe,
+      widthMm: input.item.widthMm,
+      depthMm: input.item.depthMm,
+      heightMm: input.item.heightMm,
+      primaryColor: palette.primary,
+      accentColor: palette.accent,
+      materialSpec: palette.materialNote,
+      compoundParts: mockParts,
+      reasoning: `Mock offline enhancement applied (${palette.materialNote}). Configure GEMINI_API_KEY for full AI sculptural refinement.`,
+      provider: 'mock',
+    });
+  }
+
+  const existingSummary = {
+    name: input.item.name,
+    category: input.item.category,
+    recipe: input.item.recipe,
+    mountType: input.item.mountType,
+    widthMm: input.item.widthMm,
+    depthMm: input.item.depthMm,
+    heightMm: input.item.heightMm,
+    primaryColor: input.item.primaryColor,
+    accentColor: input.item.accentColor,
+    materialSpec: input.item.materialSpec,
+    existingCompoundPartsCount: input.item.compoundParts?.length ?? 0,
+    existingCompoundParts: (input.item.compoundParts ?? []).slice(0, 20),
+  };
+
+  const dimensionRule = input.keepDimensions
+    ? `MUST keep exact dimensions: widthMm=${input.item.widthMm}, depthMm=${input.item.depthMm}, heightMm=${input.item.heightMm}.`
+    : `You may adjust widthMm, depthMm, heightMm (positive integers in mm) if the user's prompt or reference photos clearly call for different proportions; otherwise keep close to ${input.item.widthMm}x${input.item.depthMm}x${input.item.heightMm} mm.`;
+
+  const geminiPrompt = `You are a senior architectural furniture CAD designer.
+Enhance the following existing catalog item based on the user's instructions${
+    input.images.length > 0 ? ` and the ${input.images.length} attached reference photo(s)` : ''
+  }.
+
+EXISTING ITEM:
+${JSON.stringify(existingSummary, null, 2)}
+
+USER ENHANCEMENT REQUEST:
+${promptText || 'Enhance visual realism, proportions, trim, hardware, and surface finishes based on the reference photos.'}
+
+RULES:
+- ${dimensionRule}
+- Set "renderMode": "compound" and generate 10–30 detailed, sculpted sub-parts in "compoundParts" so the 3D piece looks refined and realistic (NOT simple boxes).
+- Use the full CAD primitive toolkit:
+  * "rounded_box" (bevelMm 15–50) for cushions, padded arms, tabletops, cabinetry fronts.
+  * "lathe" (profile: [{r: 0..0.55, y: 0..1}]) for turned legs, sinks, bowls, lampshades, vases, pedestals.
+  * "extrude" (polygon: [{x: -0.5..0.5, y: -0.5..0.5}]) for arched mirrors/headboards, curved backs, organic silhouettes.
+  * "tube" (path: [{x, y, z}] in -0.5..0.5, tubeRadiusFrac: 0.015..0.15) for faucets, metal legs/frames, handles, arches.
+  * "dome", "cylinder", "tapered_cylinder", "sphere", "box" for hardware, knobs, legs, shelves, drawers.
+  * "rotXDeg", "rotYDeg", "rotZDeg" for tilted backrests, splayed legs, angled pillows.
+- Local normalized coordinates: X = width (-0.5..+0.5), Y = height (0 = bottom .. 1 = top, cyFrac is part center), Z = depth (-0.5 back .. +0.5 front).
+- Every part must have accurate hex "color" (#RRGGBB), "roughness" (0..1), and "metalness" (0..1).
+
+Return strictly valid JSON matching:
+{
+  "name": string,
+  "renderMode": "compound",
+  "recipe": "${input.item.recipe}",
+  "widthMm": integer,
+  "depthMm": integer,
+  "heightMm": integer,
+  "primaryColor": "#RRGGBB",
+  "accentColor": "#RRGGBB",
+  "materialSpec": string,
+  "compoundParts": [{ "label"?: string, "shape": "box"|"rounded_box"|"cylinder"|"tapered_cylinder"|"sphere"|"dome"|"lathe"|"extrude"|"tube", "widthFrac": 0.01..1.2, "heightFrac": 0.01..1.2, "depthFrac": 0.01..1.2, "cxFrac": -0.6..0.6, "cyFrac": 0..1.1, "czFrac": -0.6..0.6, "rotXDeg"?: -180..180, "rotYDeg"?: -180..180, "rotZDeg"?: -180..180, "bevelMm"?: 0..80, "profile"?: [{ "r": 0..0.6, "y": 0..1 }], "polygon"?: [{ "x": -0.6..0.6, "y": -0.6..0.6 }], "path"?: [{ "x": -0.6..0.6, "y": -0.6..0.6, "z": -0.6..0.6 }], "tubeRadiusFrac"?: 0.015..0.35, "color": "#RRGGBB", "roughness": 0..1, "metalness": 0..1 }],
+  "reasoning": string (brief summary of what was enhanced, max 350 chars)
+}`;
+
+  const raw = await callGeminiJson(geminiPrompt, input.images.length > 0 ? input.images : undefined);
+  const cleaned = stripNullProperties(raw) as Record<string, unknown>;
+
+  const rawParts = Array.isArray(cleaned.compoundParts) ? cleaned.compoundParts : [];
+  const validParts: CompoundPart[] = [];
+  for (const rp of rawParts) {
+    const parsedPart = CompoundPartSchema.safeParse(rp);
+    if (parsedPart.success) {
+      validParts.push(parsedPart.data);
+    }
+  }
+
+  const widthMm = input.keepDimensions
+    ? input.item.widthMm
+    : Math.max(50, Math.round(Number(cleaned.widthMm) || input.item.widthMm));
+  const depthMm = input.keepDimensions
+    ? input.item.depthMm
+    : Math.max(20, Math.round(Number(cleaned.depthMm) || input.item.depthMm));
+  const heightMm = input.keepDimensions
+    ? input.item.heightMm
+    : Math.max(20, Math.round(Number(cleaned.heightMm) || input.item.heightMm));
+
+  return EnhanceCatalogItemProposalSchema.parse({
+    name:
+      typeof cleaned.name === 'string' && cleaned.name.trim()
+        ? cleaned.name.trim().slice(0, 160)
+        : `${input.item.name} (Enhanced)`,
+    renderMode: validParts.length > 0 ? 'compound' : 'parametric',
+    recipe: input.item.recipe,
+    widthMm,
+    depthMm,
+    heightMm,
+    primaryColor:
+      typeof cleaned.primaryColor === 'string' && cleaned.primaryColor.trim().length >= 4
+        ? cleaned.primaryColor.trim()
+        : input.item.primaryColor,
+    accentColor:
+      typeof cleaned.accentColor === 'string' && cleaned.accentColor.trim().length >= 4
+        ? cleaned.accentColor.trim()
+        : input.item.accentColor,
+    materialSpec:
+      typeof cleaned.materialSpec === 'string' && cleaned.materialSpec.trim()
+        ? cleaned.materialSpec.trim().slice(0, 160)
+        : input.item.materialSpec,
+    compoundParts: validParts,
+    reasoning:
+      typeof cleaned.reasoning === 'string' && cleaned.reasoning.trim()
+        ? cleaned.reasoning.trim().slice(0, 400)
+        : 'Enhanced geometry, proportions, and surface materials.',
+    provider: 'gemini',
+  });
 }

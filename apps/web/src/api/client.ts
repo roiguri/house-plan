@@ -15,6 +15,7 @@ import type {
   CreateWindowPresetInput,
   DoorMatchProposal,
   DoorPreset,
+  EnhanceCatalogItemProposal,
   MaterialPack,
   MeshBounds3D,
   MobileInboxItem,
@@ -277,6 +278,19 @@ export const apiClient = {
     hintText?: string;
   }): Promise<WindowMatchProposal> {
     return requestJson<WindowMatchProposal>('/api/ai/match-window', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+  },
+
+  enhanceCatalogItem(payload: {
+    catalogItemId: string;
+    prompt: string;
+    photoUrls?: string[];
+    keepDimensions?: boolean;
+  }): Promise<EnhanceCatalogItemProposal> {
+    return requestJson<EnhanceCatalogItemProposal>('/api/ai/enhance-catalog-item', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),

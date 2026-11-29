@@ -18,6 +18,7 @@ import {
 import {
   DEFAULT_DOOR_FRAME_THICKNESS_MM,
   DEFAULT_WINDOW_FRAME_THICKNESS_MM,
+  computeOpeningWallSegment,
   computeStairMetrics,
   computeVariantBom,
   detectRooms,
@@ -571,38 +572,44 @@ export function RightInspector() {
               )}
               {(() => {
                 const hostWall = activeFloor?.walls.find((w) => w.id === selectedOpening.wallId) ?? null;
-                const hostWallLenMm = hostWall ? Math.round(wallLengthMm(hostWall)) : 0;
-                const maxOffsetMm = hostWall
-                  ? Math.max(0, hostWallLenMm - selectedOpening.widthMm)
+                const seg = hostWall
+                  ? computeOpeningWallSegment(selectedOpening, hostWall, activeFloor.walls)
+                  : null;
+                const maxRoomOffsetMm = seg
+                  ? Math.max(0, seg.segmentLengthMm - selectedOpening.widthMm)
                   : 80_000;
-                const distFromEndMm = hostWall
-                  ? Math.max(0, hostWallLenMm - selectedOpening.offsetAlongWallMm - selectedOpening.widthMm)
-                  : 0;
                 return (
                   <div className="space-y-2 border-t border-[#E5E2DC]/70 pt-2">
                     <LengthInput
                       label="From Start (←)"
-                      valueMm={selectedOpening.offsetAlongWallMm}
+                      valueMm={seg ? seg.distFromStartMm : selectedOpening.offsetAlongWallMm}
                       unitSystem={unit}
                       minMm={0}
-                      maxMm={maxOffsetMm}
+                      maxMm={maxRoomOffsetMm}
                       stepMm={10}
                       disabled={isLocked}
-                      onChangeMm={(mm) => updateOpening(selectedOpening.id, { offsetAlongWallMm: mm })}
+                      onChangeMm={(mm) =>
+                        updateOpening(selectedOpening.id, {
+                          offsetAlongWallMm: (seg?.segmentStartMm ?? 0) + mm,
+                        })
+                      }
                     />
-                    {hostWall && (
+                    {seg && (
                       <>
                         <LengthInput
                           label="From End (→)"
-                          valueMm={distFromEndMm}
+                          valueMm={seg.distFromEndMm}
                           unitSystem={unit}
                           minMm={0}
-                          maxMm={maxOffsetMm}
+                          maxMm={maxRoomOffsetMm}
                           stepMm={10}
                           disabled={isLocked}
                           onChangeMm={(mm) =>
                             updateOpening(selectedOpening.id, {
-                              offsetAlongWallMm: Math.max(0, hostWallLenMm - selectedOpening.widthMm - mm),
+                              offsetAlongWallMm: Math.max(
+                                seg.segmentStartMm,
+                                seg.segmentEndMm - selectedOpening.widthMm - mm,
+                              ),
                             })
                           }
                         />
@@ -612,7 +619,10 @@ export function RightInspector() {
                             disabled={isLocked}
                             onClick={() =>
                               updateOpening(selectedOpening.id, {
-                                offsetAlongWallMm: Math.max(0, selectedOpening.offsetAlongWallMm - 10),
+                                offsetAlongWallMm: Math.max(
+                                  seg.segmentStartMm,
+                                  selectedOpening.offsetAlongWallMm - 10,
+                                ),
                               })
                             }
                             className="rounded-md border border-[#E5E2DC] bg-[#F7F6F3] py-1 text-[10.5px] font-medium text-[#18181B] hover:bg-[#EFECE6] disabled:opacity-45"
@@ -624,7 +634,10 @@ export function RightInspector() {
                             disabled={isLocked}
                             onClick={() =>
                               updateOpening(selectedOpening.id, {
-                                offsetAlongWallMm: Math.round((hostWallLenMm - selectedOpening.widthMm) * 0.5),
+                                offsetAlongWallMm: Math.round(
+                                  seg.segmentStartMm +
+                                    (seg.segmentLengthMm - selectedOpening.widthMm) * 0.5,
+                                ),
                               })
                             }
                             className="rounded-md border border-[#E5E2DC] bg-[#F7F6F3] py-1 text-[10.5px] font-semibold text-[#2F5FD0] hover:bg-[#EDF2FA] disabled:opacity-45"
@@ -636,7 +649,10 @@ export function RightInspector() {
                             disabled={isLocked}
                             onClick={() =>
                               updateOpening(selectedOpening.id, {
-                                offsetAlongWallMm: selectedOpening.offsetAlongWallMm + 10,
+                                offsetAlongWallMm: Math.min(
+                                  Math.max(seg.segmentStartMm, seg.segmentEndMm - selectedOpening.widthMm),
+                                  selectedOpening.offsetAlongWallMm + 10,
+                                ),
                               })
                             }
                             className="rounded-md border border-[#E5E2DC] bg-[#F7F6F3] py-1 text-[10.5px] font-medium text-[#18181B] hover:bg-[#EFECE6] disabled:opacity-45"

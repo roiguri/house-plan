@@ -469,6 +469,117 @@ export function validateAndClampOpening(
   return { opening: candidate, clamped, valid: true };
 }
 
+export interface OpeningWallSegment {
+  /** Clear interior start along hostWall (mm from hostWall.start) */
+  segmentStartMm: number;
+  /** Clear interior end along hostWall (mm from hostWall.start) */
+  segmentEndMm: number;
+  /** Clear interior length of the room's wall segment (mm) */
+  segmentLengthMm: number;
+  /** Distance from segment start (room corner / intersecting wall face) to opening near edge */
+  distFromStartMm: number;
+  /** Distance from opening far edge to segment end (room corner / intersecting wall face) */
+  distFromEndMm: number;
+  /** True when at least one interior intersecting/T-junction wall subdivides the host wall */
+  isSubdivided: boolean;
+}
+
+/**
+ * Computes the clear interior wall segment [segmentStartMm, segmentEndMm] containing `opening`
+ * along `hostWall`, bounded by any intersecting/T-junction walls or perpendicular corner walls.
+ * Measurements are returned in exact integer millimeters relative to the interior room faces.
+ */
+export function computeOpeningWallSegment(
+  opening: Pick<Opening, 'offsetAlongWallMm' | 'widthMm'>,
+  hostWall: Wall,
+  allFloorWalls: readonly Wall[],
+): OpeningWallSegment {
+  const hostLen = Math.round(wallLengthMm(hostWall));
+  if (hostLen <= 0) {
+    return {
+      segmentStartMm: 0,
+      segmentEndMm: 0,
+      segmentLengthMm: 0,
+      distFromStartMm: 0,
+      distFromEndMm: 0,
+      isSubdivided: false,
+    };
+  }
+
+  const d = wallDirection(hostWall);
+  const n = wallLeftNormal(hostWall);
+  const halfHost = hostWall.thicknessMm * 0.5;
+  const opStart = Math.round(opening.offsetAlongWallMm);
+  const opEnd = opStart + Math.round(opening.widthMm);
+
+  let segmentStartMm = 0;
+  let segmentEndMm = hostLen;
+  let isSubdivided = false;
+
+  for (const other of allFloorWalls) {
+    if (other.id === hostWall.id) continue;
+    const otherLen = wallLengthMm(other);
+    if (otherLen < 1) continue;
+
+    const od = wallDirection(other);
+    const crossMag = Math.abs(d.x * od.z - d.z * od.x);
+    // Ignore parallel or nearly-collinear walls
+    if (crossMag < 0.15) continue;
+
+    const sDx = other.start.x - hostWall.start.x;
+    const sDz = other.start.z - hostWall.start.z;
+    const eDx = other.end.x - hostWall.start.x;
+    const eDz = other.end.z - hostWall.start.z;
+
+    const u1 = sDx * d.x + sDz * d.z;
+    const v1 = sDx * n.x + sDz * n.z;
+    const u2 = eDx * d.x + eDz * d.z;
+    const v2 = eDx * n.x + eDz * n.z;
+
+    const touchTol = halfHost + other.thicknessMm * 0.5 + 25;
+    const denom = v2 - v1;
+    const tSeg = Math.abs(denom) > 1e-6 ? Math.max(0, Math.min(1, -v1 / denom)) : 0.5;
+    const uHit = u1 + tSeg * (u2 - u1);
+    const vHit = v1 + tSeg * (v2 - v1);
+
+    if (Math.abs(vHit) > touchTol) continue;
+    if (uHit < -touchTol || uHit > hostLen + touchTol) continue;
+
+    const rawHalfProj = (other.thicknessMm * 0.5) / Math.max(0.35, crossMag);
+    const halfProjMm = Math.round(Math.min(other.thicknessMm * 1.5, rawHalfProj));
+    const lowFace = Math.round(uHit - halfProjMm);
+    const highFace = Math.round(uHit + halfProjMm);
+
+    if (uHit <= opStart + 20) {
+      const candidateStart = Math.min(opStart, Math.max(0, highFace));
+      if (candidateStart > segmentStartMm) {
+        segmentStartMm = candidateStart;
+      }
+      if (uHit > halfHost + 50) {
+        isSubdivided = true;
+      }
+    } else if (uHit >= opEnd - 20) {
+      const candidateEnd = Math.max(opEnd, Math.min(hostLen, lowFace));
+      if (candidateEnd < segmentEndMm) {
+        segmentEndMm = candidateEnd;
+      }
+      if (uHit < hostLen - halfHost - 50) {
+        isSubdivided = true;
+      }
+    }
+  }
+
+  const segmentLengthMm = Math.max(0, segmentEndMm - segmentStartMm);
+  return {
+    segmentStartMm,
+    segmentEndMm,
+    segmentLengthMm,
+    distFromStartMm: Math.max(0, opStart - segmentStartMm),
+    distFromEndMm: Math.max(0, segmentEndMm - opEnd),
+    isSubdivided,
+  };
+}
+
 export function computeBlueprintCalibration(
   p1Px: { x: number; y: number },
   p2Px: { x: number; y: number },

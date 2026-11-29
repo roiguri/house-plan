@@ -5,6 +5,7 @@ import { Line } from '@react-three/drei';
 import {
   DEFAULT_DOOR_FRAME_THICKNESS_MM,
   DEFAULT_WINDOW_FRAME_THICKNESS_MM,
+  computeOpeningWallSegment,
   wallDirection,
   wallLeftNormal,
   wallLengthMm,
@@ -399,6 +400,7 @@ function DoorLeafPanel({
 interface SingleOpeningProps {
   opening: Opening;
   wall: Wall;
+  floorWalls: readonly Wall[];
   selected: boolean;
   showSwings: boolean;
   onSelect: () => void;
@@ -407,6 +409,7 @@ interface SingleOpeningProps {
 function SingleOpeningMesh({
   opening,
   wall,
+  floorWalls,
   selected,
   showSwings,
   onSelect,
@@ -862,14 +865,20 @@ function SingleOpeningMesh({
       updateOpening(opening.id, { offsetAlongWallMm: nextOffset });
 
       const newCenterAlong = nextOffset + opening.widthMm * 0.5;
+      const liveSeg = computeOpeningWallSegment(
+        { offsetAlongWallMm: nextOffset, widthMm: opening.widthMm },
+        wall,
+        floorWalls,
+      );
+      const badgeLabel = `← ${Math.round(liveSeg.distFromStartMm / 10)} cm · ${Math.round(liveSeg.distFromEndMm / 10)} cm →`;
       publishLiveDrawBadge({
         worldPos: [
           (wall.start.x + dir.x * newCenterAlong) * MM_TO_M,
           (opening.sillHeightMm + opening.heightMm + 160) * MM_TO_M,
           (wall.start.z + dir.z * newCenterAlong) * MM_TO_M,
         ],
-        text: `← ${Math.round(nextOffset / 10)} cm`,
-        accentText: `← ${Math.round(nextOffset / 10)} cm`,
+        text: badgeLabel,
+        accentText: badgeLabel,
       });
     };
 
@@ -1512,6 +1521,7 @@ export function OpeningsMesh({ floor, elevationMm }: OpeningsMeshProps) {
             key={op.id}
             opening={op}
             wall={wall}
+            floorWalls={floor.walls}
             selected={selection?.kind === 'opening' && selection.id === op.id}
             showSwings={showDoorSwings}
             onSelect={() => setSelection({ kind: 'opening', id: op.id })}

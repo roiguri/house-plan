@@ -7,6 +7,7 @@ import {
   compute3DMeasure,
   computeFloorElevationsMm,
   computeItemDistanceCallouts,
+  computeOpeningWallSegment,
   detectRooms,
   evaluateFloorClearances,
   formatArea,
@@ -310,16 +311,13 @@ export function SceneHtmlOverlay() {
         </ProjectedPin>
       )}
 
-      {/* Selected Opening Wall-End Clearances (clickable to type exact distance from either side) */}
-      {selectedOpening && openingWall && (() => {
+      {/* Selected Opening Wall-End Clearances (room-local clear segment, clickable to type exact distance from either side) */}
+      {selectedOpening && openingWall && activeFloor && (() => {
         const dir = wallDirection(openingWall);
-        const totalLenMm = wallLengthMm(openingWall);
-        const distLeftMm = selectedOpening.offsetAlongWallMm;
-        const distRightMm = Math.max(
-          0,
-          Math.round(totalLenMm - (selectedOpening.offsetAlongWallMm + selectedOpening.widthMm)),
-        );
-        const leftMidMm = distLeftMm * 0.5;
+        const seg = computeOpeningWallSegment(selectedOpening, openingWall, activeFloor.walls);
+        const distLeftMm = seg.distFromStartMm;
+        const distRightMm = seg.distFromEndMm;
+        const leftMidMm = seg.segmentStartMm + distLeftMm * 0.5;
         const rightMidMm = selectedOpening.offsetAlongWallMm + selectedOpening.widthMm + distRightMm * 0.5;
 
         const commitOpeningSideEdit = (side: 'left' | 'right') => {
@@ -328,8 +326,11 @@ export function SceneHtmlOverlay() {
           if (parsedMm === null || parsedMm < 0) return;
           const nextOffset =
             side === 'left'
-              ? Math.round(parsedMm)
-              : Math.max(0, Math.round(totalLenMm - selectedOpening.widthMm - parsedMm));
+              ? Math.round(seg.segmentStartMm + parsedMm)
+              : Math.max(
+                  seg.segmentStartMm,
+                  Math.round(seg.segmentEndMm - selectedOpening.widthMm - parsedMm),
+                );
           updateOpening(selectedOpening.id, { offsetAlongWallMm: nextOffset });
         };
 

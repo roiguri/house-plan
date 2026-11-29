@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { Opening, Wall } from '../schemas.js';
 import {
   computeBlueprintCalibration,
+  computeOpeningWallSegment,
   computeWallFootprints,
   constrainWallAngle,
   snapPoint2D,
@@ -163,5 +164,41 @@ describe('wallMath', () => {
       true,
     );
     expect(tilted.deskewRotationDeg).toBeCloseTo(-2, 1);
+  });
+
+  it('computes room-local clear wall segments for openings across T-junctions and L-corners', () => {
+    // 10m continuous top wall (200mm thick) with left/right exterior corners (200mm)
+    // and an interior partition wall (120mm thick) T-junctioning at x = 4000
+    const topWall = makeWall('w-top', { x: 0, z: 0 }, { x: 10000, z: 0 }, 200);
+    const leftWall = makeWall('w-left', { x: 0, z: 0 }, { x: 0, z: 4000 }, 200);
+    const rightWall = makeWall('w-right', { x: 10000, z: 0 }, { x: 10000, z: 4000 }, 200);
+    const partition = makeWall('w-part', { x: 4000, z: 100 }, { x: 4000, z: 4000 }, 120);
+    const allWalls = [topWall, leftWall, rightWall, partition];
+
+    // Window in Room 1 (between x=100 inner corner and x=3940 partition face)
+    const seg1 = computeOpeningWallSegment({ offsetAlongWallMm: 1500, widthMm: 1200 }, topWall, allWalls);
+    expect(seg1.segmentStartMm).toBe(100);
+    expect(seg1.segmentEndMm).toBe(3940);
+    expect(seg1.segmentLengthMm).toBe(3840);
+    expect(seg1.distFromStartMm).toBe(1400);
+    expect(seg1.distFromEndMm).toBe(1240);
+    expect(seg1.isSubdivided).toBe(true);
+
+    // Window in Room 2 (between x=4060 partition face and x=9900 inner corner)
+    const seg2 = computeOpeningWallSegment({ offsetAlongWallMm: 6000, widthMm: 1500 }, topWall, allWalls);
+    expect(seg2.segmentStartMm).toBe(4060);
+    expect(seg2.segmentEndMm).toBe(9900);
+    expect(seg2.segmentLengthMm).toBe(5840);
+    expect(seg2.distFromStartMm).toBe(1940);
+    expect(seg2.distFromEndMm).toBe(2400);
+    expect(seg2.isSubdivided).toBe(true);
+
+    // Standalone wall with no intersections uses full wall span [0, 10000]
+    const segSolo = computeOpeningWallSegment({ offsetAlongWallMm: 1500, widthMm: 1200 }, topWall, [topWall]);
+    expect(segSolo.segmentStartMm).toBe(0);
+    expect(segSolo.segmentEndMm).toBe(10000);
+    expect(segSolo.distFromStartMm).toBe(1500);
+    expect(segSolo.distFromEndMm).toBe(7300);
+    expect(segSolo.isSubdivided).toBe(false);
   });
 });

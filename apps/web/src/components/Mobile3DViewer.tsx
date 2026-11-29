@@ -28,6 +28,7 @@ import {
 import {
   DEFAULT_DOOR_FRAME_THICKNESS_MM,
   DEFAULT_WINDOW_FRAME_THICKNESS_MM,
+  computeOpeningWallSegment,
   detectRooms,
   ensureProjectVariants,
   formatArea,
@@ -35,7 +36,6 @@ import {
   formatPriceCents,
   getActiveVariant,
   getFloorPlacedItems,
-  wallLengthMm,
 } from '@house-plan/shared';
 import { StudioCanvas } from '../scene/components/StudioCanvas';
 import { apiClient } from '../api/client';
@@ -193,11 +193,12 @@ export function Mobile3DViewer({ projectId, onBack }: Mobile3DViewerProps) {
 
   useEffect(() => {
     if (!selectedOpening) return;
-    setOpeningStartCm(String(Number((selectedOpening.offsetAlongWallMm / 10).toFixed(1))));
-    if (selectedOpeningWall) {
-      const wallLen = Math.round(wallLengthMm(selectedOpeningWall));
-      const endMm = Math.max(0, wallLen - selectedOpening.offsetAlongWallMm - selectedOpening.widthMm);
-      setOpeningEndCm(String(Number((endMm / 10).toFixed(1))));
+    if (selectedOpeningWall && activeFloor) {
+      const seg = computeOpeningWallSegment(selectedOpening, selectedOpeningWall, activeFloor.walls);
+      setOpeningStartCm(String(Number((seg.distFromStartMm / 10).toFixed(1))));
+      setOpeningEndCm(String(Number((seg.distFromEndMm / 10).toFixed(1))));
+    } else {
+      setOpeningStartCm(String(Number((selectedOpening.offsetAlongWallMm / 10).toFixed(1))));
     }
     if (selectedOpening.kind !== 'door' && selectedOpening.kind !== 'window') return;
     const defaultFrame =
@@ -223,18 +224,19 @@ export function Mobile3DViewer({ projectId, onBack }: Mobile3DViewerProps) {
   ]);
 
   const commitOpeningOffsetCm = (side: 'start' | 'end', raw: string) => {
-    if (!selectedOpening || !selectedOpeningWall || selectedOpening.locked) return;
-    const wallLen = Math.round(wallLengthMm(selectedOpeningWall));
+    if (!selectedOpening || !selectedOpeningWall || !activeFloor || selectedOpening.locked) return;
+    const seg = computeOpeningWallSegment(selectedOpening, selectedOpeningWall, activeFloor.walls);
     const parsed = parseFloat(raw);
     if (!Number.isFinite(parsed) || parsed < 0) {
-      const endMm = Math.max(0, wallLen - selectedOpening.offsetAlongWallMm - selectedOpening.widthMm);
-      setOpeningStartCm(String(Number((selectedOpening.offsetAlongWallMm / 10).toFixed(1))));
-      setOpeningEndCm(String(Number((endMm / 10).toFixed(1))));
+      setOpeningStartCm(String(Number((seg.distFromStartMm / 10).toFixed(1))));
+      setOpeningEndCm(String(Number((seg.distFromEndMm / 10).toFixed(1))));
       return;
     }
     const mm = Math.round(parsed * 10);
     const nextOffset =
-      side === 'start' ? mm : Math.max(0, wallLen - selectedOpening.widthMm - mm);
+      side === 'start'
+        ? seg.segmentStartMm + mm
+        : Math.max(seg.segmentStartMm, seg.segmentEndMm - selectedOpening.widthMm - mm);
     if (nextOffset !== selectedOpening.offsetAlongWallMm) {
       updateOpening(selectedOpening.id, { offsetAlongWallMm: nextOffset });
     }
@@ -1053,9 +1055,17 @@ export function Mobile3DViewer({ projectId, onBack }: Mobile3DViewerProps) {
                     <button
                       type="button"
                       onClick={() => {
-                        const wallLen = Math.round(wallLengthMm(selectedOpeningWall));
+                        if (!activeFloor) return;
+                        const seg = computeOpeningWallSegment(
+                          selectedOpening,
+                          selectedOpeningWall,
+                          activeFloor.walls,
+                        );
                         updateOpening(selectedOpening.id, {
-                          offsetAlongWallMm: Math.round((wallLen - selectedOpening.widthMm) * 0.5),
+                          offsetAlongWallMm: Math.round(
+                            seg.segmentStartMm +
+                              (seg.segmentLengthMm - selectedOpening.widthMm) * 0.5,
+                          ),
                         });
                       }}
                       className="rounded-md border border-[#E5E2DC] bg-white px-2 py-1 text-[11px] font-semibold text-[#2F5FD0]"

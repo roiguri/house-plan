@@ -359,6 +359,7 @@ export interface EditorState {
         | 'handleFinish'
         | 'leafColorHex'
         | 'frameColorHex'
+        | 'frameThicknessMm'
         | 'isOpen'
         | 'locked'
       >
@@ -370,7 +371,10 @@ export interface EditorState {
   deleteDoorPreset: (id: string) => Promise<void>;
   applyDoorStyleToAllFloorDoors: (
     patch: Partial<
-      Pick<Opening, 'doorStyle' | 'doorPanelStyle' | 'handleFinish' | 'leafColorHex' | 'frameColorHex'>
+      Pick<
+        Opening,
+        'doorStyle' | 'doorPanelStyle' | 'handleFinish' | 'leafColorHex' | 'frameColorHex' | 'frameThicknessMm'
+      >
     >,
   ) => void;
 
@@ -1265,17 +1269,26 @@ export const useEditorStore = create<EditorState>((set, get) => ({
           };
         }
 
+        const nextFrameThicknessMm =
+          patch.frameThicknessMm !== undefined
+            ? Math.max(0, Math.min(120, Math.round(patch.frameThicknessMm)))
+            : current.frameThicknessMm;
+        const effectiveFrameMm =
+          (patch.kind ?? current.kind) === 'door' ? (nextFrameThicknessMm ?? 45) : 0;
+        const minWidthMm = Math.max(250, effectiveFrameMm * 2 + 200);
+
         const nextCandidate: Opening = {
           ...current,
           ...patch,
+          frameThicknessMm: nextFrameThicknessMm,
           offsetAlongWallMm:
             patch.offsetAlongWallMm !== undefined
               ? Math.max(0, Math.round(patch.offsetAlongWallMm))
               : current.offsetAlongWallMm,
           widthMm:
             patch.widthMm !== undefined
-              ? Math.max(250, Math.round(patch.widthMm))
-              : current.widthMm,
+              ? Math.max(minWidthMm, Math.round(patch.widthMm))
+              : Math.max(minWidthMm, current.widthMm),
           heightMm:
             patch.heightMm !== undefined
               ? Math.max(250, Math.round(patch.heightMm))

@@ -16,6 +16,7 @@ import {
   X,
 } from 'lucide-react';
 import {
+  DEFAULT_DOOR_FRAME_THICKNESS_MM,
   computeStairMetrics,
   computeVariantBom,
   detectRooms,
@@ -442,16 +443,90 @@ export function RightInspector() {
               <div className="text-[11px] font-semibold tracking-[0.06em] text-[#57534E] uppercase">
                 Dimensions & Position
               </div>
-              <LengthInput
-                label="Width"
-                valueMm={selectedOpening.widthMm}
-                unitSystem={unit}
-                minMm={400}
-                maxMm={6000}
-                stepMm={50}
-                disabled={isLocked}
-                onChangeMm={(mm) => updateOpening(selectedOpening.id, { widthMm: mm })}
-              />
+              {selectedOpening.kind === 'door' ? (
+                (() => {
+                  const frameMm =
+                    selectedOpening.frameThicknessMm ?? DEFAULT_DOOR_FRAME_THICKNESS_MM;
+                  const leafWidthMm = Math.max(200, selectedOpening.widthMm - frameMm * 2);
+                  return (
+                    <>
+                      <LengthInput
+                        label="Total Width (w/ frame)"
+                        valueMm={selectedOpening.widthMm}
+                        unitSystem={unit}
+                        minMm={Math.max(400, frameMm * 2 + 200)}
+                        maxMm={6000}
+                        stepMm={10}
+                        disabled={isLocked}
+                        onChangeMm={(mm) => updateOpening(selectedOpening.id, { widthMm: mm })}
+                      />
+                      <LengthInput
+                        label="Door Leaf (no frame)"
+                        valueMm={leafWidthMm}
+                        unitSystem={unit}
+                        minMm={200}
+                        maxMm={Math.max(200, 6000 - frameMm * 2)}
+                        stepMm={10}
+                        disabled={isLocked}
+                        onChangeMm={(mm) =>
+                          updateOpening(selectedOpening.id, { widthMm: mm + frameMm * 2 })
+                        }
+                      />
+                      <div className="space-y-1">
+                        <LengthInput
+                          label="Frame Thickness"
+                          valueMm={frameMm}
+                          unitSystem={unit}
+                          minMm={0}
+                          maxMm={100}
+                          stepMm={5}
+                          disabled={isLocked}
+                          onChangeMm={(mm) =>
+                            updateOpening(selectedOpening.id, { frameThicknessMm: mm })
+                          }
+                        />
+                        <div className="flex items-center justify-end gap-1">
+                          {(
+                            [
+                              [0, 'Frameless'],
+                              [35, '3.5 cm'],
+                              [45, '4.5 cm'],
+                              [70, '7 cm'],
+                            ] as const
+                          ).map(([mmVal, lbl]) => (
+                            <button
+                              key={mmVal}
+                              type="button"
+                              disabled={isLocked}
+                              onClick={() =>
+                                updateOpening(selectedOpening.id, { frameThicknessMm: mmVal })
+                              }
+                              className={`rounded border px-1.5 py-0.5 text-[10px] font-medium disabled:opacity-45 ${
+                                frameMm === mmVal
+                                  ? 'border-[#2F5FD0] bg-[#EDF2FA] text-[#2F5FD0]'
+                                  : 'border-[#E5E2DC] bg-[#F7F6F3] text-[#57534E] hover:bg-[#EFECE6]'
+                              }`}
+                            >
+                              {lbl}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    </>
+                  );
+                })()
+              ) : (
+                <LengthInput
+                  label="Width"
+                  valueMm={selectedOpening.widthMm}
+                  unitSystem={unit}
+                  minMm={400}
+                  maxMm={6000}
+                  stepMm={50}
+                  disabled={isLocked}
+                  onChangeMm={(mm) => updateOpening(selectedOpening.id, { widthMm: mm })}
+                />
+              )}
               <LengthInput
                 label="Height"
                 valueMm={selectedOpening.heightMm}
@@ -792,6 +867,8 @@ export function RightInspector() {
                           leafColorHex: selectedOpening.leafColorHex ?? '#C7A27C',
                           frameColorHex: selectedOpening.frameColorHex ?? '#9B7A58',
                           handleFinish: selectedOpening.handleFinish ?? 'nickel',
+                          frameThicknessMm:
+                            selectedOpening.frameThicknessMm ?? DEFAULT_DOOR_FRAME_THICKNESS_MM,
                           widthMm: selectedOpening.widthMm,
                           heightMm: selectedOpening.heightMm,
                         });
@@ -834,6 +911,8 @@ export function RightInspector() {
                                 leafColorHex: preset.leafColorHex,
                                 frameColorHex: preset.frameColorHex,
                                 handleFinish: preset.handleFinish,
+                                frameThicknessMm:
+                                  preset.frameThicknessMm ?? DEFAULT_DOOR_FRAME_THICKNESS_MM,
                               })
                             }
                             className="inline-flex items-center gap-1.5 font-medium text-[#18181B] hover:text-[#2F5FD0] disabled:opacity-45"
@@ -874,6 +953,8 @@ export function RightInspector() {
                         leafColorHex: selectedOpening.leafColorHex ?? '#C7A27C',
                         frameColorHex: selectedOpening.frameColorHex ?? '#9B7A58',
                         handleFinish: selectedOpening.handleFinish ?? 'nickel',
+                        frameThicknessMm:
+                          selectedOpening.frameThicknessMm ?? DEFAULT_DOOR_FRAME_THICKNESS_MM,
                       })
                     }
                     className="w-full rounded-md border border-[#E5E2DC] bg-[#F7F6F3] py-1.5 text-[11px] font-medium text-[#57534E] hover:bg-[#EFECE6] hover:text-[#18181B]"

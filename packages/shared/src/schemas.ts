@@ -55,6 +55,9 @@ export type DoorPanelStyle = z.infer<typeof DoorPanelStyleSchema>;
 export const DoorHandleFinishSchema = z.enum(['nickel', 'black', 'brass']);
 export type DoorHandleFinish = z.infer<typeof DoorHandleFinishSchema>;
 
+export const DEFAULT_DOOR_FRAME_THICKNESS_MM = 45;
+export const DoorFrameThicknessMmSchema = z.number().int().min(0).max(120);
+
 export const DoorMatchProposalSchema = z.object({
   doorStyle: DoorStyleSchema,
   doorPanelStyle: DoorPanelStyleSchema,
@@ -76,6 +79,7 @@ export const DoorPresetSchema = z.object({
   leafColorHex: z.string().min(4).max(32).default('#C7A27C'),
   frameColorHex: z.string().min(4).max(32).default('#9B7A58'),
   handleFinish: DoorHandleFinishSchema.default('nickel'),
+  frameThicknessMm: DoorFrameThicknessMmSchema.optional(),
   widthMm: PositiveIntMmSchema.optional(),
   heightMm: PositiveIntMmSchema.optional(),
   createdAt: z.string(),
@@ -104,6 +108,7 @@ export const OpeningSchema = z.object({
   handleFinish: DoorHandleFinishSchema.optional(),
   leafColorHex: z.string().min(4).max(32).optional(),
   frameColorHex: z.string().min(4).max(32).optional(),
+  frameThicknessMm: DoorFrameThicknessMmSchema.optional(),
   isOpen: z.boolean().optional(),
   locked: z.boolean().optional(),
 });

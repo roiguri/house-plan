@@ -26,6 +26,7 @@ import {
   Zap,
 } from 'lucide-react';
 import {
+  DEFAULT_DOOR_FRAME_THICKNESS_MM,
   detectRooms,
   ensureProjectVariants,
   formatArea,
@@ -94,6 +95,9 @@ export function Mobile3DViewer({ projectId, onBack }: Mobile3DViewerProps) {
   const [dimW, setDimW] = useState('');
   const [dimD, setDimD] = useState('');
   const [dimH, setDimH] = useState('');
+  const [doorTotalWCm, setDoorTotalWCm] = useState('');
+  const [doorLeafWCm, setDoorLeafWCm] = useState('');
+  const [doorFrameMm, setDoorFrameMm] = useState('');
 
   useEffect(() => {
     setReadOnlyMode(true);
@@ -170,6 +174,46 @@ export function Mobile3DViewer({ projectId, onBack }: Mobile3DViewerProps) {
     activeFloor && selection?.kind === 'opening'
       ? activeFloor.openings.find((o) => o.id === selection.id) ?? null
       : null;
+
+  useEffect(() => {
+    if (!selectedOpening || selectedOpening.kind !== 'door') return;
+    const fMm = selectedOpening.frameThicknessMm ?? DEFAULT_DOOR_FRAME_THICKNESS_MM;
+    const leafMm = Math.max(200, selectedOpening.widthMm - fMm * 2);
+    setDoorTotalWCm(String(Number((selectedOpening.widthMm / 10).toFixed(1))));
+    setDoorLeafWCm(String(Number((leafMm / 10).toFixed(1))));
+    setDoorFrameMm(String(fMm));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedOpening?.id, selectedOpening?.widthMm, selectedOpening?.frameThicknessMm]);
+
+  const commitDoorDimension = (field: 'totalCm' | 'leafCm' | 'frameMm', raw: string) => {
+    if (!selectedOpening || selectedOpening.kind !== 'door' || selectedOpening.locked) return;
+    const curFrame = selectedOpening.frameThicknessMm ?? DEFAULT_DOOR_FRAME_THICKNESS_MM;
+    const parsed = parseFloat(raw);
+    if (!Number.isFinite(parsed)) {
+      const leafMm = Math.max(200, selectedOpening.widthMm - curFrame * 2);
+      setDoorTotalWCm(String(Number((selectedOpening.widthMm / 10).toFixed(1))));
+      setDoorLeafWCm(String(Number((leafMm / 10).toFixed(1))));
+      setDoorFrameMm(String(curFrame));
+      return;
+    }
+    if (field === 'totalCm') {
+      const nextWidthMm = Math.max(curFrame * 2 + 200, Math.min(6000, Math.round(parsed * 10)));
+      if (nextWidthMm !== selectedOpening.widthMm) {
+        updateOpening(selectedOpening.id, { widthMm: nextWidthMm });
+      }
+    } else if (field === 'leafCm') {
+      const nextLeafMm = Math.max(200, Math.min(6000 - curFrame * 2, Math.round(parsed * 10)));
+      const nextWidthMm = nextLeafMm + curFrame * 2;
+      if (nextWidthMm !== selectedOpening.widthMm) {
+        updateOpening(selectedOpening.id, { widthMm: nextWidthMm });
+      }
+    } else {
+      const nextFrameMm = Math.max(0, Math.min(100, Math.round(parsed)));
+      if (nextFrameMm !== curFrame) {
+        updateOpening(selectedOpening.id, { frameThicknessMm: nextFrameMm });
+      }
+    }
+  };
 
   const handleMobileMatchDoorFile = async (file: File) => {
     if (!selectedOpening || selectedOpening.kind !== 'door' || selectedOpening.locked || matchingDoorPhoto) {
@@ -728,9 +772,29 @@ export function Mobile3DViewer({ projectId, onBack }: Mobile3DViewerProps) {
             {selectedOpening && (
               <div className="mt-2 space-y-2 text-[12px] text-[#57534E]">
                 <div className="flex items-center justify-between gap-2 font-mono tabular-nums text-[#18181B]">
-                  <span>
-                    {formatLength(selectedOpening.widthMm, unit)} × {formatLength(selectedOpening.heightMm, unit)}
-                  </span>
+                  {selectedOpening.kind === 'door' ? (
+                    <div className="flex flex-col leading-tight">
+                      <span className="text-[11.5px] font-semibold">
+                        Total {formatLength(selectedOpening.widthMm, unit)} × {formatLength(selectedOpening.heightMm, unit)}
+                      </span>
+                      <span className="text-[10.5px] text-[#57534E]">
+                        Leaf{' '}
+                        {formatLength(
+                          Math.max(
+                            200,
+                            selectedOpening.widthMm -
+                              (selectedOpening.frameThicknessMm ?? DEFAULT_DOOR_FRAME_THICKNESS_MM) * 2,
+                          ),
+                          unit,
+                        )}{' '}
+                        · Frame {selectedOpening.frameThicknessMm ?? DEFAULT_DOOR_FRAME_THICKNESS_MM} mm
+                      </span>
+                    </div>
+                  ) : (
+                    <span>
+                      {formatLength(selectedOpening.widthMm, unit)} × {formatLength(selectedOpening.heightMm, unit)}
+                    </span>
+                  )}
                   <div className="flex items-center gap-1.5 font-sans">
                     {editMode && (
                       <button
@@ -772,6 +836,37 @@ export function Mobile3DViewer({ projectId, onBack }: Mobile3DViewerProps) {
 
                 {editMode && selectedOpening.kind === 'door' && !selectedOpening.locked && (
                   <div className="space-y-2 border-t border-[#E5E2DC] pt-2">
+                    <div className="grid grid-cols-3 gap-1.5 rounded-lg bg-[#F7F6F3] p-1.5">
+                      {(
+                        [
+                          ['Total W (cm)', 'totalCm', doorTotalWCm, setDoorTotalWCm, 40],
+                          ['Leaf W (cm)', 'leafCm', doorLeafWCm, setDoorLeafWCm, 20],
+                          ['Frame (mm)', 'frameMm', doorFrameMm, setDoorFrameMm, 0],
+                        ] as const
+                      ).map(([lbl, field, val, setter, minVal]) => (
+                        <label key={field} className="flex flex-col gap-0.5">
+                          <span className="text-[9.5px] font-semibold uppercase tracking-wide text-[#8C877E]">
+                            {lbl}
+                          </span>
+                          <input
+                            type="number"
+                            inputMode="decimal"
+                            min={minVal}
+                            value={val}
+                            onChange={(e) => setter(e.target.value)}
+                            onBlur={() => commitDoorDimension(field, val)}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter') {
+                                commitDoorDimension(field, val);
+                                (e.target as HTMLInputElement).blur();
+                              }
+                            }}
+                            className="w-full rounded-md border border-[#E5E2DC] bg-white px-2 py-1 font-mono text-[12px] font-semibold tabular-nums text-[#18181B] focus:border-[#2F5FD0] focus:outline-none"
+                          />
+                        </label>
+                      ))}
+                    </div>
+
                     <div className="grid grid-cols-3 gap-1 rounded-lg bg-[#EFECE6] p-0.5 text-[11px]">
                       {(['single', 'double', 'sliding'] as const).map((st) => (
                         <button
@@ -889,6 +984,8 @@ export function Mobile3DViewer({ projectId, onBack }: Mobile3DViewerProps) {
                               leafColorHex: selectedOpening.leafColorHex ?? '#C7A27C',
                               frameColorHex: selectedOpening.frameColorHex ?? '#9B7A58',
                               handleFinish: selectedOpening.handleFinish ?? 'nickel',
+                              frameThicknessMm:
+                                selectedOpening.frameThicknessMm ?? DEFAULT_DOOR_FRAME_THICKNESS_MM,
                               widthMm: selectedOpening.widthMm,
                               heightMm: selectedOpening.heightMm,
                             });
@@ -929,6 +1026,8 @@ export function Mobile3DViewer({ projectId, onBack }: Mobile3DViewerProps) {
                                     leafColorHex: preset.leafColorHex,
                                     frameColorHex: preset.frameColorHex,
                                     handleFinish: preset.handleFinish,
+                                    frameThicknessMm:
+                                      preset.frameThicknessMm ?? DEFAULT_DOOR_FRAME_THICKNESS_MM,
                                   })
                                 }
                                 className="inline-flex items-center gap-1 font-medium text-[#18181B]"

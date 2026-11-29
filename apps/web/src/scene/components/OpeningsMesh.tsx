@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { type ThreeEvent, useFrame, useThree } from '@react-three/fiber';
 import { Line } from '@react-three/drei';
 import {
+  DEFAULT_DOOR_FRAME_THICKNESS_MM,
   wallDirection,
   wallLeftNormal,
   wallLengthMm,
@@ -47,8 +48,8 @@ function DoorLeafPanel({
   onPointerOver: (e: ThreeEvent<PointerEvent>) => void;
   onPointerOut: (e: ThreeEvent<PointerEvent>) => void;
 }) {
-  const leafH = Math.max(0.2, heightM - 0.03);
-  const cy = heightM * 0.5 - 0.01;
+  const leafH = Math.max(0.2, heightM - 0.008);
+  const cy = leafH * 0.5 + 0.004;
   const trimInsetColor = useMemo(() => {
     const c = new THREE.Color(woodColor);
     c.multiplyScalar(0.88);
@@ -203,18 +204,26 @@ function SingleOpeningMesh({
   // Rotation around +Y mapping local +X to wall.dir and local +Z to -leftNormal (interior of CW perimeter)
   const rotY = -Math.atan2(dir.z, dir.x);
 
-  const frameThickness = 0.045;
+  const rawFrameMm =
+    opening.kind === 'door'
+      ? (opening.frameThicknessMm ?? DEFAULT_DOOR_FRAME_THICKNESS_MM)
+      : DEFAULT_DOOR_FRAME_THICKNESS_MM;
+  const maxSafeFrameMm = Math.max(0, Math.floor((opening.widthMm - 200) / 2));
+  const frameMm = Math.max(0, Math.min(120, maxSafeFrameMm, rawFrameMm));
+  const frameThickness = frameMm * MM_TO_M;
   const frameDepth = thicknessM + 0.016;
+  const innerWidthM = Math.max(0.2, widthM - frameThickness * 2);
+  const clearLeafHeightM = Math.max(0.2, heightM - frameThickness);
 
   // inward swings toward +Z local (-leftNormal); outward swings toward -Z local
   const doorStyle = opening.doorStyle ?? 'single';
   const swingSideSign = opening.swingDirection === 'inward' ? 1 : -1;
-  const hingeX = opening.hingeSide === 'left' ? -widthM * 0.5 + 0.02 : widthM * 0.5 - 0.02;
-  const leftHingeX = -widthM * 0.5 + 0.02;
-  const rightHingeX = widthM * 0.5 - 0.02;
+  const leftHingeX = -widthM * 0.5 + frameThickness;
+  const rightHingeX = widthM * 0.5 - frameThickness;
+  const hingeX = opening.hingeSide === 'left' ? leftHingeX : rightHingeX;
   const hingeZ = swingSideSign * (thicknessM * 0.5);
-  const leafSpan = Math.max(0.2, widthM - 0.04);
-  const halfLeafSpan = Math.max(0.16, (widthM - 0.048) * 0.5);
+  const leafSpan = Math.max(0.2, innerWidthM - 0.004);
+  const halfLeafSpan = Math.max(0.16, (innerWidthM - 0.006) * 0.5);
   const swingRad = (Math.min(180, Math.max(5, opening.swingAngleDeg)) * Math.PI) / 180;
 
   // Three.js rotation.y maps local (+1, 0) -> (+cos a, -sin a):
@@ -238,8 +247,10 @@ function SingleOpeningMesh({
       : Math.PI - swingRad
     : Math.PI;
 
-  const slidingPanelW = Math.max(0.2, widthM * 0.51);
-  const targetSlideX = isDoorOpen ? widthM * 0.21 : -widthM * 0.235;
+  const slidingPanelW = Math.max(0.2, innerWidthM * 0.515);
+  const slidingFixedX = innerWidthM * 0.5 - slidingPanelW * 0.5;
+  const slidingClosedX = -innerWidthM * 0.5 + slidingPanelW * 0.5;
+  const targetSlideX = isDoorOpen ? slidingFixedX - 0.02 : slidingClosedX;
 
   const arcPoints = useMemo<[number, number, number][]>(() => {
     if (opening.kind !== 'door' || !showSwings || doorStyle === 'sliding') return [];
@@ -543,31 +554,35 @@ function SingleOpeningMesh({
 
   return (
     <group ref={openingGroupRef} position={[cxM, 0, czM]} rotation={[0, rotY, 0]}>
-      {/* Perimeter casing (left jamb, right jamb, header) */}
-      <mesh
-        position={[-widthM * 0.5 + frameThickness * 0.5, sillM + heightM * 0.5, 0]}
-        castShadow
-        onClick={selectHandler}
-      >
-        <boxGeometry args={[frameThickness, heightM, frameDepth]} />
-        <meshStandardMaterial color={trimColor} roughness={0.65} />
-      </mesh>
-      <mesh
-        position={[widthM * 0.5 - frameThickness * 0.5, sillM + heightM * 0.5, 0]}
-        castShadow
-        onClick={selectHandler}
-      >
-        <boxGeometry args={[frameThickness, heightM, frameDepth]} />
-        <meshStandardMaterial color={trimColor} roughness={0.65} />
-      </mesh>
-      <mesh
-        position={[0, sillM + heightM - frameThickness * 0.5, 0]}
-        castShadow
-        onClick={selectHandler}
-      >
-        <boxGeometry args={[widthM, frameThickness, frameDepth]} />
-        <meshStandardMaterial color={trimColor} roughness={0.65} />
-      </mesh>
+      {/* Perimeter casing (left jamb, right jamb, header) — omitted when frameless (0 mm) */}
+      {frameThickness > 0 && (
+        <>
+          <mesh
+            position={[-widthM * 0.5 + frameThickness * 0.5, sillM + heightM * 0.5, 0]}
+            castShadow
+            onClick={selectHandler}
+          >
+            <boxGeometry args={[frameThickness, heightM, frameDepth]} />
+            <meshStandardMaterial color={trimColor} roughness={0.65} />
+          </mesh>
+          <mesh
+            position={[widthM * 0.5 - frameThickness * 0.5, sillM + heightM * 0.5, 0]}
+            castShadow
+            onClick={selectHandler}
+          >
+            <boxGeometry args={[frameThickness, heightM, frameDepth]} />
+            <meshStandardMaterial color={trimColor} roughness={0.65} />
+          </mesh>
+          <mesh
+            position={[0, sillM + heightM - frameThickness * 0.5, 0]}
+            castShadow
+            onClick={selectHandler}
+          >
+            <boxGeometry args={[widthM, frameThickness, frameDepth]} />
+            <meshStandardMaterial color={trimColor} roughness={0.65} />
+          </mesh>
+        </>
+      )}
 
       {/* Bottom sill for windows */}
       {opening.kind === 'window' && (
@@ -583,7 +598,7 @@ function SingleOpeningMesh({
           <group position={[leafSpan * 0.5, 0, 0]}>
             <DoorLeafPanel
               widthM={leafSpan}
-              heightM={heightM}
+              heightM={clearLeafHeightM}
               thicknessM={0.042}
               woodColor={woodColor}
               panelStyle={panelStyle}
@@ -596,7 +611,7 @@ function SingleOpeningMesh({
           </group>
           {/* Lever handles on both sides of the door */}
           <mesh
-            position={[leafSpan - 0.09, Math.min(1.02, heightM * 0.48), 0.034]}
+            position={[leafSpan - 0.09, Math.min(1.02, clearLeafHeightM * 0.48), 0.034]}
             onClick={selectHandler}
             onDoubleClick={toggleDoorOpenHandler}
             onPointerDown={handlePointerDown}
@@ -605,7 +620,7 @@ function SingleOpeningMesh({
             <meshStandardMaterial color={handleMat.color} metalness={handleMat.metalness} roughness={handleMat.roughness} />
           </mesh>
           <mesh
-            position={[leafSpan - 0.09, Math.min(1.02, heightM * 0.48), -0.034]}
+            position={[leafSpan - 0.09, Math.min(1.02, clearLeafHeightM * 0.48), -0.034]}
             onClick={selectHandler}
             onDoubleClick={toggleDoorOpenHandler}
             onPointerDown={handlePointerDown}
@@ -626,7 +641,7 @@ function SingleOpeningMesh({
             <group position={[halfLeafSpan * 0.5, 0, 0]}>
               <DoorLeafPanel
                 widthM={halfLeafSpan}
-                heightM={heightM}
+                heightM={clearLeafHeightM}
                 thicknessM={0.04}
                 woodColor={woodColor}
                 panelStyle={panelStyle}
@@ -638,7 +653,7 @@ function SingleOpeningMesh({
               />
             </group>
             <mesh
-              position={[halfLeafSpan - 0.05, Math.min(1.05, heightM * 0.5), 0.032]}
+              position={[halfLeafSpan - 0.05, Math.min(1.05, clearLeafHeightM * 0.5), 0.032]}
               onClick={selectHandler}
               onDoubleClick={toggleDoorOpenHandler}
               onPointerDown={handlePointerDown}
@@ -647,7 +662,7 @@ function SingleOpeningMesh({
               <meshStandardMaterial color={handleMat.color} metalness={handleMat.metalness} roughness={handleMat.roughness} />
             </mesh>
             <mesh
-              position={[halfLeafSpan - 0.05, Math.min(1.05, heightM * 0.5), -0.032]}
+              position={[halfLeafSpan - 0.05, Math.min(1.05, clearLeafHeightM * 0.5), -0.032]}
               onClick={selectHandler}
               onDoubleClick={toggleDoorOpenHandler}
               onPointerDown={handlePointerDown}
@@ -664,7 +679,7 @@ function SingleOpeningMesh({
             <group position={[halfLeafSpan * 0.5, 0, 0]}>
               <DoorLeafPanel
                 widthM={halfLeafSpan}
-                heightM={heightM}
+                heightM={clearLeafHeightM}
                 thicknessM={0.04}
                 woodColor={woodColor}
                 panelStyle={panelStyle}
@@ -676,7 +691,7 @@ function SingleOpeningMesh({
               />
             </group>
             <mesh
-              position={[halfLeafSpan - 0.05, Math.min(1.05, heightM * 0.5), 0.032]}
+              position={[halfLeafSpan - 0.05, Math.min(1.05, clearLeafHeightM * 0.5), 0.032]}
               onClick={selectHandler}
               onDoubleClick={toggleDoorOpenHandler}
               onPointerDown={handlePointerDown}
@@ -685,7 +700,7 @@ function SingleOpeningMesh({
               <meshStandardMaterial color={handleMat.color} metalness={handleMat.metalness} roughness={handleMat.roughness} />
             </mesh>
             <mesh
-              position={[halfLeafSpan - 0.05, Math.min(1.05, heightM * 0.5), -0.032]}
+              position={[halfLeafSpan - 0.05, Math.min(1.05, clearLeafHeightM * 0.5), -0.032]}
               onClick={selectHandler}
               onDoubleClick={toggleDoorOpenHandler}
               onPointerDown={handlePointerDown}
@@ -700,10 +715,10 @@ function SingleOpeningMesh({
       {opening.kind === 'door' && doorStyle === 'sliding' && (
         <group position={[0, sillM, 0]}>
           {/* Rear fixed panel */}
-          <group position={[widthM * 0.235, 0, -0.022]}>
+          <group position={[slidingFixedX, 0, -0.022]}>
             <DoorLeafPanel
               widthM={slidingPanelW}
-              heightM={heightM}
+              heightM={clearLeafHeightM}
               thicknessM={0.034}
               woodColor={woodColor}
               panelStyle={panelStyle}
@@ -718,7 +733,7 @@ function SingleOpeningMesh({
           <group ref={slidingLeafRef} position={[targetSlideX, 0, 0.022]}>
             <DoorLeafPanel
               widthM={slidingPanelW}
-              heightM={heightM}
+              heightM={clearLeafHeightM}
               thicknessM={0.034}
               woodColor={woodColor}
               panelStyle={panelStyle}
@@ -729,7 +744,7 @@ function SingleOpeningMesh({
               onPointerOut={handlePointerOut}
             />
             <mesh
-              position={[-slidingPanelW * 0.42, Math.min(1.05, heightM * 0.5), 0.024]}
+              position={[-slidingPanelW * 0.42, Math.min(1.05, clearLeafHeightM * 0.5), 0.024]}
               onClick={selectHandler}
               onDoubleClick={toggleDoorOpenHandler}
               onPointerDown={handlePointerDown}
@@ -738,7 +753,7 @@ function SingleOpeningMesh({
               <meshStandardMaterial color={handleMat.color} metalness={handleMat.metalness} roughness={handleMat.roughness} />
             </mesh>
             <mesh
-              position={[-slidingPanelW * 0.42, Math.min(1.05, heightM * 0.5), -0.024]}
+              position={[-slidingPanelW * 0.42, Math.min(1.05, clearLeafHeightM * 0.5), -0.024]}
               onClick={selectHandler}
               onDoubleClick={toggleDoorOpenHandler}
               onPointerDown={handlePointerDown}

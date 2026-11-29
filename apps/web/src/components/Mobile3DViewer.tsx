@@ -722,23 +722,47 @@ export function Mobile3DViewer({ projectId, onBack }: Mobile3DViewerProps) {
 
             {selectedOpening && (
               <div className="mt-2 space-y-2 text-[12px] text-[#57534E]">
-                <div className="flex items-center justify-between font-mono tabular-nums text-[#18181B]">
+                <div className="flex items-center justify-between gap-2 font-mono tabular-nums text-[#18181B]">
                   <span>
                     {formatLength(selectedOpening.widthMm, unit)} × {formatLength(selectedOpening.heightMm, unit)}
                   </span>
-                  {selectedOpening.kind === 'door' && (
-                    <button
-                      type="button"
-                      onClick={() =>
-                        updateOpening(selectedOpening.id, {
-                          isOpen: selectedOpening.isOpen === false,
-                        })
-                      }
-                      className="rounded-md border border-[#E5E2DC] bg-[#F7F6F3] px-2.5 py-1 font-sans text-[11px] font-semibold text-[#18181B]"
-                    >
-                      {selectedOpening.isOpen === false ? 'Open Door' : 'Close Door'}
-                    </button>
-                  )}
+                  <div className="flex items-center gap-1.5 font-sans">
+                    {editMode && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          updateOpening(selectedOpening.id, {
+                            locked: !selectedOpening.locked,
+                          })
+                        }
+                        className={`inline-flex items-center gap-1 rounded-md border px-2 py-1 text-[11px] font-semibold ${
+                          selectedOpening.locked
+                            ? 'border-[#B45309]/40 bg-[#FEF3C7] text-[#B45309]'
+                            : 'border-[#E5E2DC] bg-[#F7F6F3] text-[#18181B]'
+                        }`}
+                      >
+                        {selectedOpening.locked ? (
+                          <Lock className="h-3 w-3" />
+                        ) : (
+                          <Unlock className="h-3 w-3" />
+                        )}
+                        {selectedOpening.locked ? 'Locked' : 'Lock'}
+                      </button>
+                    )}
+                    {selectedOpening.kind === 'door' && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          updateOpening(selectedOpening.id, {
+                            isOpen: selectedOpening.isOpen === false,
+                          })
+                        }
+                        className="rounded-md border border-[#E5E2DC] bg-[#F7F6F3] px-2.5 py-1 text-[11px] font-semibold text-[#18181B]"
+                      >
+                        {selectedOpening.isOpen === false ? 'Open Door' : 'Close Door'}
+                      </button>
+                    )}
+                  </div>
                 </div>
 
                 {editMode && selectedOpening.kind === 'door' && !selectedOpening.locked && (

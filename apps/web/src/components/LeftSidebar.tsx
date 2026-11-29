@@ -1,21 +1,33 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  AppWindow,
+  Armchair,
+  Check,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   Columns2,
   Crosshair,
+  DoorOpen,
   Droplets,
   Eye,
   EyeOff,
   FileUp,
+  Hammer,
   Layers,
   Lightbulb,
   Lock,
+  Map as MapIcon,
+  Palette,
   PanelLeftClose,
   PanelLeftOpen,
+  PenLine,
   Pencil,
   Plus,
+  Scissors,
   Search,
   Sparkles,
+  Square,
   SquareStack,
   Trash2,
   Unlock,
@@ -37,6 +49,23 @@ import { useEditorStore, type LeftTab } from '../store/useEditorStore';
 import { CatalogThumbnail } from './CatalogThumbnail';
 import { LengthInput } from './LengthInput';
 import { MaterialsTabContent } from './MaterialsTabContent';
+
+function StairIcon({ className }: { className?: string }) {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      className={className}
+      aria-hidden="true"
+    >
+      <path d="M4 20h4v-4h4v-4h4V8h4" />
+    </svg>
+  );
+}
 
 function ToggleRow({
   label,
@@ -89,15 +118,24 @@ function ToggleRow({
   );
 }
 
+const SIDEBAR_TABS: Array<{ id: LeftTab; label: string; icon: typeof Hammer }> = [
+  { id: 'build', label: 'Build', icon: Hammer },
+  { id: 'catalog', label: 'Catalog', icon: Armchair },
+  { id: 'materials', label: 'Materials', icon: Palette },
+  { id: 'plan', label: 'Plan', icon: MapIcon },
+];
+
 export function LeftSidebar() {
   const project = useEditorStore((s) => s.project);
   const leftSidebarOpen = useEditorStore((s) => s.leftSidebarOpen);
   const leftTab = useEditorStore((s) => s.leftTab);
+  const activeTool = useEditorStore((s) => s.activeTool);
   const display = useEditorStore((s) => s.display);
   const calibration = useEditorStore((s) => s.calibration);
 
   const toggleLeftSidebar = useEditorStore((s) => s.toggleLeftSidebar);
   const setLeftTab = useEditorStore((s) => s.setLeftTab);
+  const setTool = useEditorStore((s) => s.setTool);
   const setActiveFloor = useEditorStore((s) => s.setActiveFloor);
   const addFloor = useEditorStore((s) => s.addFloor);
   const deleteFloor = useEditorStore((s) => s.deleteFloor);
@@ -128,15 +166,66 @@ export function LeftSidebar() {
   const leftSidebarWidthPx = useEditorStore((s) => s.leftSidebarWidthPx);
   const setLeftSidebarWidthPx = useEditorStore((s) => s.setLeftSidebarWidthPx);
 
+  const doorPresets = useEditorStore((s) => s.doorPresets);
+  const windowPresets = useEditorStore((s) => s.windowPresets);
+  const placingDoorPresetId = useEditorStore((s) => s.placingDoorPresetId);
+  const placingWindowPresetId = useEditorStore((s) => s.placingWindowPresetId);
+  const startPlacingDoorPreset = useEditorStore((s) => s.startPlacingDoorPreset);
+  const startPlacingWindowPreset = useEditorStore((s) => s.startPlacingWindowPreset);
+
   const [catalogQuery, setCatalogQuery] = useState('');
-  const [catalogScope, setCatalogScope] = useState<'all' | 'mine' | 'general'>('all');
+  const [catalogScope, setCatalogScope] = useState<'mine' | 'general'>('mine');
   const [catalogCategory, setCatalogCategory] = useState<'all' | CatalogCategory>('all');
+  const [categoryMenuOpen, setCategoryMenuOpen] = useState(false);
+  const [categorySearch, setCategorySearch] = useState('');
+  const [mepExpanded, setMepExpanded] = useState(false);
+  const [displayExpanded, setDisplayExpanded] = useState(false);
+  const categoryMenuRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!categoryMenuOpen) return;
+    const onDown = (e: MouseEvent) => {
+      if (categoryMenuRef.current && !categoryMenuRef.current.contains(e.target as Node)) {
+        setCategoryMenuOpen(false);
+        setCategorySearch('');
+      }
+    };
+    window.addEventListener('mousedown', onDown);
+    return () => window.removeEventListener('mousedown', onDown);
+  }, [categoryMenuOpen]);
 
   const myCatalogCount = useMemo(
     () => catalogItems.filter((item) => !item.isBuiltIn).length,
     [catalogItems],
   );
   const generalCatalogCount = catalogItems.length - myCatalogCount;
+
+  // If user has no custom items yet, switch cleanly to Library so catalog isn't empty on first open
+  const effectiveCatalogScope: 'mine' | 'general' =
+    catalogScope === 'mine' && myCatalogCount === 0 && generalCatalogCount > 0
+      ? 'general'
+      : catalogScope;
+
+  const scopedCatalog = useMemo(
+    () =>
+      catalogItems.filter((item) =>
+        effectiveCatalogScope === 'mine' ? !item.isBuiltIn : item.isBuiltIn,
+      ),
+    [catalogItems, effectiveCatalogScope],
+  );
+
+  const categoryCounts = useMemo(() => {
+    const counts = new Map<CatalogCategory, number>();
+    for (const item of scopedCatalog) {
+      counts.set(item.category, (counts.get(item.category) ?? 0) + 1);
+    }
+    return counts;
+  }, [scopedCatalog]);
+
+  const filteredCategoryOptions = useMemo(() => {
+    const q = categorySearch.trim().toLowerCase();
+    return CatalogCategorySchema.options.filter((cat) => !q || cat.toLowerCase().includes(q));
+  }, [categorySearch]);
 
   const sortedFloors = useMemo(() => {
     if (!project) return [];
@@ -150,15 +239,13 @@ export function LeftSidebar() {
 
   const filteredCatalog = useMemo(() => {
     const q = catalogQuery.trim().toLowerCase();
-    return catalogItems.filter((item) => {
-      if (catalogScope === 'mine' && item.isBuiltIn) return false;
-      if (catalogScope === 'general' && !item.isBuiltIn) return false;
+    return scopedCatalog.filter((item) => {
       if (catalogCategory !== 'all' && item.category !== catalogCategory) return false;
       if (!q) return true;
       const hay = `${item.name} ${item.brand ?? ''} ${item.store ?? ''} ${item.tags.join(' ')}`.toLowerCase();
       return hay.includes(q);
     });
-  }, [catalogItems, catalogQuery, catalogScope, catalogCategory]);
+  }, [scopedCatalog, catalogQuery, catalogCategory]);
 
   const activeFloorForBadge =
     project?.floors.find((f) => f.id === project.activeFloorId) ?? project?.floors[0] ?? null;
@@ -198,6 +285,12 @@ export function LeftSidebar() {
   const placingItem = placingCatalogItemId
     ? catalogItems.find((c) => c.id === placingCatalogItemId) ?? null
     : null;
+  const activeDoorPreset = placingDoorPresetId
+    ? doorPresets.find((d) => d.id === placingDoorPresetId) ?? null
+    : null;
+  const activeWindowPreset = placingWindowPresetId
+    ? windowPresets.find((w) => w.id === placingWindowPresetId) ?? null
+    : null;
 
   return (
     <aside
@@ -225,25 +318,34 @@ export function LeftSidebar() {
         }}
         className="absolute top-0 right-0 z-30 h-full w-1.5 cursor-col-resize bg-transparent transition-colors hover:bg-[#2F5FD0]/35"
       />
-      {/* Workspace Panel Dropdown + Collapse button */}
-      <div className="flex items-center gap-1.5 border-b border-[#E5E2DC] px-2.5 py-2">
-        <select
-          aria-label="Sidebar Panel"
-          data-testid="left-panel-select"
-          value={leftTab}
-          onChange={(e) => {
-            const nextTab = e.target.value as LeftTab;
-            setLeftTab(nextTab);
-            if (nextTab === 'catalog') void useEditorStore.getState().loadCatalog();
-            if (nextTab === 'materials') void useEditorStore.getState().loadMaterials();
-          }}
-          className="flex-1 rounded-lg border border-[#E5E2DC] bg-[#FFFFFF] px-2.5 py-1.5 text-[12.5px] font-semibold text-[#18181B] shadow-xs transition-colors hover:border-[#D4D0C7] focus:border-[#2F5FD0] focus:outline-none"
-        >
-          <option value="floors">Floors &amp; Structure</option>
-          <option value="blueprint">Blueprint Underlay</option>
-          <option value="catalog">Furniture Catalog</option>
-          <option value="materials">PBR Materials</option>
-        </select>
+
+      {/* 4 One-Click Workspace Tabs + Collapse Button */}
+      <div className="flex items-center gap-1 border-b border-[#E5E2DC] bg-[#FFFFFF] px-2 py-1.5">
+        <div className="grid flex-1 grid-cols-4 gap-0.5 rounded-lg bg-[#EFECE6] p-0.5">
+          {SIDEBAR_TABS.map(({ id, label, icon: Icon }) => {
+            const active = leftTab === id;
+            return (
+              <button
+                key={id}
+                type="button"
+                data-testid={`left-tab-${id}`}
+                onClick={() => {
+                  setLeftTab(id);
+                  if (id === 'catalog') void useEditorStore.getState().loadCatalog();
+                  if (id === 'materials') void useEditorStore.getState().loadMaterials();
+                }}
+                className={`flex flex-col items-center justify-center gap-0.5 rounded-md py-1 text-[10px] font-semibold transition-colors ${
+                  active
+                    ? 'bg-[#FFFFFF] text-[#18181B] shadow-xs'
+                    : 'text-[#57534E] hover:text-[#18181B]'
+                }`}
+              >
+                <Icon className="h-3.5 w-3.5" />
+                <span>{label}</span>
+              </button>
+            );
+          })}
+        </div>
         <button
           type="button"
           onClick={toggleLeftSidebar}
@@ -261,36 +363,13 @@ export function LeftSidebar() {
           <MaterialsTabContent />
         ) : leftTab === 'catalog' ? (
           <div className="space-y-2.5">
-            <div className="relative">
-              <Search className="pointer-events-none absolute top-2 left-2.5 h-3.5 w-3.5 text-[#8C877E]" />
-              <input
-                type="text"
-                value={catalogQuery}
-                onChange={(e) => setCatalogQuery(e.target.value)}
-                placeholder="Search catalog…"
-                aria-label="Search catalog"
-                className="w-full rounded-lg border border-[#E5E2DC] bg-[#FFFFFF] py-1.5 pr-2.5 pl-7 text-[12px] text-[#18181B] placeholder:text-[#8C877E] focus:border-[#2F5FD0] focus:outline-none"
-              />
-            </div>
-
-            {/* Separate My Items vs General Starter Catalog */}
-            <div className="grid grid-cols-3 gap-0.5 rounded-lg bg-[#EFECE6] p-0.5 text-[11px]">
-              <button
-                type="button"
-                onClick={() => setCatalogScope('all')}
-                className={`rounded-md py-1 font-medium transition-colors ${
-                  catalogScope === 'all'
-                    ? 'bg-[#FFFFFF] text-[#18181B] shadow-xs'
-                    : 'text-[#57534E] hover:text-[#18181B]'
-                }`}
-              >
-                All
-              </button>
+            {/* Clean 2-Way Toggle: My Items | Library */}
+            <div className="grid grid-cols-2 gap-0.5 rounded-lg bg-[#EFECE6] p-0.5 text-[11.5px]">
               <button
                 type="button"
                 onClick={() => setCatalogScope('mine')}
-                className={`rounded-md py-1 font-medium transition-colors ${
-                  catalogScope === 'mine'
+                className={`rounded-md py-1 font-semibold transition-colors ${
+                  effectiveCatalogScope === 'mine'
                     ? 'bg-[#FFFFFF] text-[#18181B] shadow-xs'
                     : 'text-[#57534E] hover:text-[#18181B]'
                 }`}
@@ -300,42 +379,117 @@ export function LeftSidebar() {
               <button
                 type="button"
                 onClick={() => setCatalogScope('general')}
-                className={`rounded-md py-1 font-medium transition-colors ${
-                  catalogScope === 'general'
+                className={`rounded-md py-1 font-semibold transition-colors ${
+                  effectiveCatalogScope === 'general'
                     ? 'bg-[#FFFFFF] text-[#18181B] shadow-xs'
                     : 'text-[#57534E] hover:text-[#18181B]'
                 }`}
               >
-                General ({generalCatalogCount})
+                Library ({generalCatalogCount})
               </button>
             </div>
 
-            <div className="flex gap-1 overflow-x-auto pb-1">
+            {/* Search Items */}
+            <div className="relative">
+              <Search className="pointer-events-none absolute top-2 left-2.5 h-3.5 w-3.5 text-[#8C877E]" />
+              <input
+                type="text"
+                value={catalogQuery}
+                onChange={(e) => setCatalogQuery(e.target.value)}
+                placeholder="Search items…"
+                aria-label="Search catalog"
+                className="w-full rounded-lg border border-[#E5E2DC] bg-[#FFFFFF] py-1.5 pr-2.5 pl-7 text-[12px] text-[#18181B] placeholder:text-[#8C877E] focus:border-[#2F5FD0] focus:outline-none"
+              />
+            </div>
+
+            {/* Searchable Category Dropdown */}
+            <div ref={categoryMenuRef} className="relative">
               <button
                 type="button"
-                onClick={() => setCatalogCategory('all')}
-                className={`shrink-0 rounded-full px-2.5 py-0.5 text-[11px] font-medium transition-colors ${
-                  catalogCategory === 'all'
-                    ? 'bg-[#1C1917] text-white'
-                    : 'border border-[#E5E2DC] bg-[#FFFFFF] text-[#57534E] hover:text-[#18181B]'
-                }`}
+                onClick={() => setCategoryMenuOpen((o) => !o)}
+                aria-expanded={categoryMenuOpen}
+                className="flex w-full items-center justify-between gap-2 rounded-lg border border-[#E5E2DC] bg-[#FFFFFF] px-2.5 py-1.5 text-[12px] font-medium text-[#18181B] hover:border-[#D4D0C7]"
               >
-                All
+                <span className="truncate capitalize">
+                  {catalogCategory === 'all'
+                    ? `All Categories (${scopedCatalog.length})`
+                    : `${catalogCategory} (${categoryCounts.get(catalogCategory) ?? 0})`}
+                </span>
+                <ChevronDown className="h-3.5 w-3.5 shrink-0 text-[#57534E]" />
               </button>
-              {CatalogCategorySchema.options.map((cat) => (
-                <button
-                  key={cat}
-                  type="button"
-                  onClick={() => setCatalogCategory(cat)}
-                  className={`shrink-0 rounded-full px-2.5 py-0.5 text-[11px] font-medium capitalize transition-colors ${
-                    catalogCategory === cat
-                      ? 'bg-[#1C1917] text-white'
-                      : 'border border-[#E5E2DC] bg-[#FFFFFF] text-[#57534E] hover:text-[#18181B]'
-                  }`}
+
+              {categoryMenuOpen && (
+                <div
+                  className="absolute top-9 right-0 left-0 z-40 rounded-xl border border-[#E5E2DC] bg-[#FFFFFF] p-1.5"
+                  style={{ boxShadow: 'var(--shadow-modal)' }}
                 >
-                  {cat}
-                </button>
-              ))}
+                  <div className="relative mb-1">
+                    <Search className="pointer-events-none absolute top-2 left-2 h-3 w-3 text-[#8C877E]" />
+                    <input
+                      type="text"
+                      autoFocus
+                      value={categorySearch}
+                      onChange={(e) => setCategorySearch(e.target.value)}
+                      placeholder="Filter categories…"
+                      className="w-full rounded-md border border-[#E5E2DC] bg-[#F7F6F3] py-1 pr-2 pl-6 text-[11.5px] text-[#18181B] placeholder:text-[#8C877E] focus:border-[#2F5FD0] focus:bg-[#FFFFFF] focus:outline-none"
+                    />
+                  </div>
+                  <div className="max-h-48 overflow-y-auto py-0.5">
+                    {!categorySearch.trim() && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setCatalogCategory('all');
+                          setCategoryMenuOpen(false);
+                          setCategorySearch('');
+                        }}
+                        className={`flex w-full items-center justify-between rounded-md px-2 py-1.5 text-left text-[11.5px] font-medium ${
+                          catalogCategory === 'all'
+                            ? 'bg-[#EDF2FA] text-[#2F5FD0]'
+                            : 'text-[#18181B] hover:bg-[#F7F6F3]'
+                        }`}
+                      >
+                        <span>All Categories</span>
+                        <span className="flex items-center gap-1 font-mono text-[10.5px] text-[#8C877E]">
+                          {scopedCatalog.length}
+                          {catalogCategory === 'all' && <Check className="h-3 w-3 text-[#2F5FD0]" />}
+                        </span>
+                      </button>
+                    )}
+                    {filteredCategoryOptions.map((cat) => {
+                      const count = categoryCounts.get(cat) ?? 0;
+                      const active = catalogCategory === cat;
+                      return (
+                        <button
+                          key={cat}
+                          type="button"
+                          onClick={() => {
+                            setCatalogCategory(cat);
+                            setCategoryMenuOpen(false);
+                            setCategorySearch('');
+                          }}
+                          className={`flex w-full items-center justify-between rounded-md px-2 py-1.5 text-left text-[11.5px] font-medium capitalize ${
+                            active
+                              ? 'bg-[#EDF2FA] text-[#2F5FD0]'
+                              : 'text-[#18181B] hover:bg-[#F7F6F3]'
+                          }`}
+                        >
+                          <span>{cat}</span>
+                          <span className="flex items-center gap-1 font-mono text-[10.5px] text-[#8C877E]">
+                            {count}
+                            {active && <Check className="h-3 w-3 text-[#2F5FD0]" />}
+                          </span>
+                        </button>
+                      );
+                    })}
+                    {filteredCategoryOptions.length === 0 && (
+                      <div className="px-2 py-2 text-center text-[11px] text-[#8C877E]">
+                        No matching categories
+                      </div>
+                    )}
+                  </div>
+                </div>
+              )}
             </div>
 
             <button
@@ -344,7 +498,7 @@ export function LeftSidebar() {
               className="flex w-full items-center justify-center gap-1.5 rounded-lg bg-[#1C1917] py-1.5 text-[12px] font-medium text-white transition-colors hover:bg-[#2F2A27]"
             >
               <Plus className="h-3.5 w-3.5" />
-              Create Item
+              Create / Scan Item
             </button>
 
             {placingItem && (
@@ -431,7 +585,304 @@ export function LeftSidebar() {
               </div>
             )}
           </div>
-        ) : leftTab === 'floors' ? (
+        ) : leftTab === 'build' ? (
+          <div className="space-y-4">
+            {/* Structure Tools */}
+            <div className="space-y-2">
+              <div className="text-[11px] font-semibold tracking-[0.06em] text-[#57534E] uppercase">
+                Structure
+              </div>
+              <div className="grid grid-cols-2 gap-1.5">
+                {(
+                  [
+                    { id: 'wall', label: 'Wall', keyHint: 'W', icon: PenLine },
+                    { id: 'room', label: 'Room', keyHint: 'R', icon: Square },
+                    { id: 'stair', label: 'Stair', keyHint: 'S', icon: StairIcon },
+                    { id: 'cutout', label: 'Cutout', keyHint: 'C', icon: Scissors },
+                  ] as const
+                ).map(({ id, label, keyHint, icon: Icon }) => {
+                  const active = activeTool === id;
+                  return (
+                    <button
+                      key={id}
+                      type="button"
+                      onClick={() => setTool(active ? 'select' : id)}
+                      className={`flex items-center justify-between gap-1.5 rounded-lg border px-2.5 py-2 text-[12px] font-medium transition-colors ${
+                        active
+                          ? 'border-[#1C1917] bg-[#1C1917] text-white shadow-xs'
+                          : 'border-[#E5E2DC] bg-[#FFFFFF] text-[#18181B] hover:border-[#2F5FD0] hover:text-[#2F5FD0]'
+                      }`}
+                    >
+                      <span className="flex items-center gap-1.5">
+                        <Icon className="h-3.5 w-3.5 shrink-0" />
+                        <span>{label}</span>
+                      </span>
+                      <span
+                        className={`font-mono text-[10px] ${
+                          active ? 'text-white/70' : 'text-[#8C877E]'
+                        }`}
+                      >
+                        {keyHint}
+                      </span>
+                    </button>
+                  );
+                })}
+                <button
+                  type="button"
+                  data-testid="add-column-btn"
+                  onClick={() => addStructuralColumn()}
+                  className="flex items-center gap-1.5 rounded-lg border border-[#E5E2DC] bg-[#FFFFFF] px-2.5 py-2 text-[12px] font-medium text-[#18181B] hover:border-[#2F5FD0] hover:text-[#2F5FD0]"
+                >
+                  <Columns2 className="h-3.5 w-3.5 shrink-0" />
+                  <span>+ Pillar</span>
+                </button>
+                <button
+                  type="button"
+                  data-testid="add-soffit-btn"
+                  onClick={() => addDroppedCeiling()}
+                  className="flex items-center gap-1.5 rounded-lg border border-[#E5E2DC] bg-[#FFFFFF] px-2.5 py-2 text-[12px] font-medium text-[#18181B] hover:border-[#2F5FD0] hover:text-[#2F5FD0]"
+                >
+                  <SquareStack className="h-3.5 w-3.5 shrink-0" />
+                  <span>+ Soffit</span>
+                </button>
+              </div>
+              {((activeFloor.columns?.length ?? 0) > 0 || (activeFloor.droppedCeilings?.length ?? 0) > 0) && (
+                <div className="flex items-center justify-between text-[10.5px] font-mono tabular-nums text-[#8C877E]">
+                  <span>{activeFloor.columns?.length ?? 0} pillars</span>
+                  <span>{activeFloor.droppedCeilings?.length ?? 0} soffits</span>
+                </div>
+              )}
+            </div>
+
+            {/* Openings (Doors & Windows + Saved Presets) */}
+            <div className="space-y-2.5 border-t border-[#E5E2DC] pt-3.5">
+              <div className="text-[11px] font-semibold tracking-[0.06em] text-[#57534E] uppercase">
+                Doors &amp; Windows
+              </div>
+              <div className="grid grid-cols-2 gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (activeTool === 'door' && !placingDoorPresetId) {
+                      setTool('select');
+                    } else {
+                      startPlacingDoorPreset(null);
+                    }
+                  }}
+                  className={`flex items-center justify-between gap-1.5 rounded-lg border px-2.5 py-2 text-[12px] font-medium transition-colors ${
+                    activeTool === 'door' && !placingDoorPresetId
+                      ? 'border-[#1C1917] bg-[#1C1917] text-white shadow-xs'
+                      : 'border-[#E5E2DC] bg-[#FFFFFF] text-[#18181B] hover:border-[#2F5FD0] hover:text-[#2F5FD0]'
+                  }`}
+                >
+                  <span className="flex items-center gap-1.5">
+                    <DoorOpen className="h-3.5 w-3.5 shrink-0" />
+                    <span>Door</span>
+                  </span>
+                  <span
+                    className={`font-mono text-[10px] ${
+                      activeTool === 'door' && !placingDoorPresetId ? 'text-white/70' : 'text-[#8C877E]'
+                    }`}
+                  >
+                    D
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (activeTool === 'window' && !placingWindowPresetId) {
+                      setTool('select');
+                    } else {
+                      startPlacingWindowPreset(null);
+                    }
+                  }}
+                  className={`flex items-center justify-between gap-1.5 rounded-lg border px-2.5 py-2 text-[12px] font-medium transition-colors ${
+                    activeTool === 'window' && !placingWindowPresetId
+                      ? 'border-[#1C1917] bg-[#1C1917] text-white shadow-xs'
+                      : 'border-[#E5E2DC] bg-[#FFFFFF] text-[#18181B] hover:border-[#2F5FD0] hover:text-[#2F5FD0]'
+                  }`}
+                >
+                  <span className="flex items-center gap-1.5">
+                    <AppWindow className="h-3.5 w-3.5 shrink-0" />
+                    <span>Window</span>
+                  </span>
+                  <span
+                    className={`font-mono text-[10px] ${
+                      activeTool === 'window' && !placingWindowPresetId ? 'text-white/70' : 'text-[#8C877E]'
+                    }`}
+                  >
+                    N
+                  </span>
+                </button>
+              </div>
+
+              {(activeTool === 'door' || activeTool === 'window') && (
+                <div className="flex items-center justify-between gap-2 rounded-lg border border-[#2F5FD0]/30 bg-[#EDF2FA] px-2.5 py-1.5 text-[11px] text-[#2F5FD0]">
+                  <span className="truncate font-medium">
+                    Click any wall to place{' '}
+                    {activeDoorPreset
+                      ? activeDoorPreset.name
+                      : activeWindowPreset
+                        ? activeWindowPreset.name
+                        : activeTool}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setTool('select')}
+                    className="shrink-0 font-semibold underline"
+                  >
+                    Cancel
+                  </button>
+                </div>
+              )}
+
+              {doorPresets.length > 0 && (
+                <div className="space-y-1.5">
+                  <div className="text-[10.5px] font-semibold text-[#8C877E]">
+                    My Doors ({doorPresets.length})
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {doorPresets.map((preset) => {
+                      const active = activeTool === 'door' && placingDoorPresetId === preset.id;
+                      return (
+                        <button
+                          key={preset.id}
+                          type="button"
+                          onClick={() =>
+                            active ? setTool('select') : startPlacingDoorPreset(preset.id)
+                          }
+                          className={`inline-flex items-center gap-1.5 rounded-full border px-2 py-1 text-[11px] font-medium transition-colors ${
+                            active
+                              ? 'border-[#2F5FD0] bg-[#EDF2FA] text-[#2F5FD0]'
+                              : 'border-[#E5E2DC] bg-[#FFFFFF] text-[#18181B] hover:border-[#2F5FD0]'
+                          }`}
+                          title={`Click to place "${preset.name}" on any wall`}
+                        >
+                          <span
+                            className="h-3 w-3 shrink-0 rounded-full border"
+                            style={{
+                              backgroundColor: preset.leafColorHex,
+                              borderColor: preset.frameColorHex,
+                            }}
+                          />
+                          <span className="max-w-[120px] truncate">{preset.name}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              {windowPresets.length > 0 && (
+                <div className="space-y-1.5">
+                  <div className="text-[10.5px] font-semibold text-[#8C877E]">
+                    My Windows ({windowPresets.length})
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {windowPresets.map((preset) => {
+                      const active = activeTool === 'window' && placingWindowPresetId === preset.id;
+                      return (
+                        <button
+                          key={preset.id}
+                          type="button"
+                          onClick={() =>
+                            active ? setTool('select') : startPlacingWindowPreset(preset.id)
+                          }
+                          className={`inline-flex items-center gap-1.5 rounded-full border px-2 py-1 text-[11px] font-medium transition-colors ${
+                            active
+                              ? 'border-[#2F5FD0] bg-[#EDF2FA] text-[#2F5FD0]'
+                              : 'border-[#E5E2DC] bg-[#FFFFFF] text-[#18181B] hover:border-[#2F5FD0]'
+                          }`}
+                          title={`Click to place "${preset.name}" on any wall`}
+                        >
+                          <span
+                            className="h-3 w-3 shrink-0 rounded-sm border-2"
+                            style={{
+                              backgroundColor:
+                                preset.windowGlassType === 'tinted'
+                                  ? '#556573'
+                                  : preset.windowGlassType === 'frosted'
+                                    ? '#E5ECF0'
+                                    : '#DCEEFB',
+                              borderColor: preset.frameColorHex,
+                            }}
+                          />
+                          <span className="max-w-[120px] truncate">{preset.name}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {/* Technical / MEP Nodes (Collapsible, tucked at the bottom) */}
+            <div className="border-t border-[#E5E2DC] pt-3">
+              <button
+                type="button"
+                onClick={() => setMepExpanded((v) => !v)}
+                className="flex w-full items-center justify-between text-[11px] font-semibold tracking-[0.06em] text-[#57534E] uppercase hover:text-[#18181B]"
+              >
+                <span className="flex items-center gap-1.5">
+                  <Zap className="h-3 w-3 text-[#2F5FD0]" />
+                  <span>MEP / Technical ({activeFloor.mepPoints?.length ?? 0})</span>
+                </span>
+                {mepExpanded ? (
+                  <ChevronUp className="h-3.5 w-3.5" />
+                ) : (
+                  <ChevronDown className="h-3.5 w-3.5" />
+                )}
+              </button>
+
+              {(mepExpanded || display.showMepLayer || mepPlacementKind) && (
+                <div className="mt-2 space-y-2">
+                  <div className="grid grid-cols-2 gap-1.5">
+                    {(
+                      [
+                        ['outlet', 'Outlet', Zap],
+                        ['switch', 'Switch', Zap],
+                        ['ceiling_light', 'Ceiling Lt', Lightbulb],
+                        ['ac_indoor', 'Split AC', Wind],
+                        ['water_supply', 'Water', Droplets],
+                        ['drain', 'Drain', Droplets],
+                      ] as Array<[MepPointKind, string, typeof Zap]>
+                    ).map(([kind, label, Icon]) => {
+                      const active = mepPlacementKind === kind;
+                      return (
+                        <button
+                          key={kind}
+                          type="button"
+                          data-testid={`mep-palette-${kind}`}
+                          onClick={() => {
+                            if (!active && !display.showMepLayer) {
+                              setDisplayOption('showMepLayer', true);
+                            }
+                            setMepPlacementKind(active ? null : kind);
+                          }}
+                          className={`flex items-center gap-1.5 rounded-lg border px-2 py-1.5 text-[11px] font-medium transition ${
+                            active
+                              ? 'border-[#2F5FD0] bg-[#EDF2FA] text-[#2F5FD0]'
+                              : 'border-[#E5E2DC] bg-[#FFFFFF] text-[#18181B] hover:border-[#D4D0C7]'
+                          }`}
+                        >
+                          <Icon className="h-3.5 w-3.5 shrink-0" />
+                          <span className="truncate">{label}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                  {mepPlacementKind && (
+                    <p className="text-[10.5px] text-[#2F5FD0]">
+                      Click any wall or floor to place{' '}
+                      <strong>{mepPlacementKind.replace('_', ' ')}</strong> (Esc to cancel).
+                    </p>
+                  )}
+                </div>
+              )}
+            </div>
+          </div>
+        ) : (
+          /* Plan Tab: Floors + Blueprint Underlay combined */
           <div className="space-y-4">
             <div className="flex items-center justify-between">
               <span className="text-[11px] font-semibold tracking-[0.06em] text-[#57534E] uppercase">
@@ -541,325 +992,248 @@ export function LeftSidebar() {
               />
             </div>
 
-            {/* Phase 4: Architectural Elements (Structural Columns & Dropped Ceilings) */}
-            <div className="space-y-2 border-t border-[#E5E2DC] pt-3">
+            {/* Blueprint Underlay Section */}
+            <div className="space-y-3 border-t border-[#E5E2DC] pt-3.5">
               <div className="text-[11px] font-semibold tracking-[0.06em] text-[#57534E] uppercase">
-                Structure & Ceilings
+                Blueprint Underlay ({activeFloor.name})
               </div>
-              <div className="grid grid-cols-2 gap-1.5">
-                <button
-                  type="button"
-                  data-testid="add-column-btn"
-                  onClick={() => addStructuralColumn()}
-                  className="flex items-center justify-center gap-1 rounded-lg border border-[#E5E2DC] bg-[#FFFFFF] px-2 py-1.5 text-[11px] font-medium text-[#18181B] hover:border-[#2F5FD0] hover:text-[#2F5FD0]"
-                >
-                  <Columns2 className="h-3.5 w-3.5" />
-                  + Pillar
-                </button>
-                <button
-                  type="button"
-                  data-testid="add-soffit-btn"
-                  onClick={() => addDroppedCeiling()}
-                  className="flex items-center justify-center gap-1 rounded-lg border border-[#E5E2DC] bg-[#FFFFFF] px-2 py-1.5 text-[11px] font-medium text-[#18181B] hover:border-[#2F5FD0] hover:text-[#2F5FD0]"
-                >
-                  <SquareStack className="h-3.5 w-3.5" />
-                  + Soffit
-                </button>
-              </div>
-              {((activeFloor.columns?.length ?? 0) > 0 || (activeFloor.droppedCeilings?.length ?? 0) > 0) && (
-                <div className="flex items-center justify-between text-[10.5px] font-mono tabular-nums text-[#8C877E]">
-                  <span>{activeFloor.columns?.length ?? 0} pillars</span>
-                  <span>{activeFloor.droppedCeilings?.length ?? 0} soffits</span>
-                </div>
-              )}
-            </div>
 
-            {/* Phase 4: Technical MEP Node Palette (visible when MEP layer is active) */}
-            {display.showMepLayer && (
-              <div className="space-y-2 border-t border-[#E5E2DC] pt-3">
-                <div className="flex items-center justify-between">
-                  <span className="text-[11px] font-semibold tracking-[0.06em] text-[#2F5FD0] uppercase">
-                    MEP Technical Nodes
-                  </span>
-                  <span className="font-mono text-[10px] tabular-nums text-[#8C877E]">
-                    {activeFloor.mepPoints?.length ?? 0} pts
-                  </span>
-                </div>
-                <div className="grid grid-cols-2 gap-1.5">
-                  {(
-                    [
-                      ['outlet', 'Outlet', Zap],
-                      ['switch', 'Switch', Zap],
-                      ['ceiling_light', 'Ceiling Lt', Lightbulb],
-                      ['ac_indoor', 'Split AC', Wind],
-                      ['water_supply', 'Water', Droplets],
-                      ['drain', 'Drain', Droplets],
-                    ] as Array<[MepPointKind, string, typeof Zap]>
-                  ).map(([kind, label, Icon]) => {
-                    const active = mepPlacementKind === kind;
-                    return (
-                      <button
-                        key={kind}
-                        type="button"
-                        data-testid={`mep-palette-${kind}`}
-                        onClick={() => setMepPlacementKind(active ? null : kind)}
-                        className={`flex items-center gap-1.5 rounded-lg border px-2 py-1.5 text-[11px] font-medium transition ${
-                          active
-                            ? 'border-[#2F5FD0] bg-[#EDF2FA] text-[#2F5FD0]'
-                            : 'border-[#E5E2DC] bg-[#FFFFFF] text-[#18181B] hover:border-[#D4D0C7]'
-                        }`}
-                      >
-                        <Icon className="h-3.5 w-3.5 shrink-0" />
-                        <span className="truncate">{label}</span>
-                      </button>
-                    );
-                  })}
-                </div>
-                {mepPlacementKind && (
-                  <p className="text-[10.5px] text-[#2F5FD0]">
-                    Click any wall or floor to place <strong>{mepPlacementKind.replace('_', ' ')}</strong> (Esc to cancel).
-                  </p>
-                )}
-              </div>
-            )}
-          </div>
-        ) : (
-          /* Blueprint Underlay Tab */
-          <div className="space-y-3.5">
-            <div className="text-[11px] font-semibold tracking-[0.06em] text-[#57534E] uppercase">
-              Underlay ({activeFloor.name})
-            </div>
+              <label className="flex cursor-pointer items-center justify-center gap-2 rounded-lg border border-[#E5E2DC] bg-[#FFFFFF] px-3 py-2 text-[12.5px] font-medium text-[#18181B] transition-colors hover:border-[#D4D0C7] hover:bg-[#EFECE6]">
+                <FileUp className="h-3.5 w-3.5" />
+                <span>{bp ? 'Replace Blueprint' : 'Upload PNG / JPG / PDF'}</span>
+                <input
+                  type="file"
+                  accept="image/png,image/jpeg,image/webp,application/pdf,.pdf"
+                  className="hidden"
+                  onChange={(e) => {
+                    const file = e.target.files?.[0];
+                    if (file) void uploadBlueprintToActiveFloor(file);
+                    e.target.value = '';
+                  }}
+                />
+              </label>
 
-            <label className="flex cursor-pointer items-center justify-center gap-2 rounded-lg border border-[#E5E2DC] bg-[#FFFFFF] px-3 py-2 text-[12.5px] font-medium text-[#18181B] transition-colors hover:border-[#D4D0C7] hover:bg-[#EFECE6]">
-              <FileUp className="h-3.5 w-3.5" />
-              <span>{bp ? 'Replace Blueprint' : 'Upload PNG / JPG / PDF'}</span>
-              <input
-                type="file"
-                accept="image/png,image/jpeg,image/webp,application/pdf,.pdf"
-                className="hidden"
-                onChange={(e) => {
-                  const file = e.target.files?.[0];
-                  if (file) void uploadBlueprintToActiveFloor(file);
-                  e.target.value = '';
-                }}
-              />
-            </label>
+              <button
+                type="button"
+                onClick={() => useEditorStore.getState().setPhoneSyncOpen(true)}
+                className="flex w-full items-center justify-center gap-1.5 rounded-lg border border-[#E5E2DC] bg-[#FFFFFF] px-3 py-1.5 text-[12px] font-medium text-[#2F5FD0] transition-colors hover:border-[#2F5FD0] hover:bg-[#EDF2FA]/40"
+              >
+                Send Sketch / Photo from Phone (QR)
+              </button>
 
-            <button
-              type="button"
-              onClick={() => useEditorStore.getState().setPhoneSyncOpen(true)}
-              className="flex w-full items-center justify-center gap-1.5 rounded-lg border border-[#E5E2DC] bg-[#FFFFFF] px-3 py-1.5 text-[12px] font-medium text-[#2F5FD0] transition-colors hover:border-[#2F5FD0] hover:bg-[#EDF2FA]/40"
-            >
-              Send Sketch / Photo from Android (QR)
-            </button>
-
-            {bp ? (
-              <div className="space-y-3 rounded-lg border border-[#E5E2DC] bg-[#FFFFFF] p-3">
-                <div className="overflow-hidden rounded-md border border-[#E5E2DC] bg-[#FAF9F6]">
-                  <img
-                    src={bp.url}
-                    alt={bp.originalFileName}
-                    className="h-24 w-full object-contain"
-                  />
-                </div>
-
-                <div className="flex items-center justify-between gap-2">
-                  <span className="truncate text-[12px] font-medium text-[#18181B]">
-                    {bp.originalFileName}
-                  </span>
-                  <span className="font-mono-num shrink-0 text-[10.5px] text-[#8C877E]">
-                    {bp.imageWidthPx}×{bp.imageHeightPx}
-                  </span>
-                </div>
-
-                <div className="flex items-center gap-1.5 rounded-md bg-[#1E7F5C]/10 px-2 py-1 text-[11px] font-medium text-[#1E7F5C]">
-                  <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
-                  <span className="font-mono-num">Scale: {bp.mmPerPixel.toFixed(2)} mm/px</span>
-                </div>
-
-                {calibration.active ? (
-                  <button
-                    type="button"
-                    onClick={cancelCalibration}
-                    className="flex w-full items-center justify-center gap-1.5 rounded-lg border border-[#C83232]/40 bg-[#C83232]/10 py-1.5 text-[12px] font-semibold text-[#C83232]"
-                  >
-                    Cancel Calibration
-                  </button>
-                ) : (
-                  <div className="space-y-1.5">
-                    <button
-                      type="button"
-                      onClick={startCalibration}
-                      className="flex w-full items-center justify-center gap-1.5 rounded-lg bg-[#1E7F5C] py-1.5 text-[12.5px] font-medium text-white transition-colors hover:opacity-90"
-                    >
-                      <Crosshair className="h-3.5 w-3.5" />
-                      Calibrate Scale (2-Pt)
-                    </button>
-                    <button
-                      type="button"
-                      disabled={autoTracingWalls}
-                      onClick={() => void runAutoTraceWalls()}
-                      className="flex w-full items-center justify-center gap-1.5 rounded-lg border border-[#E5E2DC] bg-[#F7F6F3] py-1.5 text-[12px] font-medium text-[#18181B] transition-colors hover:border-[#2F5FD0] hover:bg-[#FFFFFF] disabled:opacity-50"
-                    >
-                      <Sparkles className="h-3.5 w-3.5 text-[#2F5FD0]" />
-                      {autoTracingWalls ? 'Tracing Walls…' : 'Auto-Trace Draft Walls (AI)'}
-                    </button>
-                  </div>
-                )}
-
-                {autoTracePreview && (
-                  <div className="space-y-2 rounded-lg border border-[#1E7F5C]/40 bg-[#1E7F5C]/8 p-2.5 text-[11.5px]">
-                    <div className="font-semibold text-[#18181B]">
-                      {autoTracePreview.draft.walls.length} walls ·{' '}
-                      {autoTracePreview.draft.openings.length} openings ·{' '}
-                      {autoTracePreview.draft.roomOverrides.length} rooms detected
-                    </div>
-                    <p className="text-[11px] leading-snug text-[#57534E]">
-                      {autoTracePreview.proposal.summary}
-                    </p>
-                    <div className="grid grid-cols-3 gap-1 pt-0.5">
-                      <button
-                        type="button"
-                        onClick={() => applyAutoTraceDraft('merge')}
-                        className="rounded bg-[#1C1917] py-1 text-[11px] font-medium text-white hover:bg-[#2F2A27]"
-                      >
-                        Add Walls
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => applyAutoTraceDraft('replace')}
-                        className="rounded border border-[#E5E2DC] bg-[#FFFFFF] py-1 text-[11px] font-medium text-[#18181B] hover:border-[#2F5FD0]"
-                      >
-                        Replace
-                      </button>
-                      <button
-                        type="button"
-                        onClick={clearAutoTracePreview}
-                        className="rounded border border-[#E5E2DC] bg-[#FFFFFF] py-1 text-[11px] font-medium text-[#57534E] hover:text-[#C83232]"
-                      >
-                        Discard
-                      </button>
-                    </div>
-                  </div>
-                )}
-
-                <div className="space-y-2 border-t border-[#E5E2DC] pt-2.5">
-                  <div className="flex items-center justify-between text-[12px] text-[#57534E]">
-                    <span>Opacity</span>
-                    <span className="font-mono-num text-[11.5px] text-[#18181B]">
-                      {Math.round(bp.opacity * 100)}%
-                    </span>
-                  </div>
-                  <input
-                    type="range"
-                    min={0.1}
-                    max={1}
-                    step={0.05}
-                    value={bp.opacity}
-                    onChange={(e) => updateBlueprint({ opacity: Number(e.target.value) })}
-                    className="w-full accent-[#1C1917]"
-                  />
-
-                  <LengthInput
-                    label="Offset X"
-                    valueMm={bp.offsetXMm}
-                    unitSystem={project.unitSystem}
-                    minMm={-50_000}
-                    maxMm={50_000}
-                    stepMm={50}
-                    disabled={bp.locked}
-                    onChangeMm={(mm) => updateBlueprint({ offsetXMm: mm })}
-                  />
-
-                  <LengthInput
-                    label="Offset Z"
-                    valueMm={bp.offsetZMm}
-                    unitSystem={project.unitSystem}
-                    minMm={-50_000}
-                    maxMm={50_000}
-                    stepMm={50}
-                    disabled={bp.locked}
-                    onChangeMm={(mm) => updateBlueprint({ offsetZMm: mm })}
-                  />
-
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-[12px] font-medium text-[#57534E]">Rotation (°)</span>
-                    <input
-                      type="number"
-                      step="0.5"
-                      disabled={bp.locked}
-                      value={Number(bp.rotationDeg.toFixed(1))}
-                      onChange={(e) => updateBlueprint({ rotationDeg: Number(e.target.value) || 0 })}
-                      className="font-mono-num w-[112px] rounded-md border border-[#E5E2DC] bg-[#F7F6F3] px-2.5 py-1 text-right text-[12.5px] font-medium text-[#18181B]"
+              {bp ? (
+                <div className="space-y-3 rounded-lg border border-[#E5E2DC] bg-[#FFFFFF] p-3">
+                  <div className="overflow-hidden rounded-md border border-[#E5E2DC] bg-[#FAF9F6]">
+                    <img
+                      src={bp.url}
+                      alt={bp.originalFileName}
+                      className="h-24 w-full object-contain"
                     />
                   </div>
-                </div>
 
-                <div className="flex items-center justify-between border-t border-[#E5E2DC] pt-2">
-                  <div className="flex items-center gap-1">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="truncate text-[12px] font-medium text-[#18181B]">
+                      {bp.originalFileName}
+                    </span>
+                    <span className="font-mono-num shrink-0 text-[10.5px] text-[#8C877E]">
+                      {bp.imageWidthPx}×{bp.imageHeightPx}
+                    </span>
+                  </div>
+
+                  <div className="flex items-center gap-1.5 rounded-md bg-[#1E7F5C]/10 px-2 py-1 text-[11px] font-medium text-[#1E7F5C]">
+                    <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
+                    <span className="font-mono-num">Scale: {bp.mmPerPixel.toFixed(2)} mm/px</span>
+                  </div>
+
+                  {calibration.active ? (
                     <button
                       type="button"
-                      onClick={() => updateBlueprint({ visible: !bp.visible })}
-                      className="inline-flex items-center gap-1 rounded px-2 py-1 text-[11.5px] font-medium text-[#57534E] hover:bg-[#F7F6F3]"
+                      onClick={cancelCalibration}
+                      className="flex w-full items-center justify-center gap-1.5 rounded-lg border border-[#C83232]/40 bg-[#C83232]/10 py-1.5 text-[12px] font-semibold text-[#C83232]"
                     >
-                      {bp.visible ? <Eye className="h-3.5 w-3.5" /> : <EyeOff className="h-3.5 w-3.5" />}
-                      {bp.visible ? 'Visible' : 'Hidden'}
+                      Cancel Calibration
                     </button>
+                  ) : (
+                    <div className="space-y-1.5">
+                      <button
+                        type="button"
+                        onClick={startCalibration}
+                        className="flex w-full items-center justify-center gap-1.5 rounded-lg bg-[#1E7F5C] py-1.5 text-[12.5px] font-medium text-white transition-colors hover:opacity-90"
+                      >
+                        <Crosshair className="h-3.5 w-3.5" />
+                        Calibrate Scale (2-Pt)
+                      </button>
+                      <button
+                        type="button"
+                        disabled={autoTracingWalls}
+                        onClick={() => void runAutoTraceWalls()}
+                        className="flex w-full items-center justify-center gap-1.5 rounded-lg border border-[#E5E2DC] bg-[#F7F6F3] py-1.5 text-[12px] font-medium text-[#18181B] transition-colors hover:border-[#2F5FD0] hover:bg-[#FFFFFF] disabled:opacity-50"
+                      >
+                        <Sparkles className="h-3.5 w-3.5 text-[#2F5FD0]" />
+                        {autoTracingWalls ? 'Tracing Walls…' : 'Auto-Trace Draft Walls (AI)'}
+                      </button>
+                    </div>
+                  )}
+
+                  {autoTracePreview && (
+                    <div className="space-y-2 rounded-lg border border-[#1E7F5C]/40 bg-[#1E7F5C]/8 p-2.5 text-[11.5px]">
+                      <div className="font-semibold text-[#18181B]">
+                        {autoTracePreview.draft.walls.length} walls ·{' '}
+                        {autoTracePreview.draft.openings.length} openings ·{' '}
+                        {autoTracePreview.draft.roomOverrides.length} rooms detected
+                      </div>
+                      <p className="text-[11px] leading-snug text-[#57534E]">
+                        {autoTracePreview.proposal.summary}
+                      </p>
+                      <div className="grid grid-cols-3 gap-1 pt-0.5">
+                        <button
+                          type="button"
+                          onClick={() => applyAutoTraceDraft('merge')}
+                          className="rounded bg-[#1C1917] py-1 text-[11px] font-medium text-white hover:bg-[#2F2A27]"
+                        >
+                          Add Walls
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => applyAutoTraceDraft('replace')}
+                          className="rounded border border-[#E5E2DC] bg-[#FFFFFF] py-1 text-[11px] font-medium text-[#18181B] hover:border-[#2F5FD0]"
+                        >
+                          Replace
+                        </button>
+                        <button
+                          type="button"
+                          onClick={clearAutoTracePreview}
+                          className="rounded border border-[#E5E2DC] bg-[#FFFFFF] py-1 text-[11px] font-medium text-[#57534E] hover:text-[#C83232]"
+                        >
+                          Discard
+                        </button>
+                      </div>
+                    </div>
+                  )}
+
+                  <div className="space-y-2 border-t border-[#E5E2DC] pt-2.5">
+                    <div className="flex items-center justify-between text-[12px] text-[#57534E]">
+                      <span>Opacity</span>
+                      <span className="font-mono-num text-[11.5px] text-[#18181B]">
+                        {Math.round(bp.opacity * 100)}%
+                      </span>
+                    </div>
+                    <input
+                      type="range"
+                      min={0.1}
+                      max={1}
+                      step={0.05}
+                      value={bp.opacity}
+                      onChange={(e) => updateBlueprint({ opacity: Number(e.target.value) })}
+                      className="w-full accent-[#1C1917]"
+                    />
+
+                    <LengthInput
+                      label="Offset X"
+                      valueMm={bp.offsetXMm}
+                      unitSystem={project.unitSystem}
+                      minMm={-50_000}
+                      maxMm={50_000}
+                      stepMm={50}
+                      disabled={bp.locked}
+                      onChangeMm={(mm) => updateBlueprint({ offsetXMm: mm })}
+                    />
+
+                    <LengthInput
+                      label="Offset Z"
+                      valueMm={bp.offsetZMm}
+                      unitSystem={project.unitSystem}
+                      minMm={-50_000}
+                      maxMm={50_000}
+                      stepMm={50}
+                      disabled={bp.locked}
+                      onChangeMm={(mm) => updateBlueprint({ offsetZMm: mm })}
+                    />
+
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[12px] font-medium text-[#57534E]">Rotation (°)</span>
+                      <input
+                        type="number"
+                        step="0.5"
+                        disabled={bp.locked}
+                        value={Number(bp.rotationDeg.toFixed(1))}
+                        onChange={(e) => updateBlueprint({ rotationDeg: Number(e.target.value) || 0 })}
+                        className="font-mono-num w-[112px] rounded-md border border-[#E5E2DC] bg-[#F7F6F3] px-2.5 py-1 text-right text-[12.5px] font-medium text-[#18181B]"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="flex items-center justify-between border-t border-[#E5E2DC] pt-2">
+                    <div className="flex items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() => updateBlueprint({ visible: !bp.visible })}
+                        className="inline-flex items-center gap-1 rounded px-2 py-1 text-[11.5px] font-medium text-[#57534E] hover:bg-[#F7F6F3]"
+                      >
+                        {bp.visible ? <Eye className="h-3.5 w-3.5" /> : <EyeOff className="h-3.5 w-3.5" />}
+                        {bp.visible ? 'Visible' : 'Hidden'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => updateBlueprint({ locked: !bp.locked })}
+                        className="inline-flex items-center gap-1 rounded px-2 py-1 text-[11.5px] font-medium text-[#57534E] hover:bg-[#F7F6F3]"
+                      >
+                        {bp.locked ? <Lock className="h-3.5 w-3.5" /> : <Unlock className="h-3.5 w-3.5" />}
+                        {bp.locked ? 'Locked' : 'Lock'}
+                      </button>
+                    </div>
                     <button
                       type="button"
-                      onClick={() => updateBlueprint({ locked: !bp.locked })}
-                      className="inline-flex items-center gap-1 rounded px-2 py-1 text-[11.5px] font-medium text-[#57534E] hover:bg-[#F7F6F3]"
+                      onClick={removeBlueprint}
+                      title="Remove Blueprint"
+                      className="rounded p-1 text-[#8C877E] hover:bg-[#EFECE6] hover:text-[#C83232]"
                     >
-                      {bp.locked ? <Lock className="h-3.5 w-3.5" /> : <Unlock className="h-3.5 w-3.5" />}
-                      {bp.locked ? 'Locked' : 'Lock'}
+                      <Trash2 className="h-3.5 w-3.5" />
                     </button>
                   </div>
-                  <button
-                    type="button"
-                    onClick={removeBlueprint}
-                    title="Remove Blueprint"
-                    className="rounded p-1 text-[#8C877E] hover:bg-[#EFECE6] hover:text-[#C83232]"
-                  >
-                    <Trash2 className="h-3.5 w-3.5" />
-                  </button>
                 </div>
-              </div>
-            ) : (
-              <p className="rounded-lg border border-dashed border-[#D4D0C7] bg-[#FFFFFF]/50 p-3 text-[12px] leading-relaxed text-[#57534E]">
-                Upload a scanned floor plan image or PDF to calibrate to real-world dimensions and trace walls in 2D Plan view.
-              </p>
-            )}
+              ) : (
+                <p className="rounded-lg border border-dashed border-[#D4D0C7] bg-[#FFFFFF]/50 p-3 text-[12px] leading-relaxed text-[#57534E]">
+                  Upload a scanned floor plan image or PDF to calibrate to real-world dimensions and trace walls in 2D Plan view.
+                </p>
+              )}
+            </div>
           </div>
         )}
       </div>
 
-      {/* Anchored Display Settings Footer */}
-      <div className="border-t border-[#E5E2DC] bg-[#F7F6F3] px-3 py-2.5">
-        <div className="mb-1.5 text-[10.5px] font-semibold tracking-[0.06em] text-[#57534E] uppercase">
-          Display
-        </div>
-        <ToggleRow
-          label="Clearance Alerts"
-          checked={display.showClearances}
-          onChange={(v) => setDisplayOption('showClearances', v)}
-          badgeText={
-            clearanceSummary.count > 0
-              ? `${clearanceSummary.count} ${clearanceSummary.count === 1 ? 'warn' : 'warns'}`
-              : undefined
-          }
-          badgeTone={clearanceSummary.hasError ? 'danger' : 'warning'}
-        />
-        <ToggleRow
-          label="Ghost Floor Below"
-          checked={display.ghostFloorBelow}
-          onChange={(v) => setDisplayOption('ghostFloorBelow', v)}
-        />
-        <div
-          className="flex items-center justify-between py-0.5"
-          title="3D foreground walls between camera and focus room: Solid, Semi-Transparent Fade (with click-through), or Cutaway"
-        >
-          <span className="text-[11.5px] font-medium text-[#18181B]">3D Walls</span>
-          <div className="grid grid-cols-3 gap-0.5 rounded-md bg-[#EFECE6] p-0.5">
+      {/* Collapsible Display Settings Footer (collapsed by default to reclaim ~240px height) */}
+      <div className="border-t border-[#E5E2DC] bg-[#FFFFFF] px-3 py-2">
+        <div className="flex items-center justify-between gap-2">
+          <button
+            type="button"
+            onClick={() => setDisplayExpanded((v) => !v)}
+            className="flex items-center gap-1.5 text-[11px] font-semibold tracking-[0.06em] text-[#57534E] uppercase hover:text-[#18181B]"
+          >
+            <span>Display</span>
+            {clearanceSummary.count > 0 && !displayExpanded && (
+              <span
+                className={`font-mono-num rounded border px-1 py-0 text-[9.5px] font-semibold ${
+                  clearanceSummary.hasError
+                    ? 'border-[#C83232]/25 bg-[#C83232]/12 text-[#C83232]'
+                    : 'border-[#B45309]/25 bg-[#B45309]/12 text-[#B45309]'
+                }`}
+              >
+                {clearanceSummary.count}
+              </span>
+            )}
+            {displayExpanded ? (
+              <ChevronDown className="h-3.5 w-3.5" />
+            ) : (
+              <ChevronUp className="h-3.5 w-3.5" />
+            )}
+          </button>
+
+          {/* Always-handy quick 3D Walls mode toggle */}
+          <div
+            className="grid grid-cols-3 gap-0.5 rounded-md bg-[#EFECE6] p-0.5"
+            title="3D foreground walls: Solid, Fade, or Cutaway"
+          >
             {(
               [
                 ['solid', 'Solid'],
@@ -872,7 +1246,7 @@ export function LeftSidebar() {
                 type="button"
                 data-testid={`wall-visibility-${mode}`}
                 onClick={() => setDisplayOption('wallVisibility', mode)}
-                className={`rounded px-1.5 py-0.5 text-[10.5px] font-medium transition-colors ${
+                className={`rounded px-1.5 py-0.5 text-[10px] font-medium transition-colors ${
                   display.wallVisibility === mode
                     ? 'bg-[#FFFFFF] text-[#18181B] shadow-xs'
                     : 'text-[#57534E] hover:text-[#18181B]'
@@ -883,56 +1257,77 @@ export function LeftSidebar() {
             ))}
           </div>
         </div>
-        <ToggleRow
-          label="Door Swings"
-          checked={display.showDoorSwings}
-          onChange={(v) => setDisplayOption('showDoorSwings', v)}
-        />
-        <ToggleRow
-          label="Room Areas"
-          checked={display.showRoomAreas}
-          onChange={(v) => setDisplayOption('showRoomAreas', v)}
-        />
-        <ToggleRow
-          label="Grid"
-          checked={display.showGrid}
-          onChange={(v) => setDisplayOption('showGrid', v)}
-        />
-        <ToggleRow
-          label="Grid Snap"
-          checked={display.gridSnapEnabled}
-          onChange={(v) => setDisplayOption('gridSnapEnabled', v)}
-        />
-        {display.gridSnapEnabled && (
-          <div
-            className="mt-1 ml-1 border-l-2 border-[#E5E2DC] pl-2.5"
-            title="Rounds drawn walls and placed/moved furniture to this increment when Grid Snap is on (hold Shift for free move)"
-          >
-            <div className="mb-1 flex items-center justify-between text-[10.5px] font-medium text-[#57534E]">
-              <span>Snap Step</span>
-              <span className="text-[10px] text-[#8C877E]">Shift = Free</span>
-            </div>
-            <div className="grid grid-cols-3 gap-1 rounded-md bg-[#EFECE6] p-0.5">
-              {[
-                { mm: 50, label: '5 cm' },
-                { mm: 100, label: '10 cm' },
-                { mm: 250, label: '25 cm' },
-              ].map((step) => (
-                <button
-                  key={step.mm}
-                  type="button"
-                  title={`Snap increment: ${step.label} (hold Shift for free move)`}
-                  onClick={() => setDisplayOption('gridStepMm', step.mm)}
-                  className={`font-mono-num rounded py-0.5 text-[11px] font-medium transition-colors ${
-                    display.gridStepMm === step.mm
-                      ? 'bg-[#FFFFFF] text-[#18181B] shadow-xs'
-                      : 'text-[#57534E] hover:text-[#18181B]'
-                  }`}
-                >
-                  {step.label}
-                </button>
-              ))}
-            </div>
+
+        {displayExpanded && (
+          <div className="mt-2 space-y-0.5 border-t border-[#E5E2DC] pt-2">
+            <ToggleRow
+              label="Clearance Alerts"
+              checked={display.showClearances}
+              onChange={(v) => setDisplayOption('showClearances', v)}
+              badgeText={
+                clearanceSummary.count > 0
+                  ? `${clearanceSummary.count} ${clearanceSummary.count === 1 ? 'warn' : 'warns'}`
+                  : undefined
+              }
+              badgeTone={clearanceSummary.hasError ? 'danger' : 'warning'}
+            />
+            <ToggleRow
+              label="Ghost Floor Below"
+              checked={display.ghostFloorBelow}
+              onChange={(v) => setDisplayOption('ghostFloorBelow', v)}
+            />
+            <ToggleRow
+              label="Door Swings"
+              checked={display.showDoorSwings}
+              onChange={(v) => setDisplayOption('showDoorSwings', v)}
+            />
+            <ToggleRow
+              label="Room Areas"
+              checked={display.showRoomAreas}
+              onChange={(v) => setDisplayOption('showRoomAreas', v)}
+            />
+            <ToggleRow
+              label="Grid"
+              checked={display.showGrid}
+              onChange={(v) => setDisplayOption('showGrid', v)}
+            />
+            <ToggleRow
+              label="Grid Snap"
+              checked={display.gridSnapEnabled}
+              onChange={(v) => setDisplayOption('gridSnapEnabled', v)}
+            />
+            {display.gridSnapEnabled && (
+              <div
+                className="mt-1 ml-1 border-l-2 border-[#E5E2DC] pl-2.5"
+                title="Rounds drawn walls and placed/moved furniture to this increment when Grid Snap is on (hold Shift for free move)"
+              >
+                <div className="mb-1 flex items-center justify-between text-[10.5px] font-medium text-[#57534E]">
+                  <span>Snap Step</span>
+                  <span className="text-[10px] text-[#8C877E]">Shift = Free</span>
+                </div>
+                <div className="grid grid-cols-3 gap-1 rounded-md bg-[#EFECE6] p-0.5">
+                  {[
+                    { mm: 50, label: '5 cm' },
+                    { mm: 100, label: '10 cm' },
+                    { mm: 250, label: '25 cm' },
+                  ].map((step) => (
+                    <button
+                      key={step.mm}
+                      type="button"
+                      title={`Snap increment: ${step.label} (hold Shift for free move)`}
+                      onClick={() => setDisplayOption('gridStepMm', step.mm)}
+                      className={`font-mono-num rounded py-0.5 text-[11px] font-medium transition-colors ${
+                        display.gridStepMm === step.mm
+                          ? 'bg-[#FFFFFF] text-[#18181B] shadow-xs'
+                          : 'text-[#57534E] hover:text-[#18181B]'
+                      }`}
+                    >
+                      {step.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
           </div>
         )}
       </div>

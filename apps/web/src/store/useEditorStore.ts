@@ -65,7 +65,7 @@ export type ToolId =
   | 'cutout'
   | 'measure';
 export type CameraMode = 'orbit' | 'top' | 'walk';
-export type LeftTab = 'floors' | 'blueprint' | 'catalog' | 'materials';
+export type LeftTab = 'build' | 'catalog' | 'materials' | 'plan';
 
 export type Selection =
   | { kind: 'wall'; id: string }
@@ -333,6 +333,8 @@ export interface EditorState {
   catalogLoading: boolean;
   doorPresets: DoorPreset[];
   windowPresets: WindowPreset[];
+  placingDoorPresetId: string | null;
+  placingWindowPresetId: string | null;
   placingCatalogItemId: string | null;
   placingRotationDeg: number;
   placingPreview: PlacingPreviewState | null;
@@ -457,6 +459,8 @@ export interface EditorState {
     >,
   ) => void;
   deleteOpening: (openingId: string) => void;
+  startPlacingDoorPreset: (presetId: string | null) => void;
+  startPlacingWindowPreset: (presetId: string | null) => void;
   loadDoorPresets: () => Promise<void>;
   saveDoorPreset: (input: CreateDoorPresetInput) => Promise<DoorPreset | null>;
   deleteDoorPreset: (id: string) => Promise<void>;
@@ -659,7 +663,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   cameraFitTick: 0,
   zenMode: false,
   leftSidebarOpen: true,
-  leftTab: 'floors',
+  leftTab: 'build',
   selection: null,
   focusedRoomId: null,
 
@@ -685,6 +689,8 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   catalogLoading: false,
   doorPresets: [],
   windowPresets: [],
+  placingDoorPresetId: null,
+  placingWindowPresetId: null,
   placingCatalogItemId: null,
   placingRotationDeg: 0,
   placingPreview: null,
@@ -780,7 +786,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       focusedRoomId: null,
       activeTool: 'select',
       cameraMode: options?.startInTopPlan ? 'top' : 'orbit',
-      leftTab: options?.leftTab ?? 'floors',
+      leftTab: options?.leftTab ?? 'build',
       wallChainStart: null,
       typedLengthBuffer: '',
       placingCatalogItemId: null,
@@ -905,11 +911,37 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       typedLengthBuffer: '',
       placingCatalogItemId: null,
       placingPreview: null,
+      placingDoorPresetId: tool === 'door' ? s.placingDoorPresetId : null,
+      placingWindowPresetId: tool === 'window' ? s.placingWindowPresetId : null,
       activeSnapGuides: [],
       measureStart: tool === 'measure' ? s.measureStart : null,
       measureEnd: tool === 'measure' ? s.measureEnd : null,
       measureHover: tool === 'measure' ? s.measureHover : null,
     }));
+  },
+
+  startPlacingDoorPreset(presetId) {
+    set({
+      activeTool: 'door',
+      placingDoorPresetId: presetId,
+      placingWindowPresetId: null,
+      placingCatalogItemId: null,
+      placingPreview: null,
+      activePaintMaterialId: null,
+      mepPlacementKind: null,
+    });
+  },
+
+  startPlacingWindowPreset(presetId) {
+    set({
+      activeTool: 'window',
+      placingWindowPresetId: presetId,
+      placingDoorPresetId: null,
+      placingCatalogItemId: null,
+      placingPreview: null,
+      activePaintMaterialId: null,
+      mepPlacementKind: null,
+    });
   },
 
   setCameraMode(mode) {
@@ -1287,11 +1319,30 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     const wall = floor.walls.find((w) => w.id === wallId);
     if (!wall) return null;
 
+    const doorPreset =
+      kind === 'door' && get().placingDoorPresetId
+        ? get().doorPresets.find((d) => d.id === get().placingDoorPresetId) ?? null
+        : null;
+    const windowPreset =
+      kind === 'window' && get().placingWindowPresetId
+        ? get().windowPresets.find((w) => w.id === get().placingWindowPresetId) ?? null
+        : null;
+
     const defaults =
       kind === 'door'
-        ? { widthMm: 900, heightMm: 2100, sillHeightMm: 0, swingAngleDeg: 90 }
+        ? {
+            widthMm: doorPreset?.widthMm ?? 900,
+            heightMm: doorPreset?.heightMm ?? 2100,
+            sillHeightMm: 0,
+            swingAngleDeg: 90,
+          }
         : kind === 'window'
-          ? { widthMm: 1400, heightMm: 1200, sillHeightMm: 900, swingAngleDeg: 0 }
+          ? {
+              widthMm: windowPreset?.widthMm ?? 1400,
+              heightMm: windowPreset?.heightMm ?? 1200,
+              sillHeightMm: windowPreset?.sillHeightMm ?? 900,
+              swingAngleDeg: 0,
+            }
           : { widthMm: 1200, heightMm: 2200, sillHeightMm: 0, swingAngleDeg: 0 };
 
     const rawCandidate: Opening = {
@@ -1305,6 +1356,30 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       hingeSide: 'left',
       swingDirection: 'inward',
       swingAngleDeg: defaults.swingAngleDeg,
+      ...(doorPreset
+        ? {
+            doorStyle: doorPreset.doorStyle,
+            doorPanelStyle: doorPreset.doorPanelStyle,
+            leafColorHex: doorPreset.leafColorHex,
+            frameColorHex: doorPreset.frameColorHex,
+            handleFinish: doorPreset.handleFinish,
+            frameThicknessMm: doorPreset.frameThicknessMm,
+          }
+        : {}),
+      ...(windowPreset
+        ? {
+            windowStyle: windowPreset.windowStyle,
+            windowPanelCount: windowPreset.windowPanelCount,
+            windowMullionStyle: windowPreset.windowMullionStyle,
+            windowGlassType: windowPreset.windowGlassType,
+            frameColorHex: windowPreset.frameColorHex,
+            sillColorHex: windowPreset.sillColorHex,
+            frameThicknessMm: windowPreset.frameThicknessMm,
+            windowCoveringType: windowPreset.windowCoveringType,
+            windowCoveringOpenPct: windowPreset.windowCoveringOpenPct,
+            windowCoveringColorHex: windowPreset.windowCoveringColorHex,
+          }
+        : {}),
     };
 
     const siblingOpenings = floor.openings.filter((o) => o.wallId === wallId);
@@ -1320,7 +1395,12 @@ export const useEditorStore = create<EditorState>((set, get) => ({
         openings: [...fl.openings, check.opening],
       })),
     );
-    set({ selection: { kind: 'opening', id: check.opening.id }, activeTool: 'select' });
+    set({
+      selection: { kind: 'opening', id: check.opening.id },
+      activeTool: 'select',
+      placingDoorPresetId: null,
+      placingWindowPresetId: null,
+    });
     if (check.clamped) {
       get().pushToast('info', 'Opening snapped cleanly within wall clearances.');
     }
@@ -2227,7 +2307,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
         })),
       );
       set({
-        leftTab: 'blueprint',
+        leftTab: 'plan',
         leftSidebarOpen: true,
         cameraMode: 'top',
         cameraFitTick: get().cameraFitTick + 1,
@@ -2551,7 +2631,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
           m.id === inboxItem.id ? { ...m, status: 'imported' } : m,
         ),
         phoneSyncOpen: false,
-        leftTab: 'blueprint',
+        leftTab: 'plan',
         leftSidebarOpen: true,
         cameraMode: 'top',
         cameraFitTick: s.cameraFitTick + 1,

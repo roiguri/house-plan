@@ -45,7 +45,7 @@ export function EmptyCanvasOverlay() {
           </button>
           <button
             type="button"
-            onClick={() => setLeftTab('blueprint')}
+            onClick={() => setLeftTab('plan')}
             className="inline-flex items-center gap-1.5 rounded-lg border border-[#E5E2DC] bg-[#FFFFFF] px-3 py-1.5 text-[12.5px] font-medium text-[#18181B] hover:bg-[#F7F6F3]"
           >
             <FileUp className="h-3.5 w-3.5" />

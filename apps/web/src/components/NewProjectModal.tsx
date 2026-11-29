@@ -13,7 +13,7 @@ interface NewProjectModalProps {
   onClose: () => void;
   onCreated: (
     project: Project,
-    options?: { startInTopPlan?: boolean; leftTab?: 'floors' | 'blueprint' },
+    options?: { startInTopPlan?: boolean; leftTab?: 'build' | 'plan' },
   ) => void;
 }
 
@@ -85,12 +85,12 @@ export function NewProjectModal({ initialTab, onClose, onCreated }: NewProjectMo
               : f,
           ),
         });
-        onCreated(updated, { startInTopPlan: true, leftTab: 'blueprint' });
+        onCreated(updated, { startInTopPlan: true, leftTab: 'plan' });
         pushToast('success', 'Blueprint ready — click Calibrate Scale to set real scale.');
         return;
       }
 
-      onCreated(created, { startInTopPlan: false, leftTab: 'floors' });
+      onCreated(created, { startInTopPlan: false, leftTab: 'build' });
     } catch (err) {
       pushToast('error', err instanceof Error ? err.message : 'Failed to create project.');
     } finally {

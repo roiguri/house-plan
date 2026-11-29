@@ -1,25 +1,20 @@
 import { useEffect, useMemo, useRef, useState, type ComponentType } from 'react';
 import {
-  AppWindow,
   Check,
   ChevronDown,
   ChevronLeft,
   Copy,
-  DoorOpen,
   EyeOff,
   Focus,
   Hand,
   HelpCircle,
   Maximize2,
   MousePointer2,
-  PenLine,
   Pencil,
   Plus,
   Redo2,
   Ruler,
-  Scissors,
   Smartphone,
-  Square,
   Sun,
   Trash2,
   Undo2,
@@ -35,32 +30,9 @@ import {
 } from '@house-plan/shared';
 import { useEditorStore, type ToolId } from '../store/useEditorStore';
 
-function StairIcon({ className }: { className?: string }) {
-  return (
-    <svg
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="2"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      className={className}
-      aria-hidden="true"
-    >
-      <path d="M4 20h4v-4h4v-4h4V8h4" />
-    </svg>
-  );
-}
-
 const TOOLS: Array<{ id: ToolId; label: string; keyHint: string; icon: ComponentType<{ className?: string }> }> = [
   { id: 'select', label: 'Select', keyHint: 'V', icon: MousePointer2 },
   { id: 'view', label: 'View', keyHint: 'H', icon: Hand },
-  { id: 'wall', label: 'Wall', keyHint: 'W', icon: PenLine },
-  { id: 'room', label: 'Room', keyHint: 'R', icon: Square },
-  { id: 'door', label: 'Door', keyHint: 'D', icon: DoorOpen },
-  { id: 'window', label: 'Window', keyHint: 'N', icon: AppWindow },
-  { id: 'stair', label: 'Stair', keyHint: 'S', icon: StairIcon },
-  { id: 'cutout', label: 'Cutout', keyHint: 'C', icon: Scissors },
   { id: 'measure', label: 'Measure', keyHint: 'M', icon: Ruler },
 ];
 

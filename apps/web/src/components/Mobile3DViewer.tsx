@@ -96,10 +96,23 @@ export function Mobile3DViewer({ projectId, onBack }: Mobile3DViewerProps) {
   const [confirmDeleteCatalogId, setConfirmDeleteCatalogId] = useState<string | null>(null);
   const [matchingDoorPhoto, setMatchingDoorPhoto] = useState(false);
   const [doorAiHint, setDoorAiHint] = useState('');
+  const [lastDoorMatchSummary, setLastDoorMatchSummary] = useState<{
+    openingId: string;
+    label: string;
+    leafColorHex: string;
+    frameColorHex: string;
+    reasoning?: string;
+  } | null>(null);
   const [savingDoorPreset, setSavingDoorPreset] = useState(false);
   const [doorPresetName, setDoorPresetName] = useState('');
   const [matchingWindowPhoto, setMatchingWindowPhoto] = useState(false);
   const [windowAiHint, setWindowAiHint] = useState('');
+  const [lastWindowMatchSummary, setLastWindowMatchSummary] = useState<{
+    openingId: string;
+    label: string;
+    frameColorHex: string;
+    reasoning?: string;
+  } | null>(null);
   const [savingWindowPreset, setSavingWindowPreset] = useState(false);
   const [windowPresetName, setWindowPresetName] = useState('');
   const [dimW, setDimW] = useState('');
@@ -337,10 +350,18 @@ export function Mobile3DViewer({ projectId, onBack }: Mobile3DViewerProps) {
             : match.windowStyle === 'awning'
               ? 'Tilt'
               : 'Fixed';
-      pushToast(
-        'success',
-        `AI Applied: ${styleLbl} · ${match.windowGlassType} · ${match.frameColorHex}`,
-      );
+      const summaryLabel = `${styleLbl} · ${match.windowGlassType} · Frame ${
+        match.frameThicknessMm
+          ? `${(match.frameThicknessMm / 10).toFixed(1)} cm`
+          : match.frameColorHex
+      }${match.windowCoveringType === 'roller_shutter' ? ' · Shutter' : ''}`;
+      setLastWindowMatchSummary({
+        openingId: selectedOpening.id,
+        label: summaryLabel,
+        frameColorHex: match.frameColorHex,
+        reasoning: match.reasoning,
+      });
+      pushToast('success', `AI Applied: ${summaryLabel}`);
     } catch (err) {
       pushToast('error', err instanceof Error ? err.message : 'Window photo match failed.');
     } finally {
@@ -366,7 +387,15 @@ export function Mobile3DViewer({ projectId, onBack }: Mobile3DViewerProps) {
         frameColorHex: match.frameColorHex,
         handleFinish: match.handleFinish,
       });
-      pushToast('success', match.reasoning ?? 'Matched door from photo!');
+      const doorSummary = `${match.doorStyle} · ${match.doorPanelStyle} · ${match.handleFinish}`;
+      setLastDoorMatchSummary({
+        openingId: selectedOpening.id,
+        label: doorSummary,
+        leafColorHex: match.leafColorHex,
+        frameColorHex: match.frameColorHex,
+        reasoning: match.reasoning,
+      });
+      pushToast('success', `AI Applied: ${doorSummary}`);
     } catch (err) {
       pushToast('error', err instanceof Error ? err.message : 'Door photo match failed.');
     } finally {
@@ -1219,6 +1248,37 @@ export function Mobile3DViewer({ projectId, onBack }: Mobile3DViewerProps) {
                       </label>
                     </div>
 
+                    {lastDoorMatchSummary &&
+                      lastDoorMatchSummary.openingId === selectedOpening.id && (
+                        <div className="space-y-1 rounded-lg border border-[#1E7F5C]/30 bg-[#1E7F5C]/8 p-2 text-[11px]">
+                          <div className="flex items-center gap-1.5 font-semibold text-[#1E7F5C]">
+                            <span
+                              className="h-3 w-3 shrink-0 rounded-full border"
+                              style={{
+                                backgroundColor: lastDoorMatchSummary.leafColorHex,
+                                borderColor: lastDoorMatchSummary.frameColorHex,
+                              }}
+                            />
+                            <span className="capitalize">Applied: {lastDoorMatchSummary.label}</span>
+                          </div>
+                          {lastDoorMatchSummary.reasoning && (
+                            <p className="text-[10.5px] leading-snug text-[#57534E]">
+                              {lastDoorMatchSummary.reasoning}
+                            </p>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setDoorPresetName('Matched Door');
+                              setSavingDoorPreset(true);
+                            }}
+                            className="text-[10.5px] font-semibold text-[#2F5FD0]"
+                          >
+                            + Save this match to My Doors
+                          </button>
+                        </div>
+                      )}
+
                     {/* Mobile My Doors Presets */}
                     <div className="space-y-1.5 border-t border-[#E5E2DC] pt-2">
                       <div className="flex items-center justify-between">
@@ -1603,6 +1663,36 @@ export function Mobile3DViewer({ projectId, onBack }: Mobile3DViewerProps) {
                         />
                       </label>
                     </div>
+
+                    {lastWindowMatchSummary &&
+                      lastWindowMatchSummary.openingId === selectedOpening.id && (
+                        <div className="space-y-1 rounded-lg border border-[#1E7F5C]/30 bg-[#1E7F5C]/8 p-2 text-[11px]">
+                          <div className="flex items-center gap-1.5 font-semibold text-[#1E7F5C]">
+                            <span
+                              className="h-3 w-3 shrink-0 rounded-sm border border-[#18181B]/20"
+                              style={{ backgroundColor: lastWindowMatchSummary.frameColorHex }}
+                            />
+                            <span>Applied: {lastWindowMatchSummary.label}</span>
+                          </div>
+                          {lastWindowMatchSummary.reasoning && (
+                            <p className="text-[10.5px] leading-snug text-[#57534E]">
+                              {lastWindowMatchSummary.reasoning}
+                            </p>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setWindowPresetName(
+                                lastWindowMatchSummary.label.split(' · ')[0] ?? 'Matched Window',
+                              );
+                              setSavingWindowPreset(true);
+                            }}
+                            className="text-[10.5px] font-semibold text-[#2F5FD0]"
+                          >
+                            + Save this match to My Windows
+                          </button>
+                        </div>
+                      )}
 
                     {/* Mobile My Windows Presets */}
                     <div className="space-y-1.5 border-t border-[#E5E2DC] pt-2">

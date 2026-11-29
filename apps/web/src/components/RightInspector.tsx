@@ -549,16 +549,86 @@ export function RightInspector() {
                   onChangeMm={(mm) => updateOpening(selectedOpening.id, { sillHeightMm: mm })}
                 />
               )}
-              <LengthInput
-                label="Wall Offset"
-                valueMm={selectedOpening.offsetAlongWallMm}
-                unitSystem={unit}
-                minMm={0}
-                maxMm={80_000}
-                stepMm={50}
-                disabled={isLocked}
-                onChangeMm={(mm) => updateOpening(selectedOpening.id, { offsetAlongWallMm: mm })}
-              />
+              {(() => {
+                const hostWall = activeFloor?.walls.find((w) => w.id === selectedOpening.wallId) ?? null;
+                const hostWallLenMm = hostWall ? Math.round(wallLengthMm(hostWall)) : 0;
+                const maxOffsetMm = hostWall
+                  ? Math.max(0, hostWallLenMm - selectedOpening.widthMm)
+                  : 80_000;
+                const distFromEndMm = hostWall
+                  ? Math.max(0, hostWallLenMm - selectedOpening.offsetAlongWallMm - selectedOpening.widthMm)
+                  : 0;
+                return (
+                  <div className="space-y-2 border-t border-[#E5E2DC]/70 pt-2">
+                    <LengthInput
+                      label="From Start (←)"
+                      valueMm={selectedOpening.offsetAlongWallMm}
+                      unitSystem={unit}
+                      minMm={0}
+                      maxMm={maxOffsetMm}
+                      stepMm={10}
+                      disabled={isLocked}
+                      onChangeMm={(mm) => updateOpening(selectedOpening.id, { offsetAlongWallMm: mm })}
+                    />
+                    {hostWall && (
+                      <>
+                        <LengthInput
+                          label="From End (→)"
+                          valueMm={distFromEndMm}
+                          unitSystem={unit}
+                          minMm={0}
+                          maxMm={maxOffsetMm}
+                          stepMm={10}
+                          disabled={isLocked}
+                          onChangeMm={(mm) =>
+                            updateOpening(selectedOpening.id, {
+                              offsetAlongWallMm: Math.max(0, hostWallLenMm - selectedOpening.widthMm - mm),
+                            })
+                          }
+                        />
+                        <div className="grid grid-cols-3 gap-1">
+                          <button
+                            type="button"
+                            disabled={isLocked}
+                            onClick={() =>
+                              updateOpening(selectedOpening.id, {
+                                offsetAlongWallMm: Math.max(0, selectedOpening.offsetAlongWallMm - 10),
+                              })
+                            }
+                            className="rounded-md border border-[#E5E2DC] bg-[#F7F6F3] py-1 text-[10.5px] font-medium text-[#18181B] hover:bg-[#EFECE6] disabled:opacity-45"
+                          >
+                            ← 1 cm
+                          </button>
+                          <button
+                            type="button"
+                            disabled={isLocked}
+                            onClick={() =>
+                              updateOpening(selectedOpening.id, {
+                                offsetAlongWallMm: Math.round((hostWallLenMm - selectedOpening.widthMm) * 0.5),
+                              })
+                            }
+                            className="rounded-md border border-[#E5E2DC] bg-[#F7F6F3] py-1 text-[10.5px] font-semibold text-[#2F5FD0] hover:bg-[#EDF2FA] disabled:opacity-45"
+                          >
+                            Center
+                          </button>
+                          <button
+                            type="button"
+                            disabled={isLocked}
+                            onClick={() =>
+                              updateOpening(selectedOpening.id, {
+                                offsetAlongWallMm: selectedOpening.offsetAlongWallMm + 10,
+                              })
+                            }
+                            className="rounded-md border border-[#E5E2DC] bg-[#F7F6F3] py-1 text-[10.5px] font-medium text-[#18181B] hover:bg-[#EFECE6] disabled:opacity-45"
+                          >
+                            1 cm →
+                          </button>
+                        </div>
+                      </>
+                    )}
+                  </div>
+                );
+              })()}
             </div>
 
             {selectedOpening.kind === 'door' && (

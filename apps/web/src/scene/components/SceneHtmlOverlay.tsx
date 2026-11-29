@@ -134,14 +134,18 @@ export function SceneHtmlOverlay() {
   const measureHover = useEditorStore((s) => s.measureHover);
   const setSelection = useEditorStore((s) => s.setSelection);
   const movePlacedItem = useEditorStore((s) => s.movePlacedItem);
+  const updateOpening = useEditorStore((s) => s.updateOpening);
   const pushToast = useEditorStore((s) => s.pushToast);
 
   const [drawBadge, setDrawBadge] = useState<LiveDrawBadgeState | null>(null);
   const [editingCalloutId, setEditingCalloutId] = useState<string | null>(null);
   const [calloutDraft, setCalloutDraft] = useState('');
+  const [editingOpeningSide, setEditingOpeningSide] = useState<'left' | 'right' | null>(null);
+  const [openingDistDraft, setOpeningDistDraft] = useState('');
 
   useEffect(() => {
     setEditingCalloutId(null);
+    setEditingOpeningSide(null);
   }, [selection?.kind, selection?.id]);
 
   useEffect(() => {
@@ -306,7 +310,7 @@ export function SceneHtmlOverlay() {
         </ProjectedPin>
       )}
 
-      {/* Selected Opening Wall-End Clearances */}
+      {/* Selected Opening Wall-End Clearances (clickable to type exact distance from either side) */}
       {selectedOpening && openingWall && (() => {
         const dir = wallDirection(openingWall);
         const totalLenMm = wallLengthMm(openingWall);
@@ -318,6 +322,17 @@ export function SceneHtmlOverlay() {
         const leftMidMm = distLeftMm * 0.5;
         const rightMidMm = selectedOpening.offsetAlongWallMm + selectedOpening.widthMm + distRightMm * 0.5;
 
+        const commitOpeningSideEdit = (side: 'left' | 'right') => {
+          const parsedMm = parseLength(openingDistDraft, unitSystem);
+          setEditingOpeningSide(null);
+          if (parsedMm === null || parsedMm < 0) return;
+          const nextOffset =
+            side === 'left'
+              ? Math.round(parsedMm)
+              : Math.max(0, Math.round(totalLenMm - selectedOpening.widthMm - parsedMm));
+          updateOpening(selectedOpening.id, { offsetAlongWallMm: nextOffset });
+        };
+
         return (
           <>
             <ProjectedPin
@@ -326,10 +341,44 @@ export function SceneHtmlOverlay() {
                 yM + 0.35,
                 (openingWall.start.z + dir.z * leftMidMm) * MM_TO_M,
               ]}
+              interactive
             >
-              <div className="font-mono-num rounded border border-[#2F5FD0]/35 bg-[#FFFFFF]/95 px-1.5 py-0.5 text-[10px] font-medium text-[#2F5FD0] shadow-xs whitespace-nowrap">
-                ← {formatLength(distLeftMm, unitSystem)}
-              </div>
+              {editingOpeningSide === 'left' ? (
+                <input
+                  type="text"
+                  autoFocus
+                  aria-label="Distance from wall start"
+                  value={openingDistDraft}
+                  onChange={(e) => setOpeningDistDraft(e.target.value)}
+                  onBlur={() => commitOpeningSideEdit('left')}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      commitOpeningSideEdit('left');
+                    } else if (e.key === 'Escape') {
+                      e.preventDefault();
+                      setEditingOpeningSide(null);
+                    }
+                  }}
+                  className="font-mono-num w-20 rounded border border-[#2F5FD0] bg-[#FFFFFF] px-1.5 py-0.5 text-center text-[11px] font-semibold text-[#18181B] shadow-sm outline-none"
+                />
+              ) : (
+                <button
+                  type="button"
+                  title="Click to type exact distance from wall start"
+                  onClick={() => {
+                    if (selectedOpening.locked) {
+                      pushToast('warning', 'Opening is locked — unlock it in the Inspector to move.');
+                      return;
+                    }
+                    setOpeningDistDraft(formatLength(distLeftMm, unitSystem));
+                    setEditingOpeningSide('left');
+                  }}
+                  className="font-mono-num rounded border border-[#2F5FD0]/40 bg-[#FFFFFF]/95 px-1.5 py-0.5 text-[10.5px] font-semibold text-[#2F5FD0] shadow-xs whitespace-nowrap transition-colors hover:border-[#2F5FD0] hover:bg-[#EDF2FA]"
+                >
+                  ← {formatLength(distLeftMm, unitSystem)}
+                </button>
+              )}
             </ProjectedPin>
             <ProjectedPin
               position={[
@@ -337,10 +386,44 @@ export function SceneHtmlOverlay() {
                 yM + 0.35,
                 (openingWall.start.z + dir.z * rightMidMm) * MM_TO_M,
               ]}
+              interactive
             >
-              <div className="font-mono-num rounded border border-[#2F5FD0]/35 bg-[#FFFFFF]/95 px-1.5 py-0.5 text-[10px] font-medium text-[#2F5FD0] shadow-xs whitespace-nowrap">
-                {formatLength(distRightMm, unitSystem)} →
-              </div>
+              {editingOpeningSide === 'right' ? (
+                <input
+                  type="text"
+                  autoFocus
+                  aria-label="Distance from wall end"
+                  value={openingDistDraft}
+                  onChange={(e) => setOpeningDistDraft(e.target.value)}
+                  onBlur={() => commitOpeningSideEdit('right')}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      commitOpeningSideEdit('right');
+                    } else if (e.key === 'Escape') {
+                      e.preventDefault();
+                      setEditingOpeningSide(null);
+                    }
+                  }}
+                  className="font-mono-num w-20 rounded border border-[#2F5FD0] bg-[#FFFFFF] px-1.5 py-0.5 text-center text-[11px] font-semibold text-[#18181B] shadow-sm outline-none"
+                />
+              ) : (
+                <button
+                  type="button"
+                  title="Click to type exact distance from wall end"
+                  onClick={() => {
+                    if (selectedOpening.locked) {
+                      pushToast('warning', 'Opening is locked — unlock it in the Inspector to move.');
+                      return;
+                    }
+                    setOpeningDistDraft(formatLength(distRightMm, unitSystem));
+                    setEditingOpeningSide('right');
+                  }}
+                  className="font-mono-num rounded border border-[#2F5FD0]/40 bg-[#FFFFFF]/95 px-1.5 py-0.5 text-[10.5px] font-semibold text-[#2F5FD0] shadow-xs whitespace-nowrap transition-colors hover:border-[#2F5FD0] hover:bg-[#EDF2FA]"
+                >
+                  {formatLength(distRightMm, unitSystem)} →
+                </button>
+              )}
             </ProjectedPin>
           </>
         );

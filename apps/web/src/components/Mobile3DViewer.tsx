@@ -34,6 +34,7 @@ import {
   formatPriceCents,
   getActiveVariant,
   getFloorPlacedItems,
+  wallLengthMm,
 } from '@house-plan/shared';
 import { StudioCanvas } from '../scene/components/StudioCanvas';
 import { apiClient } from '../api/client';
@@ -98,6 +99,8 @@ export function Mobile3DViewer({ projectId, onBack }: Mobile3DViewerProps) {
   const [doorTotalWCm, setDoorTotalWCm] = useState('');
   const [doorLeafWCm, setDoorLeafWCm] = useState('');
   const [doorFrameMm, setDoorFrameMm] = useState('');
+  const [openingStartCm, setOpeningStartCm] = useState('');
+  const [openingEndCm, setOpeningEndCm] = useState('');
 
   useEffect(() => {
     setReadOnlyMode(true);
@@ -174,16 +177,51 @@ export function Mobile3DViewer({ projectId, onBack }: Mobile3DViewerProps) {
     activeFloor && selection?.kind === 'opening'
       ? activeFloor.openings.find((o) => o.id === selection.id) ?? null
       : null;
+  const selectedOpeningWall =
+    activeFloor && selectedOpening
+      ? activeFloor.walls.find((w) => w.id === selectedOpening.wallId) ?? null
+      : null;
 
   useEffect(() => {
-    if (!selectedOpening || selectedOpening.kind !== 'door') return;
+    if (!selectedOpening) return;
+    setOpeningStartCm(String(Number((selectedOpening.offsetAlongWallMm / 10).toFixed(1))));
+    if (selectedOpeningWall) {
+      const wallLen = Math.round(wallLengthMm(selectedOpeningWall));
+      const endMm = Math.max(0, wallLen - selectedOpening.offsetAlongWallMm - selectedOpening.widthMm);
+      setOpeningEndCm(String(Number((endMm / 10).toFixed(1))));
+    }
+    if (selectedOpening.kind !== 'door') return;
     const fMm = selectedOpening.frameThicknessMm ?? DEFAULT_DOOR_FRAME_THICKNESS_MM;
     const leafMm = Math.max(200, selectedOpening.widthMm - fMm * 2);
     setDoorTotalWCm(String(Number((selectedOpening.widthMm / 10).toFixed(1))));
     setDoorLeafWCm(String(Number((leafMm / 10).toFixed(1))));
     setDoorFrameMm(String(fMm));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selectedOpening?.id, selectedOpening?.widthMm, selectedOpening?.frameThicknessMm]);
+  }, [
+    selectedOpening?.id,
+    selectedOpening?.widthMm,
+    selectedOpening?.offsetAlongWallMm,
+    selectedOpening?.frameThicknessMm,
+    selectedOpeningWall?.id,
+  ]);
+
+  const commitOpeningOffsetCm = (side: 'start' | 'end', raw: string) => {
+    if (!selectedOpening || !selectedOpeningWall || selectedOpening.locked) return;
+    const wallLen = Math.round(wallLengthMm(selectedOpeningWall));
+    const parsed = parseFloat(raw);
+    if (!Number.isFinite(parsed) || parsed < 0) {
+      const endMm = Math.max(0, wallLen - selectedOpening.offsetAlongWallMm - selectedOpening.widthMm);
+      setOpeningStartCm(String(Number((selectedOpening.offsetAlongWallMm / 10).toFixed(1))));
+      setOpeningEndCm(String(Number((endMm / 10).toFixed(1))));
+      return;
+    }
+    const mm = Math.round(parsed * 10);
+    const nextOffset =
+      side === 'start' ? mm : Math.max(0, wallLen - selectedOpening.widthMm - mm);
+    if (nextOffset !== selectedOpening.offsetAlongWallMm) {
+      updateOpening(selectedOpening.id, { offsetAlongWallMm: nextOffset });
+    }
+  };
 
   const commitDoorDimension = (field: 'totalCm' | 'leafCm' | 'frameMm', raw: string) => {
     if (!selectedOpening || selectedOpening.kind !== 'door' || selectedOpening.locked) return;
@@ -833,6 +871,63 @@ export function Mobile3DViewer({ projectId, onBack }: Mobile3DViewerProps) {
                     )}
                   </div>
                 </div>
+
+                {editMode && !selectedOpening.locked && selectedOpeningWall && (
+                  <div className="grid grid-cols-[1fr_1fr_auto] items-end gap-1.5 rounded-lg bg-[#F7F6F3] p-1.5">
+                    <label className="flex flex-col gap-0.5">
+                      <span className="text-[9.5px] font-semibold uppercase tracking-wide text-[#8C877E]">
+                        ← Start (cm)
+                      </span>
+                      <input
+                        type="number"
+                        inputMode="decimal"
+                        min={0}
+                        value={openingStartCm}
+                        onChange={(e) => setOpeningStartCm(e.target.value)}
+                        onBlur={() => commitOpeningOffsetCm('start', openingStartCm)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') {
+                            commitOpeningOffsetCm('start', openingStartCm);
+                            (e.target as HTMLInputElement).blur();
+                          }
+                        }}
+                        className="w-full rounded-md border border-[#E5E2DC] bg-white px-2 py-1 font-mono text-[12px] font-semibold tabular-nums text-[#18181B] focus:border-[#2F5FD0] focus:outline-none"
+                      />
+                    </label>
+                    <label className="flex flex-col gap-0.5">
+                      <span className="text-[9.5px] font-semibold uppercase tracking-wide text-[#8C877E]">
+                        End → (cm)
+                      </span>
+                      <input
+                        type="number"
+                        inputMode="decimal"
+                        min={0}
+                        value={openingEndCm}
+                        onChange={(e) => setOpeningEndCm(e.target.value)}
+                        onBlur={() => commitOpeningOffsetCm('end', openingEndCm)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') {
+                            commitOpeningOffsetCm('end', openingEndCm);
+                            (e.target as HTMLInputElement).blur();
+                          }
+                        }}
+                        className="w-full rounded-md border border-[#E5E2DC] bg-white px-2 py-1 font-mono text-[12px] font-semibold tabular-nums text-[#18181B] focus:border-[#2F5FD0] focus:outline-none"
+                      />
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const wallLen = Math.round(wallLengthMm(selectedOpeningWall));
+                        updateOpening(selectedOpening.id, {
+                          offsetAlongWallMm: Math.round((wallLen - selectedOpening.widthMm) * 0.5),
+                        });
+                      }}
+                      className="rounded-md border border-[#E5E2DC] bg-white px-2 py-1 text-[11px] font-semibold text-[#2F5FD0]"
+                    >
+                      Center
+                    </button>
+                  </div>
+                )}
 
                 {editMode && selectedOpening.kind === 'door' && !selectedOpening.locked && (
                   <div className="space-y-2 border-t border-[#E5E2DC] pt-2">

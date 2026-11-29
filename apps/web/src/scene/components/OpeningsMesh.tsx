@@ -13,7 +13,6 @@ import {
   type Floor,
   type Opening,
   type Wall,
-  type WindowCoveringType,
   type WindowGlassType,
   type WindowMullionStyle,
   type WindowStyle,
@@ -158,11 +157,9 @@ function WindowSashPanel({
   );
 }
 
-function WindowCoveringMesh({
-  coveringType,
+function WindowShutterMesh({
   openPct,
   colorHex,
-  floorLength,
   widthM,
   innerWidthM,
   heightM,
@@ -172,10 +169,8 @@ function WindowCoveringMesh({
   thicknessM,
   onClick,
 }: {
-  coveringType: WindowCoveringType;
   openPct: number;
   colorHex: string;
-  floorLength: boolean;
   widthM: number;
   innerWidthM: number;
   heightM: number;
@@ -190,8 +185,6 @@ function WindowCoveringMesh({
   const sheetRef = useRef<THREE.Group>(null);
   const bottomBarRef = useRef<THREE.Mesh>(null);
   const slatsGroupRef = useRef<THREE.Group>(null);
-  const leftCurtainRef = useRef<THREE.Group>(null);
-  const rightCurtainRef = useRef<THREE.Group>(null);
 
   const darkerAccent = useMemo(() => {
     const c = new THREE.Color(colorHex);
@@ -200,12 +193,9 @@ function WindowCoveringMesh({
   }, [colorHex]);
 
   const topAnchorY = sillM + heightM - frameThickness;
-  const slatCount = coveringType === 'venetian_blinds' ? 18 : 14;
-  const rodW = widthM + 0.28;
-  const rodY = sillM + heightM + 0.1;
-  const curtainBottomY = floorLength ? 0.02 : Math.max(0.02, sillM - 0.06);
-  const curtainDropH = Math.max(0.25, rodY - 0.02 - curtainBottomY);
-  const halfCurtainFullW = Math.max(0.15, (rodW - 0.06) * 0.5);
+  const slatCount = 14;
+  const extZ = -thicknessM * 0.5 - 0.018;
+  const slatW = Math.max(0.16, innerWidthM + 0.02);
 
   useFrame(() => {
     const cur = curOpenRef.current;
@@ -217,8 +207,7 @@ function WindowCoveringMesh({
     const closedFrac = Math.max(0, Math.min(1, 1 - next));
 
     if (sheetRef.current) {
-      const sY = Math.max(0.001, closedFrac);
-      sheetRef.current.scale.y = sY;
+      sheetRef.current.scale.y = Math.max(0.001, closedFrac);
       sheetRef.current.visible = closedFrac > 0.015;
     }
     if (bottomBarRef.current) {
@@ -234,194 +223,49 @@ function WindowCoveringMesh({
         slat.visible = slat.position.y >= activeBottomY + 0.01;
       }
     }
-    if (leftCurtainRef.current && rightCurtainRef.current) {
-      // Closed = 1.0 full half-width; Open = 0.24 gathered stack at edges
-      const widthScale = 0.24 + closedFrac * 0.76;
-      leftCurtainRef.current.scale.x = widthScale;
-      rightCurtainRef.current.scale.x = widthScale;
-    }
   });
 
-  if (coveringType === 'none') return null;
-
-  if (coveringType === 'roller_shutter') {
-    const extZ = -thicknessM * 0.5 - 0.018;
-    const slatW = Math.max(0.16, innerWidthM + 0.02);
-    return (
-      <group>
-        {/* Exterior top shutter housing box */}
-        <mesh position={[0, sillM + heightM + 0.055, extZ - 0.012]} castShadow onClick={onClick}>
-          <boxGeometry args={[widthM + 0.04, 0.13, 0.075]} />
-          <meshStandardMaterial color={colorHex} roughness={0.5} metalness={0.18} />
-        </mesh>
-        {/* Left & right vertical guide tracks */}
-        <mesh position={[-widthM * 0.5 + 0.012, sillM + heightM * 0.5, extZ]} onClick={onClick}>
-          <boxGeometry args={[0.024, heightM, 0.026]} />
-          <meshStandardMaterial color={darkerAccent} roughness={0.5} metalness={0.22} />
-        </mesh>
-        <mesh position={[widthM * 0.5 - 0.012, sillM + heightM * 0.5, extZ]} onClick={onClick}>
-          <boxGeometry args={[0.024, heightM, 0.026]} />
-          <meshStandardMaterial color={darkerAccent} roughness={0.5} metalness={0.22} />
-        </mesh>
-        {/* Rolling aluminum backing curtain */}
-        <group ref={sheetRef} position={[0, topAnchorY, extZ]}>
-          <mesh position={[0, -clearHeightM * 0.5, 0]} castShadow receiveShadow onClick={onClick}>
-            <boxGeometry args={[slatW, clearHeightM, 0.014]} />
-            <meshStandardMaterial color={colorHex} roughness={0.48} metalness={0.2} />
-          </mesh>
-        </group>
-        {/* Crisp horizontal slat ribs */}
-        <group ref={slatsGroupRef}>
-          {Array.from({ length: slatCount }).map((_, idx) => {
-            const frac = (idx + 0.5) / slatCount;
-            const slatY = topAnchorY - frac * clearHeightM;
-            return (
-              <mesh key={idx} position={[0, slatY, extZ]} onClick={onClick}>
-                <boxGeometry args={[slatW - 0.004, 0.008, 0.018]} />
-                <meshStandardMaterial color={darkerAccent} roughness={0.55} metalness={0.2} />
-              </mesh>
-            );
-          })}
-        </group>
-        {/* Bottom weighted shutter rail */}
-        <mesh ref={bottomBarRef} position={[0, topAnchorY, extZ]} castShadow onClick={onClick}>
-          <boxGeometry args={[slatW, 0.028, 0.022]} />
-          <meshStandardMaterial color={darkerAccent} roughness={0.45} metalness={0.24} />
-        </mesh>
-      </group>
-    );
-  }
-
-  if (coveringType === 'venetian_blinds') {
-    const intZ = thicknessM * 0.5 + 0.018;
-    const blindW = Math.max(0.16, innerWidthM + 0.03);
-    return (
-      <group>
-        {/* Top headrail */}
-        <mesh position={[0, topAnchorY + 0.012, intZ]} castShadow onClick={onClick}>
-          <boxGeometry args={[blindW + 0.01, 0.034, 0.032]} />
-          <meshStandardMaterial color={darkerAccent} roughness={0.5} />
-        </mesh>
-        {/* Tilted horizontal Venetian slats */}
-        <group ref={slatsGroupRef}>
-          {Array.from({ length: slatCount }).map((_, idx) => {
-            const frac = (idx + 0.5) / slatCount;
-            const slatY = topAnchorY - frac * clearHeightM;
-            return (
-              <mesh
-                key={idx}
-                position={[0, slatY, intZ]}
-                rotation={[0.38, 0, 0]}
-                castShadow
-                onClick={onClick}
-              >
-                <boxGeometry args={[blindW, 0.005, 0.026]} />
-                <meshStandardMaterial color={colorHex} roughness={0.52} />
-              </mesh>
-            );
-          })}
-        </group>
-        {/* Bottom rail */}
-        <mesh ref={bottomBarRef} position={[0, topAnchorY, intZ]} castShadow onClick={onClick}>
-          <boxGeometry args={[blindW, 0.016, 0.024]} />
-          <meshStandardMaterial color={darkerAccent} roughness={0.5} />
-        </mesh>
-      </group>
-    );
-  }
-
-  if (coveringType === 'roller_shade') {
-    const intZ = thicknessM * 0.5 + 0.02;
-    const shadeW = Math.max(0.16, innerWidthM + 0.04);
-    return (
-      <group>
-        {/* Top fabric roller tube */}
-        <mesh
-          position={[0, topAnchorY + 0.018, intZ]}
-          rotation={[0, 0, Math.PI * 0.5]}
-          castShadow
-          onClick={onClick}
-        >
-          <cylinderGeometry args={[0.022, 0.022, shadeW + 0.02, 16]} />
-          <meshStandardMaterial color={darkerAccent} roughness={0.78} />
-        </mesh>
-        {/* Smooth fabric sheet */}
-        <group ref={sheetRef} position={[0, topAnchorY + 0.01, intZ]}>
-          <mesh position={[0, -clearHeightM * 0.5, 0]} castShadow receiveShadow onClick={onClick}>
-            <boxGeometry args={[shadeW, clearHeightM, 0.008]} />
-            <meshStandardMaterial color={colorHex} roughness={0.86} />
-          </mesh>
-        </group>
-        {/* Weighted bottom bar */}
-        <mesh ref={bottomBarRef} position={[0, topAnchorY, intZ]} castShadow onClick={onClick}>
-          <boxGeometry args={[shadeW, 0.018, 0.014]} />
-          <meshStandardMaterial color={darkerAccent} roughness={0.55} />
-        </mesh>
-      </group>
-    );
-  }
-
-  // Curtains / Drapes (interior side with rod + twin pleated panels)
-  const curZ = thicknessM * 0.5 + 0.052;
-  const curtainCenterY = curtainBottomY + curtainDropH * 0.5;
   return (
     <group>
-      {/* Curtain rod + finials */}
-      <mesh
-        position={[0, rodY, curZ]}
-        rotation={[0, 0, Math.PI * 0.5]}
-        castShadow
-        onClick={onClick}
-      >
-        <cylinderGeometry args={[0.011, 0.011, rodW, 12]} />
-        <meshStandardMaterial color="#3A3835" roughness={0.42} metalness={0.62} />
+      {/* Exterior top shutter housing box */}
+      <mesh position={[0, sillM + heightM + 0.055, extZ - 0.012]} castShadow onClick={onClick}>
+        <boxGeometry args={[widthM + 0.04, 0.13, 0.075]} />
+        <meshStandardMaterial color={colorHex} roughness={0.5} metalness={0.18} />
       </mesh>
-      <mesh position={[-rodW * 0.5 - 0.016, rodY, curZ]} onClick={onClick}>
-        <sphereGeometry args={[0.02, 12, 12]} />
-        <meshStandardMaterial color="#3A3835" roughness={0.4} metalness={0.65} />
+      {/* Left & right vertical guide tracks */}
+      <mesh position={[-widthM * 0.5 + 0.012, sillM + heightM * 0.5, extZ]} onClick={onClick}>
+        <boxGeometry args={[0.024, heightM, 0.026]} />
+        <meshStandardMaterial color={darkerAccent} roughness={0.5} metalness={0.22} />
       </mesh>
-      <mesh position={[rodW * 0.5 + 0.016, rodY, curZ]} onClick={onClick}>
-        <sphereGeometry args={[0.02, 12, 12]} />
-        <meshStandardMaterial color="#3A3835" roughness={0.4} metalness={0.65} />
+      <mesh position={[widthM * 0.5 - 0.012, sillM + heightM * 0.5, extZ]} onClick={onClick}>
+        <boxGeometry args={[0.024, heightM, 0.026]} />
+        <meshStandardMaterial color={darkerAccent} roughness={0.5} metalness={0.22} />
       </mesh>
-
-      {/* Left curtain panel (anchored at left rod end) */}
-      <group ref={leftCurtainRef} position={[-rodW * 0.5 + 0.03, curtainCenterY, curZ]}>
-        <mesh position={[halfCurtainFullW * 0.5, 0, 0]} castShadow receiveShadow onClick={onClick}>
-          <boxGeometry args={[halfCurtainFullW, curtainDropH, 0.022]} />
-          <meshStandardMaterial color={colorHex} roughness={0.9} />
+      {/* Rolling aluminum backing curtain */}
+      <group ref={sheetRef} position={[0, topAnchorY, extZ]}>
+        <mesh position={[0, -clearHeightM * 0.5, 0]} castShadow receiveShadow onClick={onClick}>
+          <boxGeometry args={[slatW, clearHeightM, 0.014]} />
+          <meshStandardMaterial color={colorHex} roughness={0.48} metalness={0.2} />
         </mesh>
-        {[0.2, 0.5, 0.8].map((frac, idx) => (
-          <mesh
-            key={idx}
-            position={[halfCurtainFullW * frac, 0, 0.013]}
-            castShadow
-            onClick={onClick}
-          >
-            <boxGeometry args={[halfCurtainFullW * 0.14, curtainDropH, 0.014]} />
-            <meshStandardMaterial color={darkerAccent} roughness={0.92} />
-          </mesh>
-        ))}
       </group>
-
-      {/* Right curtain panel (anchored at right rod end) */}
-      <group ref={rightCurtainRef} position={[rodW * 0.5 - 0.03, curtainCenterY, curZ]}>
-        <mesh position={[-halfCurtainFullW * 0.5, 0, 0]} castShadow receiveShadow onClick={onClick}>
-          <boxGeometry args={[halfCurtainFullW, curtainDropH, 0.022]} />
-          <meshStandardMaterial color={colorHex} roughness={0.9} />
-        </mesh>
-        {[0.2, 0.5, 0.8].map((frac, idx) => (
-          <mesh
-            key={idx}
-            position={[-halfCurtainFullW * frac, 0, 0.013]}
-            castShadow
-            onClick={onClick}
-          >
-            <boxGeometry args={[halfCurtainFullW * 0.14, curtainDropH, 0.014]} />
-            <meshStandardMaterial color={darkerAccent} roughness={0.92} />
-          </mesh>
-        ))}
+      {/* Crisp horizontal slat ribs */}
+      <group ref={slatsGroupRef}>
+        {Array.from({ length: slatCount }).map((_, idx) => {
+          const frac = (idx + 0.5) / slatCount;
+          const slatY = topAnchorY - frac * clearHeightM;
+          return (
+            <mesh key={idx} position={[0, slatY, extZ]} onClick={onClick}>
+              <boxGeometry args={[slatW - 0.004, 0.008, 0.018]} />
+              <meshStandardMaterial color={darkerAccent} roughness={0.55} metalness={0.2} />
+            </mesh>
+          );
+        })}
       </group>
+      {/* Bottom weighted shutter rail */}
+      <mesh ref={bottomBarRef} position={[0, topAnchorY, extZ]} castShadow onClick={onClick}>
+        <boxGeometry args={[slatW, 0.028, 0.022]} />
+        <meshStandardMaterial color={darkerAccent} roughness={0.45} metalness={0.24} />
+      </mesh>
     </group>
   );
 }
@@ -1588,25 +1432,21 @@ function SingleOpeningMesh({
         </group>
       )}
 
-      {/* Window Shutters, Blinds & Curtains */}
-      {opening.kind === 'window' &&
-        opening.windowCoveringType &&
-        opening.windowCoveringType !== 'none' && (
-          <WindowCoveringMesh
-            coveringType={opening.windowCoveringType}
-            openPct={opening.windowCoveringOpenPct ?? 50}
-            colorHex={opening.windowCoveringColorHex ?? '#E4DDD2'}
-            floorLength={opening.windowCurtainFloorLength !== false}
-            widthM={widthM}
-            innerWidthM={innerWidthM}
-            heightM={heightM}
-            clearHeightM={windowClearHeightM}
-            sillM={sillM}
-            frameThickness={frameThickness}
-            thicknessM={thicknessM}
-            onClick={selectHandler}
-          />
-        )}
+      {/* Built-in Exterior Roller Shutter */}
+      {opening.kind === 'window' && opening.windowCoveringType === 'roller_shutter' && (
+        <WindowShutterMesh
+          openPct={opening.windowCoveringOpenPct ?? 50}
+          colorHex={opening.windowCoveringColorHex ?? '#E4DDD2'}
+          widthM={widthM}
+          innerWidthM={innerWidthM}
+          heightM={heightM}
+          clearHeightM={windowClearHeightM}
+          sillM={sillM}
+          frameThickness={frameThickness}
+          thicknessM={thicknessM}
+          onClick={selectHandler}
+        />
+      )}
 
       {/* Invisible click/drag hit target inside opening gap for smooth selection & wall-sliding */}
       <mesh

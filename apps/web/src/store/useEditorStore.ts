@@ -371,7 +371,6 @@ export interface EditorState {
         | 'windowCoveringType'
         | 'windowCoveringOpenPct'
         | 'windowCoveringColorHex'
-        | 'windowCurtainFloorLength'
         | 'isOpen'
         | 'locked'
       >
@@ -406,7 +405,6 @@ export interface EditorState {
         | 'windowCoveringType'
         | 'windowCoveringOpenPct'
         | 'windowCoveringColorHex'
-        | 'windowCurtainFloorLength'
       >
     >,
   ) => void;

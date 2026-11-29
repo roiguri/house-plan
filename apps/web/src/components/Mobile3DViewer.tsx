@@ -321,8 +321,6 @@ export function Mobile3DViewer({ projectId, onBack }: Mobile3DViewerProps) {
           match.windowCoveringOpenPct ?? selectedOpening.windowCoveringOpenPct,
         windowCoveringColorHex:
           match.windowCoveringColorHex ?? selectedOpening.windowCoveringColorHex,
-        windowCurtainFloorLength:
-          match.windowCurtainFloorLength ?? selectedOpening.windowCurtainFloorLength,
       });
       pushToast('success', match.reasoning ?? 'Matched window from photo!');
     } catch (err) {
@@ -978,18 +976,10 @@ export function Mobile3DViewer({ projectId, onBack }: Mobile3DViewerProps) {
                 </div>
 
                 {selectedOpening.kind === 'window' &&
-                  selectedOpening.windowCoveringType &&
-                  selectedOpening.windowCoveringType !== 'none' && (
+                  selectedOpening.windowCoveringType === 'roller_shutter' && (
                     <div className="flex items-center justify-between gap-2 rounded-lg bg-[#F7F6F3] px-2 py-1">
                       <span className="text-[10.5px] font-semibold text-[#57534E]">
-                        {selectedOpening.windowCoveringType === 'roller_shutter'
-                          ? 'Shutter'
-                          : selectedOpening.windowCoveringType === 'venetian_blinds'
-                            ? 'Blinds'
-                            : selectedOpening.windowCoveringType === 'roller_shade'
-                              ? 'Shade'
-                              : 'Curtains'}{' '}
-                        ({selectedOpening.windowCoveringOpenPct ?? 50}%)
+                        Shutter ({selectedOpening.windowCoveringOpenPct ?? 50}%)
                       </span>
                       <div className="flex items-center gap-1">
                         {(
@@ -1442,14 +1432,11 @@ export function Mobile3DViewer({ projectId, onBack }: Mobile3DViewerProps) {
                       ))}
                     </div>
 
-                    <div className="grid grid-cols-5 gap-0.5 rounded-lg bg-[#EFECE6] p-0.5 text-[10px]">
+                    <div className="grid grid-cols-2 gap-1 rounded-lg bg-[#EFECE6] p-0.5 text-[10.5px]">
                       {(
                         [
-                          ['none', 'None'],
-                          ['roller_shutter', 'Shutter'],
-                          ['venetian_blinds', 'Blinds'],
-                          ['roller_shade', 'Shade'],
-                          ['curtains', 'Curtain'],
+                          ['none', 'No Shutter'],
+                          ['roller_shutter', 'Roller Shutter'],
                         ] as const
                       ).map(([covVal, lbl]) => (
                         <button
@@ -1560,7 +1547,6 @@ export function Mobile3DViewer({ projectId, onBack }: Mobile3DViewerProps) {
                               windowCoveringType: selectedOpening.windowCoveringType ?? 'none',
                               windowCoveringOpenPct: selectedOpening.windowCoveringOpenPct,
                               windowCoveringColorHex: selectedOpening.windowCoveringColorHex,
-                              windowCurtainFloorLength: selectedOpening.windowCurtainFloorLength,
                               widthMm: selectedOpening.widthMm,
                               heightMm: selectedOpening.heightMm,
                               sillHeightMm: selectedOpening.sillHeightMm,
@@ -1609,7 +1595,6 @@ export function Mobile3DViewer({ projectId, onBack }: Mobile3DViewerProps) {
                                     windowCoveringType: preset.windowCoveringType ?? 'none',
                                     windowCoveringOpenPct: preset.windowCoveringOpenPct,
                                     windowCoveringColorHex: preset.windowCoveringColorHex,
-                                    windowCurtainFloorLength: preset.windowCurtainFloorLength,
                                   })
                                 }
                                 className="inline-flex items-center gap-1 font-medium text-[#18181B]"

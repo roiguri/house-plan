@@ -38,6 +38,7 @@ export const WallSchema = z.object({
   heightMm: PositiveIntMmSchema,
   kind: WallKindSchema,
   locked: z.boolean().optional(),
+  baseboardEnabled: z.boolean().optional(),
   materialLeftId: z.string().optional(),
   materialRightId: z.string().optional(),
 });
@@ -291,6 +292,7 @@ export const StructuralColumnSchema = z.object({
   rotationDeg: z.number().finite().default(0),
   materialId: z.string().min(1).optional(),
   label: z.string().max(60).optional(),
+  baseboardEnabled: z.boolean().optional(),
   locked: z.boolean().optional(),
 });
 export type StructuralColumn = z.infer<typeof StructuralColumnSchema>;

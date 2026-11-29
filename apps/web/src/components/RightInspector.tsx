@@ -413,6 +413,32 @@ export function RightInspector() {
               </div>
             )}
 
+            <div className="flex items-center justify-between gap-2 border-t border-[#E5E2DC] pt-3">
+              <span className="text-[12px] font-medium text-[#57534E]">Baseboard</span>
+              <div className="flex rounded-md border border-[#E5E2DC] bg-[#F7F6F3] p-0.5">
+                {(
+                  [
+                    [true, 'Auto (Room)'],
+                    [false, 'Off'],
+                  ] as const
+                ).map(([enVal, lbl]) => (
+                  <button
+                    key={lbl}
+                    type="button"
+                    disabled={isLocked}
+                    onClick={() => updateWall(selectedWall.id, { baseboardEnabled: enVal })}
+                    className={`rounded px-2 py-0.5 text-[11px] font-medium disabled:opacity-55 ${
+                      (selectedWall.baseboardEnabled !== false) === enVal
+                        ? 'bg-[#FFFFFF] text-[#18181B] shadow-xs'
+                        : 'text-[#57534E]'
+                    }`}
+                  >
+                    {lbl}
+                  </button>
+                ))}
+              </div>
+            </div>
+
             <div className="border-t border-[#E5E2DC] pt-3.5">
               <button
                 type="button"
@@ -2242,6 +2268,33 @@ export function RightInspector() {
                   </option>
                 ))}
               </select>
+            </div>
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[12px] font-medium text-[#57534E]">Baseboard</span>
+              <div className="flex rounded-md border border-[#E5E2DC] bg-[#F7F6F3] p-0.5">
+                {(
+                  [
+                    [true, 'Auto (Room)'],
+                    [false, 'Off'],
+                  ] as const
+                ).map(([enVal, lbl]) => (
+                  <button
+                    key={lbl}
+                    type="button"
+                    disabled={isLocked}
+                    onClick={() =>
+                      updateStructuralColumn(selectedColumn.id, { baseboardEnabled: enVal })
+                    }
+                    className={`rounded px-2 py-0.5 text-[11px] font-medium disabled:opacity-55 ${
+                      (selectedColumn.baseboardEnabled !== false) === enVal
+                        ? 'bg-[#FFFFFF] text-[#18181B] shadow-xs'
+                        : 'text-[#57534E]'
+                    }`}
+                  >
+                    {lbl}
+                  </button>
+                ))}
+              </div>
             </div>
             <p className="text-[11px] text-[#8C877E]">Tip: Use Arrow keys to nudge pillar position.</p>
             <div className="border-t border-[#E5E2DC] pt-3">

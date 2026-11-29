@@ -339,7 +339,7 @@ export interface EditorState {
     options?: { kind?: WallKind; thicknessMm?: number; heightMm?: number; select?: boolean },
   ) => Wall | null;
   addRoomRectangle: (cornerA: Point2DMm, cornerB: Point2DMm, kind?: WallKind) => void;
-  updateWall: (wallId: string, patch: { thicknessMm?: number; heightMm?: number; kind?: WallKind; lengthMm?: number; angleDeg?: number; locked?: boolean }) => void;
+  updateWall: (wallId: string, patch: { thicknessMm?: number; heightMm?: number; kind?: WallKind; lengthMm?: number; angleDeg?: number; locked?: boolean; baseboardEnabled?: boolean }) => void;
   moveWallEndpoint: (wallId: string, endpoint: 'start' | 'end', nextPoint: Point2DMm, pushHistory?: boolean) => void;
   deleteWall: (wallId: string) => void;
 
@@ -1127,6 +1127,8 @@ export const useEditorStore = create<EditorState>((set, get) => ({
               : wall.heightMm,
           kind: patch.kind ?? wall.kind,
           locked: patch.locked ?? wall.locked,
+          baseboardEnabled:
+            patch.baseboardEnabled !== undefined ? patch.baseboardEnabled : wall.baseboardEnabled,
         };
 
         // Re-clamp openings on this wall to keep geometry strictly valid.

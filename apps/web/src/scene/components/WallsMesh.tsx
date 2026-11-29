@@ -8,6 +8,7 @@ import {
   detectRooms,
   getEffectiveSlabCutouts,
   getFloorPlacedItems,
+  isPointInRoom,
   snapItemOnHostWall,
   snapPlacedItem,
   wallDirection,
@@ -18,6 +19,7 @@ import {
   type Opening,
   type RoomOverride,
   type SlabCutout,
+  type StructuralColumn,
   type Wall,
   type WallFootprint,
 } from '@house-plan/shared';
@@ -551,6 +553,7 @@ function buildRoomBaseboardSegments(
   heightMm: number,
   walls: Wall[],
   openings: Opening[],
+  columns: StructuralColumn[] = [],
 ): Array<{ cx: number; cy: number; cz: number; lenM: number; rotY: number }> {
   if (heightMm <= 0 || room.polygon.length < 3) return [];
   const segs: Array<{ cx: number; cy: number; cz: number; lenM: number; rotY: number }> = [];
@@ -566,6 +569,7 @@ function buildRoomBaseboardSegments(
     signedArea += a.x * b.z - b.x * a.z;
   }
   const windingSign = signedArea >= 0 ? 1 : -1;
+  const perimeterWallIds = new Set<string>();
 
   for (let i = 0; i < n; i++) {
     const a = room.polygon[i]!;
@@ -601,7 +605,14 @@ function buildRoomBaseboardSegments(
       const overlap = Math.min(Math.max(t0, t1), lenMm) - Math.max(Math.min(t0, t1), 0);
       if (overlap < 60) continue;
 
+      perimeterWallIds.add(w.id);
       maxWallThicknessMm = Math.max(maxWallThicknessMm, w.thicknessMm);
+
+      // If this specific wall has baseboards explicitly disabled, block its span
+      if (w.baseboardEnabled === false) {
+        blockedIntervals.push([Math.min(t0, t1), Math.max(t0, t1)]);
+        continue;
+      }
 
       // Subtract floor-level openings (doors, archways) so baseboards stop at door jambs
       const wUx = wDx / wLen;
@@ -642,6 +653,135 @@ function buildRoomBaseboardSegments(
       });
     }
   }
+
+  // 2. Free-standing / peninsula interior divider walls inside this room (both faces + free end caps)
+  const isEndpointAttached = (pt: { x: number; z: number }, selfId: string): boolean => {
+    for (const other of walls) {
+      if (other.id === selfId) continue;
+      const oDx = other.end.x - other.start.x;
+      const oDz = other.end.z - other.start.z;
+      const oLenSq = oDx * oDx + oDz * oDz;
+      if (oLenSq < 1) continue;
+      const t = Math.max(0, Math.min(1, ((pt.x - other.start.x) * oDx + (pt.z - other.start.z) * oDz) / oLenSq));
+      const projX = other.start.x + t * oDx;
+      const projZ = other.start.z + t * oDz;
+      if (Math.hypot(pt.x - projX, pt.z - projZ) <= other.thicknessMm * 0.5 + 45) {
+        return true;
+      }
+    }
+    return false;
+  };
+
+  for (const w of walls) {
+    if (perimeterWallIds.has(w.id) || w.baseboardEnabled === false) continue;
+    const wDx = w.end.x - w.start.x;
+    const wDz = w.end.z - w.start.z;
+    const wLen = Math.hypot(wDx, wDz);
+    if (wLen < 80) continue;
+
+    const midPt = { x: (w.start.x + w.end.x) * 0.5, z: (w.start.z + w.end.z) * 0.5 };
+    if (!isPointInRoom(midPt, room.polygon)) continue;
+
+    const ux = wDx / wLen;
+    const uz = wDz / wLen;
+    const lnx = -uz;
+    const lnz = ux;
+    const rotY = -Math.atan2(wDz, wDx);
+    const halfThick = w.thicknessMm * 0.5;
+    const faceOffset = halfThick + baseboardDepthMm * 0.5 + 1;
+
+    const blocked: Array<[number, number]> = [];
+    for (const op of openings) {
+      if (op.wallId !== w.id || op.sillHeightMm >= heightMm) continue;
+      blocked.push([op.offsetAlongWallMm - 12, op.offsetAlongWallMm + op.widthMm + 12]);
+    }
+    const startAttached = isEndpointAttached(w.start, w.id);
+    const endAttached = isEndpointAttached(w.end, w.id);
+    const startTrim = startAttached ? halfThick : 0;
+    const endTrim = endAttached ? halfThick : 0;
+    const intervals = subtractIntervals(startTrim, wLen - endTrim, blocked);
+
+    for (const sideSign of [-1, 1] as const) {
+      for (const [segStart, segEnd] of intervals) {
+        const segLen = segEnd - segStart;
+        if (segLen < 40) continue;
+        const midT = (segStart + segEnd) * 0.5;
+        const cx = w.start.x + ux * midT + lnx * sideSign * faceOffset;
+        const cz = w.start.z + uz * midT + lnz * sideSign * faceOffset;
+        segs.push({
+          cx: cx * MM_TO_M,
+          cy: hM * 0.5 + 0.002,
+          cz: cz * MM_TO_M,
+          lenM: segLen * MM_TO_M,
+          rotY,
+        });
+      }
+    }
+
+    // Exposed peninsula end-cap baseboards
+    const capLen = w.thicknessMm + baseboardDepthMm * 2;
+    const capRotY = rotY + Math.PI * 0.5;
+    if (!startAttached) {
+      const capX = w.start.x - ux * (baseboardDepthMm * 0.5 + 1);
+      const capZ = w.start.z - uz * (baseboardDepthMm * 0.5 + 1);
+      segs.push({
+        cx: capX * MM_TO_M,
+        cy: hM * 0.5 + 0.002,
+        cz: capZ * MM_TO_M,
+        lenM: capLen * MM_TO_M,
+        rotY: capRotY,
+      });
+    }
+    if (!endAttached) {
+      const capX = w.end.x + ux * (baseboardDepthMm * 0.5 + 1);
+      const capZ = w.end.z + uz * (baseboardDepthMm * 0.5 + 1);
+      segs.push({
+        cx: capX * MM_TO_M,
+        cy: hM * 0.5 + 0.002,
+        cz: capZ * MM_TO_M,
+        lenM: capLen * MM_TO_M,
+        rotY: capRotY,
+      });
+    }
+  }
+
+  // 3. Structural pillars inside or bordering this room (wrap exposed interior faces)
+  for (const col of columns) {
+    if (col.baseboardEnabled === false) continue;
+    const rad = ((col.rotationDeg ?? 0) * Math.PI) / 180;
+    const cos = Math.cos(rad);
+    const sin = Math.sin(rad);
+    const hw = col.widthMm * 0.5;
+    const hd = col.depthMm * 0.5;
+
+    const localToWorld = (lx: number, lz: number) => ({
+      x: col.position.x + lx * cos + lz * sin,
+      z: col.position.z - lx * sin + lz * cos,
+    });
+
+    const faces = [
+      // +Z and -Z faces (span widthMm)
+      { lx: 0, lz: hd + baseboardDepthMm * 0.5 + 1, checkLz: hd + 35, lenMm: col.widthMm + baseboardDepthMm * 2, rotY: rad },
+      { lx: 0, lz: -(hd + baseboardDepthMm * 0.5 + 1), checkLz: -(hd + 35), lenMm: col.widthMm + baseboardDepthMm * 2, rotY: rad },
+      // +X and -X faces (span depthMm)
+      { lx: hw + baseboardDepthMm * 0.5 + 1, lz: 0, checkLx: hw + 35, lenMm: col.depthMm + baseboardDepthMm * 2, rotY: rad + Math.PI * 0.5 },
+      { lx: -(hw + baseboardDepthMm * 0.5 + 1), lz: 0, checkLx: -(hw + 35), lenMm: col.depthMm + baseboardDepthMm * 2, rotY: rad + Math.PI * 0.5 },
+    ];
+
+    for (const face of faces) {
+      const checkPt = localToWorld(face.checkLx ?? 0, face.checkLz ?? 0);
+      if (!isPointInRoom(checkPt, room.polygon)) continue;
+      const worldPt = localToWorld(face.lx, face.lz);
+      segs.push({
+        cx: worldPt.x * MM_TO_M,
+        cy: hM * 0.5 + 0.002,
+        cz: worldPt.z * MM_TO_M,
+        lenM: face.lenMm * MM_TO_M,
+        rotY: face.rotY,
+      });
+    }
+  }
+
   return segs;
 }
 
@@ -722,7 +862,13 @@ function FloorSlabs({ floor, floorBelow, materialById, ghost }: FloorSlabsProps)
         const mats = roomMaterials[i]!;
         const baseboardSegs =
           !ghost && mats.baseboard && mats.baseboardHeightMm > 0
-            ? buildRoomBaseboardSegments(room, mats.baseboardHeightMm, floor.walls, floor.openings)
+            ? buildRoomBaseboardSegments(
+                room,
+                mats.baseboardHeightMm,
+                floor.walls,
+                floor.openings,
+                floor.columns ?? [],
+              )
             : [];
         return (
           <group key={room.id}>

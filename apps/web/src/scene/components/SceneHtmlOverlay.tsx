@@ -446,7 +446,9 @@ export function SceneHtmlOverlay() {
                   setSelection({ kind: 'item', id: issue.itemIds[0] });
                 }
               }}
-              className={`flex items-center gap-1.5 rounded-full border bg-[#FFFFFF]/96 px-2.5 py-1 text-[11px] font-medium shadow-sm whitespace-nowrap transition-colors ${
+              className={`${
+                issue.kind === 'narrow_walkway' ? 'hidden md:flex' : 'flex'
+              } items-center gap-1.5 rounded-full border bg-[#FFFFFF]/96 px-2.5 py-1 text-[11px] font-medium shadow-sm whitespace-nowrap transition-colors ${
                 isError
                   ? 'border-[#C83232]/40 text-[#C83232] hover:border-[#C83232]'
                   : 'border-[#B45309]/40 text-[#B45309] hover:border-[#B45309]'

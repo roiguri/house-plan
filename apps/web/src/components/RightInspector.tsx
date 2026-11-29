@@ -81,9 +81,11 @@ export function RightInspector() {
 
   const [roomNameDraft, setRoomNameDraft] = useState('');
   const [matchingDoorPhoto, setMatchingDoorPhoto] = useState(false);
+  const [doorAiHint, setDoorAiHint] = useState('');
   const [savingDoorPreset, setSavingDoorPreset] = useState(false);
   const [doorPresetName, setDoorPresetName] = useState('');
   const [matchingWindowPhoto, setMatchingWindowPhoto] = useState(false);
+  const [windowAiHint, setWindowAiHint] = useState('');
   const [savingWindowPreset, setSavingWindowPreset] = useState(false);
   const [windowPresetName, setWindowPresetName] = useState('');
   const doorPresets = useEditorStore((s) => s.doorPresets);
@@ -923,46 +925,59 @@ export function RightInspector() {
                   </div>
                 </div>
 
-                <label
-                  className={`flex w-full cursor-pointer items-center justify-center gap-1.5 rounded-lg border border-[#2F5FD0]/35 bg-[#EDF2FA] py-1.5 text-[12px] font-semibold text-[#2F5FD0] transition-colors hover:bg-[#DCE7FD] ${
-                    isLocked || matchingDoorPhoto ? 'pointer-events-none opacity-55' : ''
-                  }`}
-                >
-                  {matchingDoorPhoto ? (
-                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                  ) : (
-                    <Camera className="h-3.5 w-3.5" />
-                  )}
-                  <span>{matchingDoorPhoto ? 'Matching door from photo…' : 'AI Match Door from Photo'}</span>
+                <div className="space-y-1.5">
                   <input
-                    type="file"
-                    accept="image/*"
+                    type="text"
                     disabled={isLocked || matchingDoorPhoto}
-                    className="hidden"
-                    onChange={async (e) => {
-                      const file = e.target.files?.[0];
-                      e.target.value = '';
-                      if (!file) return;
-                      setMatchingDoorPhoto(true);
-                      try {
-                        const uploaded = await apiClient.uploadPhoto(file, file.name || 'door.jpg');
-                        const match = await apiClient.matchDoorFromPhoto({ photoUrl: uploaded.url });
-                        updateOpening(selectedOpening.id, {
-                          doorStyle: match.doorStyle,
-                          doorPanelStyle: match.doorPanelStyle,
-                          leafColorHex: match.leafColorHex,
-                          frameColorHex: match.frameColorHex,
-                          handleFinish: match.handleFinish,
-                        });
-                        pushToast('success', match.reasoning ?? 'Matched door style and colors from photo!');
-                      } catch (err) {
-                        pushToast('error', err instanceof Error ? err.message : 'Door photo match failed.');
-                      } finally {
-                        setMatchingDoorPhoto(false);
-                      }
-                    }}
+                    value={doorAiHint}
+                    onChange={(e) => setDoorAiHint(e.target.value)}
+                    placeholder="Optional AI hint (e.g. single framed, matte black handle)"
+                    className="w-full rounded-md border border-[#E5E2DC] bg-[#FFFFFF] px-2 py-1 text-[11px] text-[#18181B] placeholder:text-[#8C877E] focus:border-[#2F5FD0] focus:outline-none disabled:opacity-55"
                   />
-                </label>
+                  <label
+                    className={`flex w-full cursor-pointer items-center justify-center gap-1.5 rounded-lg border border-[#2F5FD0]/35 bg-[#EDF2FA] py-1.5 text-[12px] font-semibold text-[#2F5FD0] transition-colors hover:bg-[#DCE7FD] ${
+                      isLocked || matchingDoorPhoto ? 'pointer-events-none opacity-55' : ''
+                    }`}
+                  >
+                    {matchingDoorPhoto ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <Camera className="h-3.5 w-3.5" />
+                    )}
+                    <span>{matchingDoorPhoto ? 'Matching door from photo…' : 'AI Match Door from Photo'}</span>
+                    <input
+                      type="file"
+                      accept="image/*"
+                      disabled={isLocked || matchingDoorPhoto}
+                      className="hidden"
+                      onChange={async (e) => {
+                        const file = e.target.files?.[0];
+                        e.target.value = '';
+                        if (!file) return;
+                        setMatchingDoorPhoto(true);
+                        try {
+                          const uploaded = await apiClient.uploadPhoto(file, file.name || 'door.jpg');
+                          const match = await apiClient.matchDoorFromPhoto({
+                            photoUrl: uploaded.url,
+                            hintText: doorAiHint.trim() || undefined,
+                          });
+                          updateOpening(selectedOpening.id, {
+                            doorStyle: match.doorStyle,
+                            doorPanelStyle: match.doorPanelStyle,
+                            leafColorHex: match.leafColorHex,
+                            frameColorHex: match.frameColorHex,
+                            handleFinish: match.handleFinish,
+                          });
+                          pushToast('success', match.reasoning ?? 'Matched door style and colors from photo!');
+                        } catch (err) {
+                          pushToast('error', err instanceof Error ? err.message : 'Door photo match failed.');
+                        } finally {
+                          setMatchingDoorPhoto(false);
+                        }
+                      }}
+                    />
+                  </label>
+                </div>
 
                 {/* My Doors (Reusable Saved Presets) */}
                 <div className="space-y-2 border-t border-[#E5E2DC] pt-3">
@@ -1172,9 +1187,9 @@ export function RightInspector() {
                 )}
 
                 {selectedOpening.windowStyle === 'casement' && (
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-[12px] font-medium text-[#57534E]">Leaves</span>
-                    <div className="flex items-center gap-1.5">
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[12px] font-medium text-[#57534E]">Leaves</span>
                       <div className="flex rounded-md border border-[#E5E2DC] bg-[#F7F6F3] p-0.5">
                         {([1, 2] as const).map((cnt) => {
                           const active = (selectedOpening.windowPanelCount ?? 1) === cnt;
@@ -1186,7 +1201,7 @@ export function RightInspector() {
                               onClick={() =>
                                 updateOpening(selectedOpening.id, { windowPanelCount: cnt })
                               }
-                              className={`rounded px-2 py-0.5 text-[11px] font-medium disabled:opacity-55 ${
+                              className={`rounded px-2.5 py-0.5 text-[11px] font-medium disabled:opacity-55 ${
                                 active
                                   ? 'bg-[#FFFFFF] text-[#18181B] shadow-xs'
                                   : 'text-[#57534E]'
@@ -1197,6 +1212,8 @@ export function RightInspector() {
                           );
                         })}
                       </div>
+                    </div>
+                    <div className="grid grid-cols-2 gap-1.5">
                       {(selectedOpening.windowPanelCount ?? 1) === 1 && (
                         <button
                           type="button"
@@ -1206,12 +1223,28 @@ export function RightInspector() {
                               hingeSide: selectedOpening.hingeSide === 'left' ? 'right' : 'left',
                             })
                           }
-                          title="Flip hinge side"
-                          className="rounded-md border border-[#E5E2DC] bg-[#F7F6F3] p-1 text-[#18181B] hover:bg-[#EFECE6] disabled:opacity-45"
+                          className="flex items-center justify-center gap-1 rounded-lg border border-[#E5E2DC] bg-[#F7F6F3] px-2 py-1 text-[11.5px] font-medium text-[#18181B] hover:bg-[#EFECE6] disabled:opacity-55"
                         >
                           <FlipHorizontal className="h-3.5 w-3.5" />
+                          Flip Hinge
                         </button>
                       )}
+                      <button
+                        type="button"
+                        disabled={isLocked}
+                        onClick={() =>
+                          updateOpening(selectedOpening.id, {
+                            swingDirection:
+                              selectedOpening.swingDirection === 'inward' ? 'outward' : 'inward',
+                          })
+                        }
+                        className={`flex items-center justify-center gap-1 rounded-lg border border-[#E5E2DC] bg-[#F7F6F3] px-2 py-1 text-[11.5px] font-medium text-[#18181B] hover:bg-[#EFECE6] disabled:opacity-55 ${
+                          (selectedOpening.windowPanelCount ?? 1) === 2 ? 'col-span-2' : ''
+                        }`}
+                      >
+                        <FlipVertical className="h-3.5 w-3.5" />
+                        Swing: {selectedOpening.swingDirection === 'inward' ? 'Inward' : 'Outward'}
+                      </button>
                     </div>
                   </div>
                 )}
@@ -1511,65 +1544,76 @@ export function RightInspector() {
                   )}
                 </div>
 
-                <label
-                  className={`flex w-full cursor-pointer items-center justify-center gap-1.5 rounded-lg border border-[#2F5FD0]/35 bg-[#EDF2FA] py-1.5 text-[12px] font-semibold text-[#2F5FD0] transition-colors hover:bg-[#DCE7FD] ${
-                    isLocked || matchingWindowPhoto ? 'pointer-events-none opacity-55' : ''
-                  }`}
-                >
-                  {matchingWindowPhoto ? (
-                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                  ) : (
-                    <Camera className="h-3.5 w-3.5" />
-                  )}
-                  <span>
-                    {matchingWindowPhoto ? 'Matching window from photo…' : 'AI Match Window from Photo'}
-                  </span>
+                <div className="space-y-1.5">
                   <input
-                    type="file"
-                    accept="image/*"
+                    type="text"
                     disabled={isLocked || matchingWindowPhoto}
-                    className="hidden"
-                    onChange={async (e) => {
-                      const file = e.target.files?.[0];
-                      e.target.value = '';
-                      if (!file) return;
-                      setMatchingWindowPhoto(true);
-                      try {
-                        const uploaded = await apiClient.uploadPhoto(file, file.name || 'window.jpg');
-                        const match = await apiClient.matchWindowFromPhoto({
-                          photoUrl: uploaded.url,
-                        });
-                        updateOpening(selectedOpening.id, {
-                          windowStyle: match.windowStyle,
-                          windowPanelCount: match.windowPanelCount,
-                          windowMullionStyle: match.windowMullionStyle,
-                          windowGlassType: match.windowGlassType,
-                          frameColorHex: match.frameColorHex,
-                          sillColorHex: match.sillColorHex ?? selectedOpening.sillColorHex,
-                          frameThicknessMm:
-                            match.frameThicknessMm ?? selectedOpening.frameThicknessMm,
-                          windowCoveringType:
-                            match.windowCoveringType ?? selectedOpening.windowCoveringType,
-                          windowCoveringOpenPct:
-                            match.windowCoveringOpenPct ?? selectedOpening.windowCoveringOpenPct,
-                          windowCoveringColorHex:
-                            match.windowCoveringColorHex ?? selectedOpening.windowCoveringColorHex,
-                        });
-                        pushToast(
-                          'success',
-                          match.reasoning ?? 'Matched window style and frame from photo!',
-                        );
-                      } catch (err) {
-                        pushToast(
-                          'error',
-                          err instanceof Error ? err.message : 'Window photo match failed.',
-                        );
-                      } finally {
-                        setMatchingWindowPhoto(false);
-                      }
-                    }}
+                    value={windowAiHint}
+                    onChange={(e) => setWindowAiHint(e.target.value)}
+                    placeholder="Optional AI hint (e.g. single swing, 3-panel slider, frosted)"
+                    className="w-full rounded-md border border-[#E5E2DC] bg-[#FFFFFF] px-2 py-1 text-[11px] text-[#18181B] placeholder:text-[#8C877E] focus:border-[#2F5FD0] focus:outline-none disabled:opacity-55"
                   />
-                </label>
+                  <label
+                    className={`flex w-full cursor-pointer items-center justify-center gap-1.5 rounded-lg border border-[#2F5FD0]/35 bg-[#EDF2FA] py-1.5 text-[12px] font-semibold text-[#2F5FD0] transition-colors hover:bg-[#DCE7FD] ${
+                      isLocked || matchingWindowPhoto ? 'pointer-events-none opacity-55' : ''
+                    }`}
+                  >
+                    {matchingWindowPhoto ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <Camera className="h-3.5 w-3.5" />
+                    )}
+                    <span>
+                      {matchingWindowPhoto ? 'Matching window from photo…' : 'AI Match Window from Photo'}
+                    </span>
+                    <input
+                      type="file"
+                      accept="image/*"
+                      disabled={isLocked || matchingWindowPhoto}
+                      className="hidden"
+                      onChange={async (e) => {
+                        const file = e.target.files?.[0];
+                        e.target.value = '';
+                        if (!file) return;
+                        setMatchingWindowPhoto(true);
+                        try {
+                          const uploaded = await apiClient.uploadPhoto(file, file.name || 'window.jpg');
+                          const match = await apiClient.matchWindowFromPhoto({
+                            photoUrl: uploaded.url,
+                            hintText: windowAiHint.trim() || undefined,
+                          });
+                          updateOpening(selectedOpening.id, {
+                            windowStyle: match.windowStyle,
+                            windowPanelCount: match.windowPanelCount,
+                            windowMullionStyle: match.windowMullionStyle,
+                            windowGlassType: match.windowGlassType,
+                            frameColorHex: match.frameColorHex,
+                            sillColorHex: match.sillColorHex ?? selectedOpening.sillColorHex,
+                            frameThicknessMm:
+                              match.frameThicknessMm ?? selectedOpening.frameThicknessMm,
+                            windowCoveringType:
+                              match.windowCoveringType ?? selectedOpening.windowCoveringType,
+                            windowCoveringOpenPct:
+                              match.windowCoveringOpenPct ?? selectedOpening.windowCoveringOpenPct,
+                            windowCoveringColorHex:
+                              match.windowCoveringColorHex ?? selectedOpening.windowCoveringColorHex,
+                          });
+                          pushToast(
+                            'success',
+                            match.reasoning ?? 'Matched window style and frame from photo!',
+                          );
+                        } catch (err) {
+                          pushToast(
+                            'error',
+                            err instanceof Error ? err.message : 'Window photo match failed.',
+                          );
+                        } finally {
+                          setMatchingWindowPhoto(false);
+                        }
+                      }}
+                    />
+                  </label>
+                </div>
 
                 {/* My Windows (Reusable Saved Presets) */}
                 <div className="space-y-2 border-t border-[#E5E2DC] pt-3">

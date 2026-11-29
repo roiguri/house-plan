@@ -1600,6 +1600,7 @@ async function pollFalImageTo3D(
 export async function matchDoorFromPhoto(input: {
   imageBuffer?: Buffer;
   mimeType?: string;
+  hintText?: string;
 }): Promise<DoorMatchProposal> {
   const status = getAiProvidersStatus();
   if (!status.geminiConfigured || !input.imageBuffer) {
@@ -1614,6 +1615,10 @@ export async function matchDoorFromPhoto(input: {
     });
   }
 
+  const hintBlock = input.hintText?.trim()
+    ? `\nIMPORTANT USER HINT (strictly prioritize this over visual guesswork): "${input.hintText.trim()}"`
+    : '';
+
   const prompt = `Analyze this photo of an interior or closet door. Return strictly valid JSON matching:
 {
   "doorStyle": "single" | "double" | "sliding",
@@ -1627,7 +1632,7 @@ export async function matchDoorFromPhoto(input: {
 }
 Rules:
 - Use "double" for twin hinged doors (like hallway closets or French doors), "sliding" for track/bypass sliding doors, and "single" for standard 1-leaf doors.
-- Use "louvered" for slatted vent doors, "glass" for doors with glass panes, "framed" for shaker/recessed panel doors, and "flush" for smooth flat modern doors.`;
+- Use "louvered" for slatted vent doors, "glass" for doors with glass panes, "framed" for shaker/recessed panel doors, and "flush" for smooth flat modern doors.${hintBlock}`;
 
   const raw = await callGeminiJson(prompt, {
     buffer: input.imageBuffer,
@@ -1663,6 +1668,7 @@ Rules:
 export async function matchWindowFromPhoto(input: {
   imageBuffer?: Buffer;
   mimeType?: string;
+  hintText?: string;
 }): Promise<WindowMatchProposal> {
   const status = getAiProvidersStatus();
   if (!status.geminiConfigured || !input.imageBuffer) {
@@ -1682,6 +1688,10 @@ export async function matchWindowFromPhoto(input: {
     });
   }
 
+  const hintBlock = input.hintText?.trim()
+    ? `\nIMPORTANT USER HINT (strictly prioritize this over visual guesswork — e.g. if the user says "swing" or "casement" or "single swing", use "casement" and windowPanelCount: 1): "${input.hintText.trim()}"`
+    : '';
+
   const prompt = `Analyze this photo of an architectural window (including any built-in exterior/recessed roller shutter). Return strictly valid JSON matching:
 {
   "windowStyle": "fixed" | "sliding" | "casement" | "awning",
@@ -1700,7 +1710,7 @@ Rules:
 - Use "sliding" for horizontal track sliding windows (with windowPanelCount 2, 3, or 4), "casement" for side-hinged swing windows (1 or 2), "awning" for top/bottom tilt-open windows, and "fixed" for non-opening picture windows.
 - Use "frosted" for translucent/privacy bathroom glass, "tinted" for dark/solar glass, and "clear" for normal transparent glass.
 - Use "grid" for French/Georgian divided-lite bars, "center" for a single cross/center bar, and "none" for clean uninterrupted glass panes.
-- Use "roller_shutter" if an exterior/recessed horizontal aluminum roll-down shutter (tris) or top shutter box is present; otherwise use "none" (ignore curtains or interior blinds).`;
+- Use "roller_shutter" if an exterior/recessed horizontal aluminum roll-down shutter (tris) or top shutter box is present; otherwise use "none" (ignore curtains or interior blinds).${hintBlock}`;
 
   const raw = await callGeminiJson(prompt, {
     buffer: input.imageBuffer,

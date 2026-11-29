@@ -245,7 +245,11 @@ export function registerAiRoutes(
     }
     const { imageBuffer, mimeType } = await resolveVisionImagePayload(assetsDir, parsed.data);
     try {
-      const proposal = await matchDoorFromPhoto({ imageBuffer, mimeType });
+      const proposal = await matchDoorFromPhoto({
+        imageBuffer,
+        mimeType,
+        hintText: parsed.data.hintText,
+      });
       return proposal;
     } catch (err) {
       return reply.code(502).send({
@@ -264,7 +268,11 @@ export function registerAiRoutes(
     }
     const { imageBuffer, mimeType } = await resolveVisionImagePayload(assetsDir, parsed.data);
     try {
-      const proposal = await matchWindowFromPhoto({ imageBuffer, mimeType });
+      const proposal = await matchWindowFromPhoto({
+        imageBuffer,
+        mimeType,
+        hintText: parsed.data.hintText,
+      });
       return proposal;
     } catch (err) {
       return reply.code(502).send({

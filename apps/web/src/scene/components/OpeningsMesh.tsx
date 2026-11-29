@@ -511,16 +511,22 @@ function SingleOpeningMesh({
         : winSlideRightEdgeX;
 
   const casementOpenRad = (62 * Math.PI) / 180;
-  const targetWinCasementLeftRotY = isWindowOpen ? casementOpenRad : 0;
-  const targetWinCasementRightRotY = isWindowOpen ? Math.PI - casementOpenRad : Math.PI;
+  const winSwingSign = opening.swingDirection === 'inward' ? 1 : -1;
+  const winCasementHingeZ = winSwingSign * (thicknessM * 0.25);
+  const targetWinCasementLeftRotY = isWindowOpen
+    ? winSwingSign > 0
+      ? -casementOpenRad
+      : casementOpenRad
+    : 0;
+  const targetWinCasementRightRotY = isWindowOpen
+    ? winSwingSign > 0
+      ? Math.PI + casementOpenRad
+      : Math.PI - casementOpenRad
+    : Math.PI;
   const targetWinSingleCasementRotY =
     opening.hingeSide === 'right'
-      ? isWindowOpen
-        ? Math.PI - casementOpenRad
-        : Math.PI
-      : isWindowOpen
-        ? casementOpenRad
-        : 0;
+      ? targetWinCasementRightRotY
+      : targetWinCasementLeftRotY;
   const targetWinAwningRotX = isWindowOpen ? -(34 * Math.PI) / 180 : 0;
 
   // inward swings toward +Z local (-leftNormal); outward swings toward -Z local
@@ -1345,7 +1351,7 @@ function SingleOpeningMesh({
           {windowPanelCount === 1 ? (
             <group
               ref={winCasementLeftRef}
-              position={[opening.hingeSide === 'right' ? rightHingeX : leftHingeX, windowCenterY, -thicknessM * 0.2]}
+              position={[opening.hingeSide === 'right' ? rightHingeX : leftHingeX, windowCenterY, winCasementHingeZ]}
               rotation={[0, targetWinSingleCasementRotY, 0]}
             >
               <group position={[innerWidthM * 0.5, 0, 0]}>
@@ -1369,7 +1375,7 @@ function SingleOpeningMesh({
             <>
               <group
                 ref={winCasementLeftRef}
-                position={[leftHingeX, windowCenterY, -thicknessM * 0.2]}
+                position={[leftHingeX, windowCenterY, winCasementHingeZ]}
                 rotation={[0, targetWinCasementLeftRotY, 0]}
               >
                 <group position={[halfLeafSpan * 0.5, 0, 0]}>
@@ -1391,7 +1397,7 @@ function SingleOpeningMesh({
               </group>
               <group
                 ref={winCasementRightRef}
-                position={[rightHingeX, windowCenterY, -thicknessM * 0.2]}
+                position={[rightHingeX, windowCenterY, winCasementHingeZ]}
                 rotation={[0, targetWinCasementRightRotY, 0]}
               >
                 <group position={[halfLeafSpan * 0.5, 0, 0]}>

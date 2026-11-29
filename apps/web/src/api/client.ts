@@ -261,6 +261,7 @@ export const apiClient = {
     photoUrl?: string;
     imageBase64?: string;
     mimeType?: string;
+    hintText?: string;
   }): Promise<DoorMatchProposal> {
     return requestJson<DoorMatchProposal>('/api/ai/match-door', {
       method: 'POST',
@@ -273,6 +274,7 @@ export const apiClient = {
     photoUrl?: string;
     imageBase64?: string;
     mimeType?: string;
+    hintText?: string;
   }): Promise<WindowMatchProposal> {
     return requestJson<WindowMatchProposal>('/api/ai/match-window', {
       method: 'POST',

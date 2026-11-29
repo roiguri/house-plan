@@ -95,9 +95,11 @@ export function Mobile3DViewer({ projectId, onBack }: Mobile3DViewerProps) {
   const [catalogScope, setCatalogScope] = useState<'all' | 'mine' | 'general'>('mine');
   const [confirmDeleteCatalogId, setConfirmDeleteCatalogId] = useState<string | null>(null);
   const [matchingDoorPhoto, setMatchingDoorPhoto] = useState(false);
+  const [doorAiHint, setDoorAiHint] = useState('');
   const [savingDoorPreset, setSavingDoorPreset] = useState(false);
   const [doorPresetName, setDoorPresetName] = useState('');
   const [matchingWindowPhoto, setMatchingWindowPhoto] = useState(false);
+  const [windowAiHint, setWindowAiHint] = useState('');
   const [savingWindowPreset, setSavingWindowPreset] = useState(false);
   const [windowPresetName, setWindowPresetName] = useState('');
   const [dimW, setDimW] = useState('');
@@ -309,7 +311,10 @@ export function Mobile3DViewer({ projectId, onBack }: Mobile3DViewerProps) {
     setMatchingWindowPhoto(true);
     try {
       const uploaded = await apiClient.uploadPhoto(file, file.name || 'mobile-window.jpg');
-      const match = await apiClient.matchWindowFromPhoto({ photoUrl: uploaded.url });
+      const match = await apiClient.matchWindowFromPhoto({
+        photoUrl: uploaded.url,
+        hintText: windowAiHint.trim() || undefined,
+      });
       updateOpening(selectedOpening.id, {
         windowStyle: match.windowStyle,
         windowPanelCount: match.windowPanelCount,
@@ -339,7 +344,10 @@ export function Mobile3DViewer({ projectId, onBack }: Mobile3DViewerProps) {
     setMatchingDoorPhoto(true);
     try {
       const uploaded = await apiClient.uploadPhoto(file, file.name || 'mobile-door.jpg');
-      const match = await apiClient.matchDoorFromPhoto({ photoUrl: uploaded.url });
+      const match = await apiClient.matchDoorFromPhoto({
+        photoUrl: uploaded.url,
+        hintText: doorAiHint.trim() || undefined,
+      });
       updateOpening(selectedOpening.id, {
         doorStyle: match.doorStyle,
         doorPanelStyle: match.doorPanelStyle,
@@ -1149,6 +1157,14 @@ export function Mobile3DViewer({ projectId, onBack }: Mobile3DViewerProps) {
                       ))}
                     </div>
 
+                    <input
+                      type="text"
+                      value={doorAiHint}
+                      onChange={(e) => setDoorAiHint(e.target.value)}
+                      placeholder="Optional AI hint (e.g. single framed, black handle)"
+                      className="w-full rounded-md border border-[#E5E2DC] bg-white px-2 py-1 text-[11px] text-[#18181B] placeholder:text-[#8C877E] focus:border-[#2F5FD0] focus:outline-none"
+                    />
+
                     <div className="grid grid-cols-2 gap-1.5">
                       <label
                         className={`flex cursor-pointer items-center justify-center gap-1.5 rounded-lg bg-[#2F5FD0] py-2 text-[11.5px] font-semibold text-white ${
@@ -1417,6 +1433,60 @@ export function Mobile3DViewer({ projectId, onBack }: Mobile3DViewerProps) {
                       </div>
                     )}
 
+                    {selectedOpening.windowStyle === 'casement' && (
+                      <div className="space-y-1.5">
+                        <div className="grid grid-cols-2 gap-1 rounded-lg bg-[#EFECE6] p-0.5 text-[11px]">
+                          {([1, 2] as const).map((cnt) => (
+                            <button
+                              key={cnt}
+                              type="button"
+                              onClick={() =>
+                                updateOpening(selectedOpening.id, { windowPanelCount: cnt })
+                              }
+                              className={`rounded-md py-1 font-semibold ${
+                                (selectedOpening.windowPanelCount ?? 1) === cnt
+                                  ? 'bg-white text-[#18181B] shadow-xs'
+                                  : 'text-[#57534E]'
+                              }`}
+                            >
+                              {cnt === 1 ? 'Single (1)' : 'Double (2)'}
+                            </button>
+                          ))}
+                        </div>
+                        <div className="grid grid-cols-2 gap-1 text-[11px]">
+                          {(selectedOpening.windowPanelCount ?? 1) === 1 && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                updateOpening(selectedOpening.id, {
+                                  hingeSide: selectedOpening.hingeSide === 'left' ? 'right' : 'left',
+                                })
+                              }
+                              className="rounded-md border border-[#E5E2DC] bg-[#F7F6F3] py-1 font-semibold text-[#18181B]"
+                            >
+                              Flip Hinge
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() =>
+                              updateOpening(selectedOpening.id, {
+                                swingDirection:
+                                  selectedOpening.swingDirection === 'inward'
+                                    ? 'outward'
+                                    : 'inward',
+                              })
+                            }
+                            className={`rounded-md border border-[#E5E2DC] bg-[#F7F6F3] py-1 font-semibold text-[#2F5FD0] ${
+                              (selectedOpening.windowPanelCount ?? 1) === 2 ? 'col-span-2' : ''
+                            }`}
+                          >
+                            Swing: {selectedOpening.swingDirection === 'inward' ? 'Inward' : 'Outward'}
+                          </button>
+                        </div>
+                      </div>
+                    )}
+
                     <div className="grid grid-cols-3 gap-1 rounded-lg bg-[#EFECE6] p-0.5 text-[10.5px]">
                       {(
                         [
@@ -1471,6 +1541,14 @@ export function Mobile3DViewer({ projectId, onBack }: Mobile3DViewerProps) {
                         </button>
                       ))}
                     </div>
+
+                    <input
+                      type="text"
+                      value={windowAiHint}
+                      onChange={(e) => setWindowAiHint(e.target.value)}
+                      placeholder="Optional AI hint (e.g. single swing, frosted glass)"
+                      className="w-full rounded-md border border-[#E5E2DC] bg-white px-2 py-1 text-[11px] text-[#18181B] placeholder:text-[#8C877E] focus:border-[#2F5FD0] focus:outline-none"
+                    />
 
                     <div className="grid grid-cols-2 gap-1.5">
                       <label

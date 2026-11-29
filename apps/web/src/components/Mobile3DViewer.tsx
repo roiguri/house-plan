@@ -4,12 +4,14 @@ import {
   ArrowLeft,
   ArrowRight,
   ArrowUp,
+  Camera,
   ChevronLeft,
   Copy,
   Eye,
   ExternalLink,
   Focus,
   Layers,
+  Loader2,
   Lock,
   Maximize2,
   Pencil,
@@ -33,6 +35,7 @@ import {
   getFloorPlacedItems,
 } from '@house-plan/shared';
 import { StudioCanvas } from '../scene/components/StudioCanvas';
+import { apiClient } from '../api/client';
 import { useEditorStore } from '../store/useEditorStore';
 import { CatalogThumbnail } from './CatalogThumbnail';
 
@@ -69,6 +72,8 @@ export function Mobile3DViewer({ projectId, onBack }: Mobile3DViewerProps) {
   const deletePlacedItem = useEditorStore((s) => s.deletePlacedItem);
   const deleteCatalogItem = useEditorStore((s) => s.deleteCatalogItem);
   const updatePlacedItem = useEditorStore((s) => s.updatePlacedItem);
+  const updateOpening = useEditorStore((s) => s.updateOpening);
+  const pushToast = useEditorStore((s) => s.pushToast);
   const nudgeSelectedItem = useEditorStore((s) => s.nudgeSelectedItem);
   const undo = useEditorStore((s) => s.undo);
   const redo = useEditorStore((s) => s.redo);
@@ -80,6 +85,7 @@ export function Mobile3DViewer({ projectId, onBack }: Mobile3DViewerProps) {
   const [catalogQuery, setCatalogQuery] = useState('');
   const [catalogScope, setCatalogScope] = useState<'all' | 'mine' | 'general'>('mine');
   const [confirmDeleteCatalogId, setConfirmDeleteCatalogId] = useState<string | null>(null);
+  const [matchingDoorPhoto, setMatchingDoorPhoto] = useState(false);
   const [dimW, setDimW] = useState('');
   const [dimD, setDimD] = useState('');
   const [dimH, setDimH] = useState('');
@@ -155,6 +161,33 @@ export function Mobile3DViewer({ projectId, onBack }: Mobile3DViewerProps) {
     activeFloor && selection?.kind === 'mep'
       ? (activeFloor.mepPoints ?? []).find((m) => m.id === selection.id) ?? null
       : null;
+  const selectedOpening =
+    activeFloor && selection?.kind === 'opening'
+      ? activeFloor.openings.find((o) => o.id === selection.id) ?? null
+      : null;
+
+  const handleMobileMatchDoorFile = async (file: File) => {
+    if (!selectedOpening || selectedOpening.kind !== 'door' || selectedOpening.locked || matchingDoorPhoto) {
+      return;
+    }
+    setMatchingDoorPhoto(true);
+    try {
+      const uploaded = await apiClient.uploadPhoto(file, file.name || 'mobile-door.jpg');
+      const match = await apiClient.matchDoorFromPhoto({ photoUrl: uploaded.url });
+      updateOpening(selectedOpening.id, {
+        doorStyle: match.doorStyle,
+        doorPanelStyle: match.doorPanelStyle,
+        leafColorHex: match.leafColorHex,
+        frameColorHex: match.frameColorHex,
+        handleFinish: match.handleFinish,
+      });
+      pushToast('success', match.reasoning ?? 'Matched door from photo!');
+    } catch (err) {
+      pushToast('error', err instanceof Error ? err.message : 'Door photo match failed.');
+    } finally {
+      setMatchingDoorPhoto(false);
+    }
+  };
 
   const placingItem = placingCatalogItemId
     ? catalogItems.find((c) => c.id === placingCatalogItemId) ?? null
@@ -436,15 +469,25 @@ export function Mobile3DViewer({ projectId, onBack }: Mobile3DViewerProps) {
         )}
 
         {/* Mobile Selection Bottom Sheet (View Info + Edit Controls when in Edit Mode) */}
-        {(selectedRoom || selectedItem || selectedMep) && !catalogOpen && !placingItem && (
+        {(selectedRoom || selectedItem || selectedOpening || selectedMep) && !catalogOpen && !placingItem && (
           <div className="pointer-events-auto absolute right-3 bottom-16 left-3 z-30 rounded-2xl border border-[#E5E2DC] bg-[#FFFFFF]/97 p-3.5 shadow-lg backdrop-blur-xs">
             <div className="flex items-start justify-between gap-2">
               <div className="min-w-0">
                 <div className="text-[10px] font-semibold uppercase tracking-wider text-[#8C877E]">
-                  {selectedRoom ? 'Room Info' : selectedItem ? 'Item Details' : 'MEP Point'}
+                  {selectedRoom
+                    ? 'Room Info'
+                    : selectedItem
+                      ? 'Item Details'
+                      : selectedOpening
+                        ? `${selectedOpening.kind} Details`
+                        : 'MEP Point'}
                 </div>
-                <div className="truncate text-[14px] font-semibold text-[#18181B]">
-                  {selectedRoom?.name ?? selectedItem?.name ?? selectedMep?.label}
+                <div className="truncate text-[14px] font-semibold capitalize text-[#18181B]">
+                  {selectedRoom?.name ??
+                    selectedItem?.name ??
+                    (selectedOpening
+                      ? `${selectedOpening.doorStyle ?? 'single'} ${selectedOpening.kind}`
+                      : selectedMep?.label)}
                 </div>
               </div>
               <button
@@ -672,6 +715,117 @@ export function Mobile3DViewer({ projectId, onBack }: Mobile3DViewerProps) {
                         </div>
                       </div>
                     )}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {selectedOpening && (
+              <div className="mt-2 space-y-2 text-[12px] text-[#57534E]">
+                <div className="flex items-center justify-between font-mono tabular-nums text-[#18181B]">
+                  <span>
+                    {formatLength(selectedOpening.widthMm, unit)} × {formatLength(selectedOpening.heightMm, unit)}
+                  </span>
+                  {selectedOpening.kind === 'door' && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        updateOpening(selectedOpening.id, {
+                          isOpen: selectedOpening.isOpen === false,
+                        })
+                      }
+                      className="rounded-md border border-[#E5E2DC] bg-[#F7F6F3] px-2.5 py-1 font-sans text-[11px] font-semibold text-[#18181B]"
+                    >
+                      {selectedOpening.isOpen === false ? 'Open Door' : 'Close Door'}
+                    </button>
+                  )}
+                </div>
+
+                {editMode && selectedOpening.kind === 'door' && !selectedOpening.locked && (
+                  <div className="space-y-2 border-t border-[#E5E2DC] pt-2">
+                    <div className="grid grid-cols-3 gap-1 rounded-lg bg-[#EFECE6] p-0.5 text-[11px]">
+                      {(['single', 'double', 'sliding'] as const).map((st) => (
+                        <button
+                          key={st}
+                          type="button"
+                          onClick={() => updateOpening(selectedOpening.id, { doorStyle: st })}
+                          className={`rounded-md py-1 font-semibold capitalize ${
+                            (selectedOpening.doorStyle ?? 'single') === st
+                              ? 'bg-white text-[#18181B] shadow-xs'
+                              : 'text-[#57534E]'
+                          }`}
+                        >
+                          {st}
+                        </button>
+                      ))}
+                    </div>
+
+                    <div className="grid grid-cols-4 gap-1 rounded-lg bg-[#EFECE6] p-0.5 text-[10.5px]">
+                      {(
+                        [
+                          ['flush', 'Flush'],
+                          ['framed', 'Framed'],
+                          ['glass', 'Glass'],
+                          ['louvered', 'Louver'],
+                        ] as const
+                      ).map(([pId, pLbl]) => (
+                        <button
+                          key={pId}
+                          type="button"
+                          onClick={() => updateOpening(selectedOpening.id, { doorPanelStyle: pId })}
+                          className={`rounded-md py-1 font-semibold ${
+                            (selectedOpening.doorPanelStyle ?? 'flush') === pId
+                              ? 'bg-white text-[#18181B] shadow-xs'
+                              : 'text-[#57534E]'
+                          }`}
+                        >
+                          {pLbl}
+                        </button>
+                      ))}
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-1.5">
+                      <label
+                        className={`flex cursor-pointer items-center justify-center gap-1.5 rounded-lg bg-[#2F5FD0] py-2 text-[11.5px] font-semibold text-white ${
+                          matchingDoorPhoto ? 'pointer-events-none opacity-60' : ''
+                        }`}
+                      >
+                        {matchingDoorPhoto ? (
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        ) : (
+                          <Camera className="h-3.5 w-3.5" />
+                        )}
+                        <span>{matchingDoorPhoto ? 'Matching…' : 'Snap Door'}</span>
+                        <input
+                          type="file"
+                          accept="image/*"
+                          capture="environment"
+                          className="hidden"
+                          onChange={(e) => {
+                            const f = e.target.files?.[0];
+                            e.target.value = '';
+                            if (f) void handleMobileMatchDoorFile(f);
+                          }}
+                        />
+                      </label>
+                      <label
+                        className={`flex cursor-pointer items-center justify-center gap-1 rounded-lg border border-[#2F5FD0]/35 bg-[#EDF2FA] py-2 text-[11.5px] font-semibold text-[#2F5FD0] ${
+                          matchingDoorPhoto ? 'pointer-events-none opacity-60' : ''
+                        }`}
+                      >
+                        <span>Gallery Match</span>
+                        <input
+                          type="file"
+                          accept="image/*"
+                          className="hidden"
+                          onChange={(e) => {
+                            const f = e.target.files?.[0];
+                            e.target.value = '';
+                            if (f) void handleMobileMatchDoorFile(f);
+                          }}
+                        />
+                      </label>
+                    </div>
                   </div>
                 )}
               </div>

@@ -141,7 +141,9 @@ export function SceneHtmlOverlay() {
   const [drawBadge, setDrawBadge] = useState<LiveDrawBadgeState | null>(null);
   const [editingCalloutId, setEditingCalloutId] = useState<string | null>(null);
   const [calloutDraft, setCalloutDraft] = useState('');
-  const [editingOpeningSide, setEditingOpeningSide] = useState<'left' | 'right' | null>(null);
+  const [editingOpeningSide, setEditingOpeningSide] = useState<'left' | 'right' | 'floor' | null>(
+    null,
+  );
   const [openingDistDraft, setOpeningDistDraft] = useState('');
 
   useEffect(() => {
@@ -319,11 +321,16 @@ export function SceneHtmlOverlay() {
         const distRightMm = seg.distFromEndMm;
         const leftMidMm = seg.segmentStartMm + distLeftMm * 0.5;
         const rightMidMm = selectedOpening.offsetAlongWallMm + selectedOpening.widthMm + distRightMm * 0.5;
+        const winCenterMm = selectedOpening.offsetAlongWallMm + selectedOpening.widthMm * 0.5;
 
-        const commitOpeningSideEdit = (side: 'left' | 'right') => {
+        const commitOpeningSideEdit = (side: 'left' | 'right' | 'floor') => {
           const parsedMm = parseLength(openingDistDraft, unitSystem);
           setEditingOpeningSide(null);
           if (parsedMm === null || parsedMm < 0) return;
+          if (side === 'floor') {
+            updateOpening(selectedOpening.id, { sillHeightMm: Math.round(parsedMm) });
+            return;
+          }
           const nextOffset =
             side === 'left'
               ? Math.round(seg.segmentStartMm + parsedMm)
@@ -426,6 +433,53 @@ export function SceneHtmlOverlay() {
                 </button>
               )}
             </ProjectedPin>
+            {selectedOpening.kind === 'window' && (
+              <ProjectedPin
+                position={[
+                  (openingWall.start.x + dir.x * winCenterMm) * MM_TO_M,
+                  yM + Math.max(0.22, selectedOpening.sillHeightMm * 0.5 * MM_TO_M),
+                  (openingWall.start.z + dir.z * winCenterMm) * MM_TO_M,
+                ]}
+                interactive
+              >
+                {editingOpeningSide === 'floor' ? (
+                  <input
+                    type="text"
+                    autoFocus
+                    aria-label="Distance from floor"
+                    value={openingDistDraft}
+                    onChange={(e) => setOpeningDistDraft(e.target.value)}
+                    onBlur={() => commitOpeningSideEdit('floor')}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        commitOpeningSideEdit('floor');
+                      } else if (e.key === 'Escape') {
+                        e.preventDefault();
+                        setEditingOpeningSide(null);
+                      }
+                    }}
+                    className="font-mono-num w-20 rounded border border-[#2F5FD0] bg-[#FFFFFF] px-1.5 py-0.5 text-center text-[11px] font-semibold text-[#18181B] shadow-sm outline-none"
+                  />
+                ) : (
+                  <button
+                    type="button"
+                    title="Click to type exact distance from floor"
+                    onClick={() => {
+                      if (selectedOpening.locked) {
+                        pushToast('warning', 'Window is locked — unlock it in the Inspector to move.');
+                        return;
+                      }
+                      setOpeningDistDraft(formatLength(selectedOpening.sillHeightMm, unitSystem));
+                      setEditingOpeningSide('floor');
+                    }}
+                    className="font-mono-num rounded border border-[#2F5FD0]/40 bg-[#FFFFFF]/95 px-1.5 py-0.5 text-[10.5px] font-semibold text-[#2F5FD0] shadow-xs whitespace-nowrap transition-colors hover:border-[#2F5FD0] hover:bg-[#EDF2FA]"
+                  >
+                    ↑ {formatLength(selectedOpening.sillHeightMm, unitSystem)}
+                  </button>
+                )}
+              </ProjectedPin>
+            )}
           </>
         );
       })()}

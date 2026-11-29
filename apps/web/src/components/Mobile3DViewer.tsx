@@ -909,7 +909,7 @@ export function Mobile3DViewer({ projectId, onBack }: Mobile3DViewerProps) {
                           unit,
                         )}
                         {selectedOpening.kind === 'window'
-                          ? ` · Sill ${formatLength(selectedOpening.sillHeightMm, unit)}`
+                          ? ` · Floor ${formatLength(selectedOpening.sillHeightMm, unit)}`
                           : ''}{' '}
                         · Frame{' '}
                         {selectedOpening.frameThicknessMm ??
@@ -1335,7 +1335,7 @@ export function Mobile3DViewer({ projectId, onBack }: Mobile3DViewerProps) {
                       {(
                         [
                           ['Height (cm)', 'heightCm', winHeightCm, setWinHeightCm, 30],
-                          ['Sill H (cm)', 'sillCm', winSillCm, setWinSillCm, 0],
+                          ['From Floor (cm)', 'sillCm', winSillCm, setWinSillCm, 0],
                         ] as const
                       ).map(([lbl, field, val, setter, minVal]) => (
                         <label key={field} className="flex flex-col gap-0.5">

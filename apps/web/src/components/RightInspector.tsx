@@ -558,18 +558,42 @@ export function RightInspector() {
                 disabled={isLocked}
                 onChangeMm={(mm) => updateOpening(selectedOpening.id, { heightMm: mm })}
               />
-              {selectedOpening.kind === 'window' && (
-                <LengthInput
-                  label="Sill Height"
-                  valueMm={selectedOpening.sillHeightMm}
-                  unitSystem={unit}
-                  minMm={0}
-                  maxMm={2400}
-                  stepMm={50}
-                  disabled={isLocked}
-                  onChangeMm={(mm) => updateOpening(selectedOpening.id, { sillHeightMm: mm })}
-                />
-              )}
+              {selectedOpening.kind === 'window' && (() => {
+                const hostWall = activeFloor?.walls.find((w) => w.id === selectedOpening.wallId) ?? null;
+                const wallH = hostWall?.heightMm ?? activeFloor?.ceilingHeightMm ?? 2700;
+                const fromCeilingMm = Math.max(
+                  0,
+                  wallH - selectedOpening.sillHeightMm - selectedOpening.heightMm,
+                );
+                return (
+                  <>
+                    <LengthInput
+                      label="From Floor (↑)"
+                      valueMm={selectedOpening.sillHeightMm}
+                      unitSystem={unit}
+                      minMm={0}
+                      maxMm={Math.max(0, wallH - selectedOpening.heightMm - 20)}
+                      stepMm={10}
+                      disabled={isLocked}
+                      onChangeMm={(mm) => updateOpening(selectedOpening.id, { sillHeightMm: mm })}
+                    />
+                    <LengthInput
+                      label="From Ceiling (↓)"
+                      valueMm={fromCeilingMm}
+                      unitSystem={unit}
+                      minMm={20}
+                      maxMm={Math.max(20, wallH - selectedOpening.heightMm)}
+                      stepMm={10}
+                      disabled={isLocked}
+                      onChangeMm={(mm) =>
+                        updateOpening(selectedOpening.id, {
+                          sillHeightMm: Math.max(0, wallH - selectedOpening.heightMm - mm),
+                        })
+                      }
+                    />
+                  </>
+                );
+              })()}
               {(() => {
                 const hostWall = activeFloor?.walls.find((w) => w.id === selectedOpening.wallId) ?? null;
                 const seg = hostWall

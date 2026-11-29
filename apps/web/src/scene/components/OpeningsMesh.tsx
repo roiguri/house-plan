@@ -29,6 +29,7 @@ function SingleOpeningMesh({
   onSelect,
 }: SingleOpeningProps) {
   const activeTool = useEditorStore((s) => s.activeTool);
+  const updateOpening = useEditorStore((s) => s.updateOpening);
   const dir = useMemo(() => wallDirection(wall), [wall]);
 
   const centerAlongMm = opening.offsetAlongWallMm + opening.widthMm * 0.5;
@@ -54,7 +55,8 @@ function SingleOpeningMesh({
 
   // Three.js rotation.y maps local (+1, 0) -> (+cos a, -sin a):
   // +Z side needs -sin(a) > 0 (negative angle); -Z side needs -sin(a) < 0 (positive angle).
-  const doorPivotRotY =
+  const closedPivotRotY = opening.hingeSide === 'left' ? 0 : Math.PI;
+  const openPivotRotY =
     opening.hingeSide === 'left'
       ? swingSideSign > 0
         ? -swingRad
@@ -62,12 +64,14 @@ function SingleOpeningMesh({
       : swingSideSign > 0
         ? Math.PI + swingRad
         : Math.PI - swingRad;
+  const isDoorOpen = opening.isOpen !== false;
+  const targetDoorPivotRotY = isDoorOpen ? openPivotRotY : closedPivotRotY;
 
   const arcPoints = useMemo<[number, number, number][]>(() => {
     if (opening.kind !== 'door' || !showSwings) return [];
     const pts: [number, number, number][] = [[hingeX, 0.012, hingeZ]];
-    const startA = opening.hingeSide === 'left' ? 0 : Math.PI;
-    const endA = doorPivotRotY;
+    const startA = closedPivotRotY;
+    const endA = openPivotRotY;
 
     const steps = 20;
     for (let i = 0; i <= steps; i++) {
@@ -77,15 +81,29 @@ function SingleOpeningMesh({
     }
     pts.push([hingeX, 0.012, hingeZ]);
     return pts;
-  }, [opening.kind, showSwings, hingeX, hingeZ, leafSpan, doorPivotRotY, opening.hingeSide]);
+  }, [opening.kind, showSwings, hingeX, hingeZ, leafSpan, closedPivotRotY, openPivotRotY]);
 
   const wallVisibility = useEditorStore((s) => s.display.wallVisibility);
   const cameraMode = useEditorStore((s) => s.cameraMode);
   const openingGroupRef = useRef<THREE.Group>(null);
+  const doorPivotRef = useRef<THREE.Group>(null);
+  const currentPivotRotRef = useRef(targetDoorPivotRotY);
   const opacityRef = useRef(1);
   const isFadedRef = useRef(false);
 
   useFrame((state) => {
+    // Smoothly animate door open/close swing
+    const pivot = doorPivotRef.current;
+    if (pivot) {
+      const cur = currentPivotRotRef.current;
+      const next =
+        Math.abs(cur - targetDoorPivotRotY) > 0.004
+          ? THREE.MathUtils.lerp(cur, targetDoorPivotRotY, 0.18)
+          : targetDoorPivotRotY;
+      currentPivotRotRef.current = next;
+      pivot.rotation.y = next;
+    }
+
     const grp = openingGroupRef.current;
     if (!grp) return;
 
@@ -147,6 +165,14 @@ function SingleOpeningMesh({
     onSelect();
   };
 
+  const toggleDoorOpenHandler = (e: { stopPropagation: () => void }) => {
+    if (activeTool !== 'select' || isFadedRef.current || opening.kind !== 'door' || opening.locked) {
+      return;
+    }
+    e.stopPropagation();
+    updateOpening(opening.id, { isOpen: !isDoorOpen });
+  };
+
   const woodColor = selected ? '#B9926C' : '#C7A27C';
   const trimColor = selected ? '#2F5FD0' : '#9B7A58';
 
@@ -186,20 +212,25 @@ function SingleOpeningMesh({
         </mesh>
       )}
 
-      {/* Door leaf + hardware */}
+      {/* Door leaf + hardware (double-click to swing open/closed) */}
       {opening.kind === 'door' && (
-        <group position={[hingeX, sillM, hingeZ]} rotation={[0, doorPivotRotY, 0]}>
+        <group ref={doorPivotRef} position={[hingeX, sillM, hingeZ]} rotation={[0, targetDoorPivotRotY, 0]}>
           <mesh
             position={[leafSpan * 0.5, heightM * 0.5 - 0.01, 0]}
             castShadow
             receiveShadow
             onClick={selectHandler}
+            onDoubleClick={toggleDoorOpenHandler}
           >
             <boxGeometry args={[leafSpan, heightM - 0.03, 0.042]} />
             <meshStandardMaterial color={woodColor} roughness={0.62} />
           </mesh>
           {/* Brushed nickel lever handle */}
-          <mesh position={[leafSpan - 0.09, Math.min(1.02, heightM * 0.48), 0.03]} onClick={selectHandler}>
+          <mesh
+            position={[leafSpan - 0.09, Math.min(1.02, heightM * 0.48), 0.03]}
+            onClick={selectHandler}
+            onDoubleClick={toggleDoorOpenHandler}
+          >
             <boxGeometry args={[0.11, 0.022, 0.045]} />
             <meshStandardMaterial color="#8A857C" metalness={0.7} roughness={0.3} />
           </mesh>

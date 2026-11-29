@@ -353,8 +353,8 @@ export function buildCompoundFurnitureParts(
   item: Pick<FurnitureGeometryInput, 'widthMm' | 'depthMm' | 'heightMm'>,
   compoundParts: CompoundPart[],
 ): FurniturePart[] {
-  const wM = Math.max(0.08, item.widthMm * MM_TO_M);
-  const dM = Math.max(0.08, item.depthMm * MM_TO_M);
+  const wM = Math.max(0.02, item.widthMm * MM_TO_M);
+  const dM = Math.max(0.02, item.depthMm * MM_TO_M);
   const hM = Math.max(0.015, item.heightMm * MM_TO_M);
 
   const built: FurniturePart[] = compoundParts.map((spec) => {
@@ -474,8 +474,8 @@ export function buildFurnitureParts(item: FurnitureGeometryInput): FurniturePart
     return buildCompoundFurnitureParts(item, item.compoundParts);
   }
 
-  const wM = Math.max(0.08, item.widthMm * MM_TO_M);
-  const dM = Math.max(0.08, item.depthMm * MM_TO_M);
+  const wM = Math.max(0.02, item.widthMm * MM_TO_M);
+  const dM = Math.max(0.02, item.depthMm * MM_TO_M);
   const hM = Math.max(0.015, item.heightMm * MM_TO_M);
   const primary = item.primaryColor || '#E4DDD2';
   const accent = item.accentColor || '#C7A27C';

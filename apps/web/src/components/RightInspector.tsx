@@ -521,6 +521,35 @@ export function RightInspector() {
                     ))}
                   </div>
                 </div>
+
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[12px] font-medium text-[#57534E]">Door State</span>
+                  <div className="flex rounded-md border border-[#E5E2DC] bg-[#F7F6F3] p-0.5">
+                    {(
+                      [
+                        [true, 'Open'],
+                        [false, 'Closed'],
+                      ] as const
+                    ).map(([openVal, lbl]) => {
+                      const active = (selectedOpening.isOpen !== false) === openVal;
+                      return (
+                        <button
+                          key={lbl}
+                          type="button"
+                          disabled={isLocked}
+                          onClick={() => updateOpening(selectedOpening.id, { isOpen: openVal })}
+                          className={`rounded px-2.5 py-0.5 text-[11px] font-medium disabled:cursor-not-allowed disabled:opacity-55 ${
+                            active
+                              ? 'bg-[#FFFFFF] text-[#18181B] shadow-xs'
+                              : 'text-[#57534E]'
+                          }`}
+                        >
+                          {lbl}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
               </div>
             )}
 

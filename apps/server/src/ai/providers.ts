@@ -901,7 +901,7 @@ export async function extractSceneItemsFromPhoto(input: {
     });
   }
 
-  const prompt = `Analyze this furniture/interior photo or spec sheet. Detect up to 6 distinct furniture/decor items visible (or 1 if it is a single product photo).
+  const prompt = `Analyze this interior/home photo or spec sheet. Detect up to 6 distinct furniture, appliance, decor, or architectural fixture items visible (including built-in closet/alcove doors, sliding doors, AC units, radiators, range hoods, curtains, wall panels, floating shelves, utility niches, or freestanding furniture).
 Return strictly valid JSON matching this schema:
 {
   "sceneSummary": string,
@@ -909,7 +909,7 @@ Return strictly valid JSON matching this schema:
   "items": [
     {
       "name": string,
-      "category": "seating" | "tables" | "bedroom" | "storage" | "kitchen" | "bathroom" | "appliances" | "lighting" | "decor",
+      "category": "seating" | "tables" | "bedroom" | "storage" | "kitchen" | "bathroom" | "appliances" | "lighting" | "decor" | "fixtures",
       "recommendedMode": "parametric" | "compound" | "photo_mapped",
       "recipe": "sofa" | "armchair" | "bed" | "dining_table" | "coffee_table" | "desk" | "chair" | "wardrobe" | "bookshelf" | "tv_console" | "kitchen_base_cabinet" | "kitchen_wall_cabinet" | "kitchen_tall_cabinet" | "kitchen_island" | "fridge" | "oven_range" | "dishwasher" | "washer_dryer" | "toilet" | "vanity_sink" | "bathtub" | "shower_enclosure" | "lamp" | "rug" | "wall_art" | "mirror" | "plant" | "sideboard" | "generic_box",
       "mountType": "floor" | "surface" | "wall",
@@ -1384,6 +1384,7 @@ export async function extractFurnitureFromPhoto(input: {
   * "dome" for pendant shades, rounded bowls, curved tops.
   * "rotXDeg" / "rotYDeg" / "rotZDeg" for tilted backrests (e.g. rotXDeg: -10), splayed legs (±8°), and angled throw pillows.
 - CRITICAL for open shelving/bookcases/cabinets: include ALL visible horizontal shelves, vertical side uprights, doors/handles, and legs/plinth.
+- CRITICAL for architectural fixtures (double closet/alcove doors, sliding doors, louvered utility doors, AC units, wall TVs, radiators, range hoods, curtains, slat wall panels): use category "fixtures", accurate thin depthMm (e.g. 60-100 mm for closet/alcove door fronts), and model the frame, door leaves, handles, louvers, or vents cleanly.
 - Local coordinates: X = width (-0.5..+0.5), Y = height (0 = floor .. 1 = top, cyFrac is part center), Z = depth (-0.5 back .. +0.5 front).
 - Provide accurate integer millimeter widthMm, depthMm, heightMm and front clearance.`;
 
@@ -1391,7 +1392,7 @@ export async function extractFurnitureFromPhoto(input: {
 Ignore everything outside box_2d. Return strictly valid JSON matching this schema:
 {
   "name": string,
-  "category": "seating" | "tables" | "bedroom" | "storage" | "kitchen" | "bathroom" | "appliances" | "lighting" | "decor",
+  "category": "seating" | "tables" | "bedroom" | "storage" | "kitchen" | "bathroom" | "appliances" | "lighting" | "decor" | "fixtures",
   "recommendedMode": "parametric" | "compound" | "photo_mapped",
   "recipe": "sofa" | "armchair" | "bed" | "dining_table" | "coffee_table" | "desk" | "chair" | "wardrobe" | "bookshelf" | "tv_console" | "kitchen_base_cabinet" | "kitchen_wall_cabinet" | "kitchen_tall_cabinet" | "kitchen_island" | "fridge" | "oven_range" | "dishwasher" | "washer_dryer" | "toilet" | "vanity_sink" | "bathtub" | "shower_enclosure" | "lamp" | "rug" | "wall_art" | "mirror" | "plant" | "sideboard" | "generic_box",
   "mountType": "floor" | "surface" | "wall",

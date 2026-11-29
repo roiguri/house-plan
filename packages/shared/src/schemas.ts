@@ -57,6 +57,7 @@ export const OpeningSchema = z.object({
   hingeSide: z.enum(['left', 'right']),
   swingDirection: z.enum(['inward', 'outward']),
   swingAngleDeg: z.number().min(0).max(180),
+  isOpen: z.boolean().optional(),
   locked: z.boolean().optional(),
 });
 export type Opening = z.infer<typeof OpeningSchema>;
@@ -267,6 +268,7 @@ export const CatalogCategorySchema = z.enum([
   'appliances',
   'lighting',
   'decor',
+  'fixtures',
 ]);
 export type CatalogCategory = z.infer<typeof CatalogCategorySchema>;
 

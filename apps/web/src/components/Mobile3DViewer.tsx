@@ -172,9 +172,9 @@ export function Mobile3DViewer({ projectId, onBack }: Mobile3DViewerProps) {
 
   useEffect(() => {
     if (!selectedItem) return;
-    setDimW(String(Math.round(selectedItem.widthMm / 10)));
-    setDimD(String(Math.round(selectedItem.depthMm / 10)));
-    setDimH(String(Math.round(selectedItem.heightMm / 10)));
+    setDimW(String(Number((selectedItem.widthMm / 10).toFixed(1))));
+    setDimD(String(Number((selectedItem.depthMm / 10).toFixed(1))));
+    setDimH(String(Number((selectedItem.heightMm / 10).toFixed(1))));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedItem?.id, selectedItem?.widthMm, selectedItem?.depthMm, selectedItem?.heightMm]);
 
@@ -182,9 +182,9 @@ export function Mobile3DViewer({ projectId, onBack }: Mobile3DViewerProps) {
     if (!selectedItem || selectedItem.locked) return;
     const parsed = parseFloat(raw);
     if (!Number.isFinite(parsed)) {
-      setDimW(String(Math.round(selectedItem.widthMm / 10)));
-      setDimD(String(Math.round(selectedItem.depthMm / 10)));
-      setDimH(String(Math.round(selectedItem.heightMm / 10)));
+      setDimW(String(Number((selectedItem.widthMm / 10).toFixed(1))));
+      setDimD(String(Number((selectedItem.depthMm / 10).toFixed(1))));
+      setDimH(String(Number((selectedItem.heightMm / 10).toFixed(1))));
       return;
     }
     const maxMm = field === 'widthMm' ? 6000 : field === 'depthMm' ? 4000 : 3500;

@@ -592,6 +592,7 @@ export interface EditorState {
   createProceduralMaterial: (input: CreateMaterialPackInput, activatePaint?: boolean) => Promise<MaterialPack | null>;
   createCustomPhotoMaterial: (formData: FormData, activatePaint?: boolean) => Promise<MaterialPack | null>;
   downloadCc0Material: (cc0Id: string) => Promise<MaterialPack | null>;
+  renameMaterial: (id: string, name: string) => Promise<void>;
   deleteMaterial: (id: string) => Promise<void>;
   setActivePaintMaterialId: (materialId: string | null) => void;
   setCustomMaterialModalOpen: (open: boolean) => void;
@@ -2859,6 +2860,20 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     } catch (err) {
       get().pushToast('error', err instanceof Error ? err.message : 'Failed to download CC0 material.');
       return null;
+    }
+  },
+
+  async renameMaterial(id, name) {
+    const trimmed = name.trim();
+    if (!trimmed) return;
+    try {
+      const updated = await apiClient.renameMaterial(id, trimmed);
+      set((s) => ({
+        materials: s.materials.map((m) => (m.id === id ? updated : m)),
+      }));
+      get().pushToast('success', `Renamed material to "${updated.name}".`);
+    } catch (err) {
+      get().pushToast('error', err instanceof Error ? err.message : 'Could not rename material.');
     }
   },
 

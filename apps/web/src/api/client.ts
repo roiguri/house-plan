@@ -396,6 +396,14 @@ export const apiClient = {
     });
   },
 
+  renameMaterial(id: string, name: string): Promise<MaterialPack> {
+    return requestJson<MaterialPack>(`/api/materials/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name }),
+    });
+  },
+
   deleteMaterial(id: string): Promise<void> {
     return requestJson<void>(`/api/materials/${encodeURIComponent(id)}`, {
       method: 'DELETE',

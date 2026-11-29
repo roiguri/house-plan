@@ -4,6 +4,7 @@ import {
   Download,
   ImagePlus,
   Paintbrush,
+  Pencil,
   Search,
   Sliders,
   Trash2,
@@ -13,7 +14,7 @@ import type { Cc0CatalogEntry, MaterialCategory, MaterialPack } from '@house-pla
 import { apiClient } from '../api/client';
 import { useEditorStore } from '../store/useEditorStore';
 
-type MaterialSubTab = 'library' | 'builder' | 'cc0' | 'custom';
+type MaterialSubTab = 'mine' | 'library' | 'builder' | 'cc0';
 
 interface TypeSpecConfig {
   category: MaterialCategory;
@@ -182,17 +183,21 @@ export function MaterialsTabContent() {
   const setCustomMaterialModalOpen = useEditorStore((s) => s.setCustomMaterialModalOpen);
   const createProceduralMaterial = useEditorStore((s) => s.createProceduralMaterial);
   const downloadCc0Material = useEditorStore((s) => s.downloadCc0Material);
+  const renameMaterial = useEditorStore((s) => s.renameMaterial);
   const deleteMaterial = useEditorStore((s) => s.deleteMaterial);
   const loadMaterials = useEditorStore((s) => s.loadMaterials);
 
-  const [subTab, setSubTab] = useState<MaterialSubTab>('library');
+  const [subTab, setSubTab] = useState<MaterialSubTab>('mine');
   const [categoryFilter, setCategoryFilter] = useState<'all' | MaterialCategory>('all');
   const [search, setSearch] = useState('');
   const [cc0List, setCc0List] = useState<Cc0CatalogEntry[]>([]);
   const [downloadingId, setDownloadingId] = useState<string | null>(null);
+  const [renamingId, setRenamingId] = useState<string | null>(null);
+  const [renameDraft, setRenameDraft] = useState('');
 
   // Parametric Material Builder state (separates Type, Color, and Type-Specific Specs)
   const [builderType, setBuilderType] = useState<MaterialCategory>('tile');
+  const [builderName, setBuilderName] = useState('');
   const [builderColorHex, setBuilderColorHex] = useState('#DDD3C2');
   const [builderColorName, setBuilderColorName] = useState('Travertine Sand');
   const [builderWCm, setBuilderWCm] = useState('60');
@@ -242,11 +247,12 @@ export function MaterialsTabContent() {
   }, [subTab, search]);
 
   const activePack = materials.find((m) => m.id === activePaintMaterialId) ?? null;
+  const myMaterialsCount = materials.filter((m) => !m.isBuiltIn).length;
 
   const filteredMaterials = materials.filter((m) => {
-    if (subTab === 'custom' && m.source !== 'custom_photo') return false;
-    if (subTab === 'library' && m.source === 'custom_photo') return false;
-    if (subTab === 'library' && categoryFilter !== 'all' && m.category !== categoryFilter) {
+    if (subTab === 'mine' && m.isBuiltIn) return false;
+    if (subTab === 'library' && !m.isBuiltIn) return false;
+    if ((subTab === 'library' || subTab === 'mine') && categoryFilter !== 'all' && m.category !== categoryFilter) {
       return false;
     }
     if (!search.trim()) return true;
@@ -273,9 +279,10 @@ export function MaterialsTabContent() {
                 : activeSpec.category === 'fabric'
                   ? 'Carpet'
                   : 'Paint';
+      const finalName = builderName.trim() || `${builderColorName} ${shortType}${sizeSuffix}`.trim();
       await createProceduralMaterial(
         {
-          name: `${builderColorName} ${shortType}${sizeSuffix}`.trim(),
+          name: finalName,
           category: activeSpec.category,
           source: 'procedural',
           colorHex: builderColorHex,
@@ -288,6 +295,8 @@ export function MaterialsTabContent() {
         },
         true,
       );
+      setBuilderName('');
+      setSubTab('mine');
     } finally {
       setCreatingCustom(false);
     }
@@ -295,6 +304,7 @@ export function MaterialsTabContent() {
 
   function renderSwatchCard(pack: MaterialPack) {
     const isActive = activePaintMaterialId === pack.id;
+    const isRenaming = renamingId === pack.id;
     return (
       <div
         key={pack.id}
@@ -303,7 +313,9 @@ export function MaterialsTabContent() {
             ? 'border-[#2F5FD0] bg-[#EDF2FA] ring-1 ring-[#2F5FD0]'
             : 'border-[#E5E2DC] bg-white hover:border-[#D4D0C7]'
         }`}
-        onClick={() => setActivePaintMaterialId(isActive ? null : pack.id)}
+        onClick={() => {
+          if (!isRenaming) setActivePaintMaterialId(isActive ? null : pack.id);
+        }}
       >
         <div
           className="relative h-14 w-full rounded-md border border-black/10 overflow-hidden bg-cover bg-center"
@@ -318,22 +330,65 @@ export function MaterialsTabContent() {
             </span>
           )}
           {!pack.isBuiltIn && (
-            <button
-              type="button"
-              title="Delete sample"
-              onClick={(e) => {
-                e.stopPropagation();
-                void deleteMaterial(pack.id);
-              }}
-              className="absolute left-1 top-1 hidden group-hover:flex h-5 w-5 items-center justify-center rounded bg-black/55 text-white hover:bg-red-600"
-            >
-              <Trash2 className="h-3 w-3" />
-            </button>
+            <div className="absolute left-1 top-1 hidden group-hover:flex items-center gap-0.5">
+              <button
+                type="button"
+                title="Rename material"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setRenamingId(pack.id);
+                  setRenameDraft(pack.name);
+                }}
+                className="flex h-5 w-5 items-center justify-center rounded bg-black/60 text-white hover:bg-[#2F5FD0]"
+              >
+                <Pencil className="h-2.5 w-2.5" />
+              </button>
+              <button
+                type="button"
+                title="Delete material"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  void deleteMaterial(pack.id);
+                }}
+                className="flex h-5 w-5 items-center justify-center rounded bg-black/60 text-white hover:bg-red-600"
+              >
+                <Trash2 className="h-2.5 w-2.5" />
+              </button>
+            </div>
           )}
         </div>
-        <div className="mt-1.5 truncate text-[11px] font-medium text-[#18181B]">
-          {pack.name}
-        </div>
+        {isRenaming ? (
+          <form
+            onClick={(e) => e.stopPropagation()}
+            onSubmit={async (e) => {
+              e.preventDefault();
+              await renameMaterial(pack.id, renameDraft);
+              setRenamingId(null);
+            }}
+            className="mt-1.5 flex gap-1"
+          >
+            <input
+              type="text"
+              autoFocus
+              value={renameDraft}
+              onChange={(e) => setRenameDraft(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Escape') setRenamingId(null);
+              }}
+              className="min-w-0 flex-1 rounded border border-[#2F5FD0] bg-white px-1 py-0.5 text-[10.5px] text-[#18181B]"
+            />
+            <button
+              type="submit"
+              className="rounded bg-[#1C1917] px-1.5 py-0.5 text-[9.5px] font-semibold text-white"
+            >
+              OK
+            </button>
+          </form>
+        ) : (
+          <div className="mt-1.5 truncate text-[11px] font-medium text-[#18181B]">
+            {pack.name}
+          </div>
+        )}
         <div className="flex items-center justify-between text-[10px] font-mono tabular-nums text-[#8C877E]">
           <span>
             {(pack.tileWidthMm / 10).toFixed(0)}×{(pack.tileHeightMm / 10).toFixed(0)} cm
@@ -359,13 +414,13 @@ export function MaterialsTabContent() {
         </button>
 
         {/* Sub-tabs */}
-        <div className="grid grid-cols-4 rounded-md bg-[#EFECE6] p-0.5 text-[10.5px]">
+        <div className="grid grid-cols-4 rounded-md bg-[#EFECE6] p-0.5 text-[10px]">
           {(
             [
-              ['library', 'Library'],
-              ['builder', 'Custom'],
-              ['cc0', 'CC0'],
-              ['custom', 'Photos'],
+              ['mine', `My (${myMaterialsCount})`],
+              ['library', 'Starter'],
+              ['builder', 'Builder'],
+              ['cc0', 'Free CC0'],
             ] as const
           ).map(([key, label]) => (
             <button
@@ -384,7 +439,7 @@ export function MaterialsTabContent() {
           ))}
         </div>
 
-        {/* Search + Category filter for Library/CC0/Photos */}
+        {/* Search + Category filter for My Library / Starter / CC0 */}
         {subTab !== 'builder' && (
           <>
             <div className="relative">
@@ -398,7 +453,7 @@ export function MaterialsTabContent() {
               />
             </div>
 
-            {subTab === 'library' && (
+            {(subTab === 'library' || subTab === 'mine') && (
               <div className="flex gap-1 overflow-x-auto pb-0.5">
                 {(
                   [
@@ -454,6 +509,20 @@ export function MaterialsTabContent() {
       <div className="flex-1 overflow-y-auto p-2.5">
         {subTab === 'builder' ? (
           <div className="space-y-3">
+            {/* Material Name */}
+            <div>
+              <label className="mb-1 block text-[10.5px] font-semibold uppercase tracking-wide text-[#57534E]">
+                Material Name
+              </label>
+              <input
+                type="text"
+                value={builderName}
+                onChange={(e) => setBuilderName(e.target.value)}
+                placeholder={`e.g. Bathroom ${builderColorName} Tile`}
+                className="w-full rounded-md border border-[#E5E2DC] bg-white px-2.5 py-1.5 text-[12px] text-[#18181B] placeholder:text-[#8C877E] focus:border-[#2F5FD0] focus:outline-none"
+              />
+            </div>
+
             {/* Step 1: Material Type */}
             <div>
               <label className="mb-1 flex items-center gap-1 text-[10.5px] font-semibold uppercase tracking-wide text-[#57534E]">
@@ -694,8 +763,8 @@ export function MaterialsTabContent() {
           </div>
         ) : filteredMaterials.length === 0 ? (
           <div className="rounded-lg border border-dashed border-[#D4D0C7] p-4 text-center text-[11px] text-[#57534E]">
-            {subTab === 'custom'
-              ? 'No custom photo samples yet. Click "+ Custom Tile / Photo" above.'
+            {subTab === 'mine'
+              ? 'Your library is empty. Upload a photo tile, build one in Builder, or cache a Free CC0 texture.'
               : 'No materials match your filter.'}
           </div>
         ) : (

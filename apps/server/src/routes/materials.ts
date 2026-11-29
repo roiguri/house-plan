@@ -289,6 +289,39 @@ export function registerMaterialRoutes(
     return reply.code(201).send(mat);
   });
 
+  const RenameMaterialSchema = z.object({
+    name: z.string().trim().min(1).max(120),
+  });
+
+  app.patch<{ Params: { id: string } }>('/api/materials/:id', async (req, reply) => {
+    const parsed = RenameMaterialSchema.safeParse(req.body);
+    if (!parsed.success) {
+      return reply.code(400).send({ error: 'Material name must be 1–120 characters.' });
+    }
+    const row = db
+      .prepare('SELECT data_json, is_built_in FROM materials WHERE id = ?')
+      .get(req.params.id) as { data_json: string; is_built_in: number } | undefined;
+    if (!row) {
+      return reply.code(404).send({ error: 'Material not found.' });
+    }
+    if (row.is_built_in === 1) {
+      return reply.code(400).send({ error: 'Built-in starter materials cannot be renamed.' });
+    }
+    const now = new Date().toISOString();
+    const updated: MaterialPack = MaterialPackSchema.parse({
+      ...(JSON.parse(row.data_json) as MaterialPack),
+      name: parsed.data.name,
+      updatedAt: now,
+    });
+    db.prepare('UPDATE materials SET name = ?, data_json = ?, updated_at = ? WHERE id = ?').run(
+      updated.name,
+      JSON.stringify(updated),
+      now,
+      updated.id,
+    );
+    return updated;
+  });
+
   app.get('/api/materials/cc0/search', async (req) => {
     const query = req.query as { q?: string; category?: string };
     const q = (query.q ?? '').trim().toLowerCase();

@@ -1184,11 +1184,36 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   },
 
   updateOpening(openingId, patch) {
+    const isPureOpenToggle = patch.isOpen !== undefined && Object.keys(patch).length === 1;
+    if (isPureOpenToggle && get().readOnlyMode) {
+      // Allow interactive door open/close during View-Only tours without modifying saved layout
+      set((s) => {
+        if (!s.project) return s;
+        return {
+          project: updateActiveFloorInProject(s.project, (floor) => ({
+            ...floor,
+            openings: floor.openings.map((o) =>
+              o.id === openingId ? { ...o, isOpen: patch.isOpen } : o,
+            ),
+          })),
+        };
+      });
+      return;
+    }
+
     let feedback: { tone: ToastItem['tone']; message: string } | null = null;
     get().mutateProject((p) =>
       updateActiveFloorInProject(p, (floor) => {
         const current = floor.openings.find((o) => o.id === openingId);
         if (!current) return floor;
+        if (isPureOpenToggle) {
+          return {
+            ...floor,
+            openings: floor.openings.map((o) =>
+              o.id === openingId ? { ...o, isOpen: patch.isOpen } : o,
+            ),
+          };
+        }
         if (current.locked && patch.locked === undefined) {
           feedback = {
             tone: 'warning',

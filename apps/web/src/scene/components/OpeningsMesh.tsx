@@ -29,6 +29,7 @@ function SingleOpeningMesh({
   onSelect,
 }: SingleOpeningProps) {
   const activeTool = useEditorStore((s) => s.activeTool);
+  const readOnlyMode = useEditorStore((s) => s.readOnlyMode);
   const updateOpening = useEditorStore((s) => s.updateOpening);
   const dir = useMemo(() => wallDirection(wall), [wall]);
 
@@ -159,14 +160,24 @@ function SingleOpeningMesh({
     });
   });
 
-  const selectHandler = (e: { stopPropagation: () => void }) => {
-    if (activeTool !== 'select' || isFadedRef.current) return;
+  const isViewOnlyMode = activeTool === 'view' || readOnlyMode;
+
+  const selectHandler = (e: { stopPropagation: () => void; delta?: number }) => {
+    if (isFadedRef.current) return;
+    if (isViewOnlyMode) {
+      if (opening.kind === 'door' && (e.delta ?? 0) <= 5) {
+        e.stopPropagation();
+        updateOpening(opening.id, { isOpen: !isDoorOpen });
+      }
+      return;
+    }
+    if (activeTool !== 'select') return;
     e.stopPropagation();
     onSelect();
   };
 
   const toggleDoorOpenHandler = (e: { stopPropagation: () => void }) => {
-    if (activeTool !== 'select' || isFadedRef.current || opening.kind !== 'door' || opening.locked) {
+    if (activeTool !== 'select' || isFadedRef.current || opening.kind !== 'door') {
       return;
     }
     e.stopPropagation();

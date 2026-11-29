@@ -544,9 +544,8 @@ export function RightInspector() {
                         <button
                           key={lbl}
                           type="button"
-                          disabled={isLocked}
                           onClick={() => updateOpening(selectedOpening.id, { isOpen: openVal })}
-                          className={`rounded px-2.5 py-0.5 text-[11px] font-medium disabled:cursor-not-allowed disabled:opacity-55 ${
+                          className={`rounded px-2.5 py-0.5 text-[11px] font-medium ${
                             active
                               ? 'bg-[#FFFFFF] text-[#18181B] shadow-xs'
                               : 'text-[#57534E]'

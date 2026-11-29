@@ -68,6 +68,26 @@ export const DoorMatchProposalSchema = z.object({
 });
 export type DoorMatchProposal = z.infer<typeof DoorMatchProposalSchema>;
 
+export const DoorPresetSchema = z.object({
+  id: z.string().min(1),
+  name: z.string().trim().min(1).max(80),
+  doorStyle: DoorStyleSchema.default('single'),
+  doorPanelStyle: DoorPanelStyleSchema.default('flush'),
+  leafColorHex: z.string().min(4).max(32).default('#C7A27C'),
+  frameColorHex: z.string().min(4).max(32).default('#9B7A58'),
+  handleFinish: DoorHandleFinishSchema.default('nickel'),
+  widthMm: PositiveIntMmSchema.optional(),
+  heightMm: PositiveIntMmSchema.optional(),
+  createdAt: z.string(),
+});
+export type DoorPreset = z.infer<typeof DoorPresetSchema>;
+
+export const CreateDoorPresetInputSchema = DoorPresetSchema.omit({
+  id: true,
+  createdAt: true,
+});
+export type CreateDoorPresetInput = z.infer<typeof CreateDoorPresetInputSchema>;
+
 export const OpeningSchema = z.object({
   id: z.string().min(1),
   wallId: z.string().min(1),

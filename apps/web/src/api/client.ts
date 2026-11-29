@@ -9,9 +9,11 @@ import type {
   CleanExtractResult,
   CompanionInfo,
   CreateCatalogItemInput,
+  CreateDoorPresetInput,
   CreateMaterialPackInput,
   CreateProjectInput,
   DoorMatchProposal,
+  DoorPreset,
   MaterialPack,
   MeshBounds3D,
   MobileInboxItem,
@@ -163,6 +165,25 @@ export const apiClient = {
     return requestJson<void>(`/api/catalog/${encodeURIComponent(id)}`, {
       method: 'DELETE',
     });
+  },
+
+  listDoorPresets(): Promise<DoorPreset[]> {
+    return requestJson<DoorPreset[]>('/api/door-presets');
+  },
+
+  createDoorPreset(input: CreateDoorPresetInput): Promise<DoorPreset> {
+    return requestJson<DoorPreset>('/api/door-presets', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(input),
+    });
+  },
+
+  deleteDoorPreset(id: string): Promise<{ deleted: true; id: string }> {
+    return requestJson<{ deleted: true; id: string }>(
+      `/api/door-presets/${encodeURIComponent(id)}`,
+      { method: 'DELETE' },
+    );
   },
 
   uploadPhoto(file: Blob, filename = 'photo.png'): Promise<UploadedPhotoResponse> {

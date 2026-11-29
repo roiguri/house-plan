@@ -78,6 +78,12 @@ export function RightInspector() {
 
   const [roomNameDraft, setRoomNameDraft] = useState('');
   const [matchingDoorPhoto, setMatchingDoorPhoto] = useState(false);
+  const [savingDoorPreset, setSavingDoorPreset] = useState(false);
+  const [doorPresetName, setDoorPresetName] = useState('');
+  const doorPresets = useEditorStore((s) => s.doorPresets);
+  const saveDoorPreset = useEditorStore((s) => s.saveDoorPreset);
+  const deleteDoorPreset = useEditorStore((s) => s.deleteDoorPreset);
+  const applyDoorStyleToAllFloorDoors = useEditorStore((s) => s.applyDoorStyleToAllFloorDoors);
   const pushToast = useEditorStore((s) => s.pushToast);
   const selectedRoomForDraft =
     selection?.kind === 'room' ? rooms.find((r) => r.id === selection.id) ?? null : null;
@@ -752,6 +758,129 @@ export function RightInspector() {
                     }}
                   />
                 </label>
+
+                {/* My Doors (Reusable Saved Presets) */}
+                <div className="space-y-2 border-t border-[#E5E2DC] pt-3">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[11px] font-semibold tracking-[0.06em] text-[#57534E] uppercase">
+                      My Doors ({doorPresets.length})
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setDoorPresetName(
+                          `${selectedOpening.doorStyle === 'double' ? 'Double' : selectedOpening.doorStyle === 'sliding' ? 'Sliding' : 'Interior'} Door`,
+                        );
+                        setSavingDoorPreset((v) => !v);
+                      }}
+                      className="text-[11px] font-semibold text-[#2F5FD0] hover:underline"
+                    >
+                      {savingDoorPreset ? 'Cancel' : '+ Save Current'}
+                    </button>
+                  </div>
+
+                  {savingDoorPreset && (
+                    <form
+                      onSubmit={async (e) => {
+                        e.preventDefault();
+                        const name = doorPresetName.trim();
+                        if (!name) return;
+                        await saveDoorPreset({
+                          name,
+                          doorStyle: selectedOpening.doorStyle ?? 'single',
+                          doorPanelStyle: selectedOpening.doorPanelStyle ?? 'flush',
+                          leafColorHex: selectedOpening.leafColorHex ?? '#C7A27C',
+                          frameColorHex: selectedOpening.frameColorHex ?? '#9B7A58',
+                          handleFinish: selectedOpening.handleFinish ?? 'nickel',
+                          widthMm: selectedOpening.widthMm,
+                          heightMm: selectedOpening.heightMm,
+                        });
+                        setSavingDoorPreset(false);
+                        setDoorPresetName('');
+                      }}
+                      className="flex gap-1"
+                    >
+                      <input
+                        type="text"
+                        autoFocus
+                        value={doorPresetName}
+                        onChange={(e) => setDoorPresetName(e.target.value)}
+                        placeholder="e.g. Bedroom Oak Door"
+                        className="min-w-0 flex-1 rounded-md border border-[#2F5FD0] bg-white px-2 py-1 text-[11.5px] text-[#18181B]"
+                      />
+                      <button
+                        type="submit"
+                        className="rounded-md bg-[#1C1917] px-2.5 py-1 text-[11px] font-semibold text-white"
+                      >
+                        Save
+                      </button>
+                    </form>
+                  )}
+
+                  {doorPresets.length > 0 ? (
+                    <div className="flex flex-wrap gap-1.5">
+                      {doorPresets.map((preset) => (
+                        <div
+                          key={preset.id}
+                          className="inline-flex items-center gap-1 rounded-full border border-[#E5E2DC] bg-[#F7F6F3] py-0.5 pr-1 pl-1.5 text-[11px]"
+                        >
+                          <button
+                            type="button"
+                            disabled={isLocked}
+                            onClick={() =>
+                              updateOpening(selectedOpening.id, {
+                                doorStyle: preset.doorStyle,
+                                doorPanelStyle: preset.doorPanelStyle,
+                                leafColorHex: preset.leafColorHex,
+                                frameColorHex: preset.frameColorHex,
+                                handleFinish: preset.handleFinish,
+                              })
+                            }
+                            className="inline-flex items-center gap-1.5 font-medium text-[#18181B] hover:text-[#2F5FD0] disabled:opacity-45"
+                            title={`Apply ${preset.name} (${preset.doorStyle} · ${preset.doorPanelStyle})`}
+                          >
+                            <span
+                              className="h-3 w-3 rounded-full border"
+                              style={{
+                                backgroundColor: preset.leafColorHex,
+                                borderColor: preset.frameColorHex,
+                              }}
+                            />
+                            <span className="max-w-[110px] truncate">{preset.name}</span>
+                          </button>
+                          <button
+                            type="button"
+                            aria-label={`Delete ${preset.name}`}
+                            onClick={() => void deleteDoorPreset(preset.id)}
+                            className="rounded-full p-0.5 text-[#8C877E] hover:bg-[#EFECE6] hover:text-[#C83232]"
+                          >
+                            <X className="h-2.5 w-2.5" />
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  ) : (
+                    <div className="text-[11px] text-[#8C877E]">
+                      Save a matched or customized door to reuse across rooms.
+                    </div>
+                  )}
+
+                  <button
+                    type="button"
+                    onClick={() =>
+                      applyDoorStyleToAllFloorDoors({
+                        doorStyle: selectedOpening.doorStyle ?? 'single',
+                        doorPanelStyle: selectedOpening.doorPanelStyle ?? 'flush',
+                        leafColorHex: selectedOpening.leafColorHex ?? '#C7A27C',
+                        frameColorHex: selectedOpening.frameColorHex ?? '#9B7A58',
+                        handleFinish: selectedOpening.handleFinish ?? 'nickel',
+                      })
+                    }
+                    className="w-full rounded-md border border-[#E5E2DC] bg-[#F7F6F3] py-1.5 text-[11px] font-medium text-[#57534E] hover:bg-[#EFECE6] hover:text-[#18181B]"
+                  >
+                    Apply Style to All Unlocked Doors on Floor
+                  </button>
+                </div>
               </div>
             )}
 

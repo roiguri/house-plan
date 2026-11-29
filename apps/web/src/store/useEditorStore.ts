@@ -19,7 +19,9 @@ import {
   type BlueprintUnderlay,
   type CatalogItem,
   type CreateCatalogItemInput,
+  type CreateDoorPresetInput,
   type CreateMaterialPackInput,
+  type DoorPreset,
   type DroppedCeilingZone,
   type Floor,
   type LayoutVariant,
@@ -247,6 +249,7 @@ export interface EditorState {
 
   catalogItems: CatalogItem[];
   catalogLoading: boolean;
+  doorPresets: DoorPreset[];
   placingCatalogItemId: string | null;
   placingRotationDeg: number;
   placingPreview: PlacingPreviewState | null;
@@ -362,6 +365,14 @@ export interface EditorState {
     >,
   ) => void;
   deleteOpening: (openingId: string) => void;
+  loadDoorPresets: () => Promise<void>;
+  saveDoorPreset: (input: CreateDoorPresetInput) => Promise<DoorPreset | null>;
+  deleteDoorPreset: (id: string) => Promise<void>;
+  applyDoorStyleToAllFloorDoors: (
+    patch: Partial<
+      Pick<Opening, 'doorStyle' | 'doorPanelStyle' | 'handleFinish' | 'leafColorHex' | 'frameColorHex'>
+    >,
+  ) => void;
 
   addStair: (position: Point2DMm, rotationDeg?: number) => Stair | null;
   updateStair: (stairId: string, patch: Partial<Omit<Stair, 'id' | 'type'>>) => void;
@@ -568,6 +579,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
 
   catalogItems: [],
   catalogLoading: false,
+  doorPresets: [],
   placingCatalogItemId: null,
   placingRotationDeg: 0,
   placingPreview: null,
@@ -637,6 +649,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       if (get().materials.length === 0) {
         void get().loadMaterials();
       }
+      void get().loadDoorPresets();
     } catch (err) {
       set({ loadingProject: false });
       get().pushToast('error', err instanceof Error ? err.message : 'Could not load project.');
@@ -1314,6 +1327,55 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       })),
     );
     set((s) => (s.selection?.id === openingId ? { selection: null } : s));
+  },
+
+  async loadDoorPresets() {
+    try {
+      const presets = await apiClient.listDoorPresets();
+      set({ doorPresets: presets });
+    } catch {
+      // Non-fatal
+    }
+  },
+
+  async saveDoorPreset(input) {
+    try {
+      const created = await apiClient.createDoorPreset(input);
+      set((s) => ({ doorPresets: [created, ...s.doorPresets] }));
+      get().pushToast('success', `Saved "${created.name}" to My Doors!`);
+      return created;
+    } catch (err) {
+      get().pushToast('error', err instanceof Error ? err.message : 'Could not save door preset.');
+      return null;
+    }
+  },
+
+  async deleteDoorPreset(id) {
+    try {
+      await apiClient.deleteDoorPreset(id);
+      set((s) => ({ doorPresets: s.doorPresets.filter((d) => d.id !== id) }));
+    } catch (err) {
+      get().pushToast('error', err instanceof Error ? err.message : 'Could not delete door preset.');
+    }
+  },
+
+  applyDoorStyleToAllFloorDoors(patch) {
+    let updatedCount = 0;
+    get().mutateProject((p) =>
+      updateActiveFloorInProject(p, (floor) => ({
+        ...floor,
+        openings: floor.openings.map((o) => {
+          if (o.kind !== 'door' || o.locked) return o;
+          updatedCount += 1;
+          return { ...o, ...patch };
+        }),
+      })),
+    );
+    if (updatedCount > 0) {
+      get().pushToast('success', `Applied door style to ${updatedCount} unlocked door${updatedCount === 1 ? '' : 's'}.`);
+    } else {
+      get().pushToast('info', 'No unlocked doors on this floor to update.');
+    }
   },
 
   addStair(position, rotationDeg = 0) {

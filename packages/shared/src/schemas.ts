@@ -56,7 +56,53 @@ export const DoorHandleFinishSchema = z.enum(['nickel', 'black', 'brass']);
 export type DoorHandleFinish = z.infer<typeof DoorHandleFinishSchema>;
 
 export const DEFAULT_DOOR_FRAME_THICKNESS_MM = 45;
+export const DEFAULT_WINDOW_FRAME_THICKNESS_MM = 45;
 export const DoorFrameThicknessMmSchema = z.number().int().min(0).max(120);
+
+export const WindowStyleSchema = z.enum(['fixed', 'sliding', 'casement', 'awning']);
+export type WindowStyle = z.infer<typeof WindowStyleSchema>;
+
+export const WindowMullionStyleSchema = z.enum(['none', 'center', 'grid']);
+export type WindowMullionStyle = z.infer<typeof WindowMullionStyleSchema>;
+
+export const WindowGlassTypeSchema = z.enum(['clear', 'frosted', 'tinted']);
+export type WindowGlassType = z.infer<typeof WindowGlassTypeSchema>;
+
+export const WindowMatchProposalSchema = z.object({
+  windowStyle: WindowStyleSchema,
+  windowPanelCount: z.number().int().min(1).max(4).default(2),
+  windowMullionStyle: WindowMullionStyleSchema,
+  windowGlassType: WindowGlassTypeSchema,
+  frameColorHex: z.string().min(4).max(32),
+  sillColorHex: z.string().min(4).max(32).optional(),
+  frameThicknessMm: DoorFrameThicknessMmSchema.optional(),
+  reasoning: z.string().max(300).optional(),
+  provider: z.enum(['gemini', 'mock']).default('gemini'),
+});
+export type WindowMatchProposal = z.infer<typeof WindowMatchProposalSchema>;
+
+export const WindowPresetSchema = z.object({
+  id: z.string().min(1),
+  name: z.string().trim().min(1).max(80),
+  windowStyle: WindowStyleSchema.default('sliding'),
+  windowPanelCount: z.number().int().min(1).max(4).default(2),
+  windowMullionStyle: WindowMullionStyleSchema.default('none'),
+  windowGlassType: WindowGlassTypeSchema.default('clear'),
+  frameColorHex: z.string().min(4).max(32).default('#4B4843'),
+  sillColorHex: z.string().min(4).max(32).optional(),
+  frameThicknessMm: DoorFrameThicknessMmSchema.optional(),
+  widthMm: PositiveIntMmSchema.optional(),
+  heightMm: PositiveIntMmSchema.optional(),
+  sillHeightMm: z.number().int().nonnegative().optional(),
+  createdAt: z.string(),
+});
+export type WindowPreset = z.infer<typeof WindowPresetSchema>;
+
+export const CreateWindowPresetInputSchema = WindowPresetSchema.omit({
+  id: true,
+  createdAt: true,
+});
+export type CreateWindowPresetInput = z.infer<typeof CreateWindowPresetInputSchema>;
 
 export const DoorMatchProposalSchema = z.object({
   doorStyle: DoorStyleSchema,
@@ -109,6 +155,11 @@ export const OpeningSchema = z.object({
   leafColorHex: z.string().min(4).max(32).optional(),
   frameColorHex: z.string().min(4).max(32).optional(),
   frameThicknessMm: DoorFrameThicknessMmSchema.optional(),
+  windowStyle: WindowStyleSchema.optional(),
+  windowPanelCount: z.number().int().min(1).max(4).optional(),
+  windowMullionStyle: WindowMullionStyleSchema.optional(),
+  windowGlassType: WindowGlassTypeSchema.optional(),
+  sillColorHex: z.string().min(4).max(32).optional(),
   isOpen: z.boolean().optional(),
   locked: z.boolean().optional(),
 });

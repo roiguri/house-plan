@@ -21,6 +21,7 @@ import {
   type CreateCatalogItemInput,
   type CreateDoorPresetInput,
   type CreateMaterialPackInput,
+  type CreateWindowPresetInput,
   type DoorPreset,
   type DroppedCeilingZone,
   type Floor,
@@ -43,6 +44,7 @@ import {
   type Stair,
   type StructuralColumn,
   type SunSettings,
+  type WindowPreset,
   type UnitSystem,
   type UpdateCatalogItemInput,
   type VisionItemProposal,
@@ -250,6 +252,7 @@ export interface EditorState {
   catalogItems: CatalogItem[];
   catalogLoading: boolean;
   doorPresets: DoorPreset[];
+  windowPresets: WindowPreset[];
   placingCatalogItemId: string | null;
   placingRotationDeg: number;
   placingPreview: PlacingPreviewState | null;
@@ -360,6 +363,11 @@ export interface EditorState {
         | 'leafColorHex'
         | 'frameColorHex'
         | 'frameThicknessMm'
+        | 'windowStyle'
+        | 'windowPanelCount'
+        | 'windowMullionStyle'
+        | 'windowGlassType'
+        | 'sillColorHex'
         | 'isOpen'
         | 'locked'
       >
@@ -374,6 +382,23 @@ export interface EditorState {
       Pick<
         Opening,
         'doorStyle' | 'doorPanelStyle' | 'handleFinish' | 'leafColorHex' | 'frameColorHex' | 'frameThicknessMm'
+      >
+    >,
+  ) => void;
+  loadWindowPresets: () => Promise<void>;
+  saveWindowPreset: (input: CreateWindowPresetInput) => Promise<WindowPreset | null>;
+  deleteWindowPreset: (id: string) => Promise<void>;
+  applyWindowStyleToAllFloorWindows: (
+    patch: Partial<
+      Pick<
+        Opening,
+        | 'windowStyle'
+        | 'windowPanelCount'
+        | 'windowMullionStyle'
+        | 'windowGlassType'
+        | 'frameColorHex'
+        | 'sillColorHex'
+        | 'frameThicknessMm'
       >
     >,
   ) => void;
@@ -584,6 +609,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   catalogItems: [],
   catalogLoading: false,
   doorPresets: [],
+  windowPresets: [],
   placingCatalogItemId: null,
   placingRotationDeg: 0,
   placingPreview: null,
@@ -654,6 +680,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
         void get().loadMaterials();
       }
       void get().loadDoorPresets();
+      void get().loadWindowPresets();
     } catch (err) {
       set({ loadingProject: false });
       get().pushToast('error', err instanceof Error ? err.message : 'Could not load project.');
@@ -1273,8 +1300,9 @@ export const useEditorStore = create<EditorState>((set, get) => ({
           patch.frameThicknessMm !== undefined
             ? Math.max(0, Math.min(120, Math.round(patch.frameThicknessMm)))
             : current.frameThicknessMm;
+        const nextKind = patch.kind ?? current.kind;
         const effectiveFrameMm =
-          (patch.kind ?? current.kind) === 'door' ? (nextFrameThicknessMm ?? 45) : 0;
+          nextKind === 'door' || nextKind === 'window' ? (nextFrameThicknessMm ?? 45) : 0;
         const minWidthMm = Math.max(250, effectiveFrameMm * 2 + 200);
 
         const nextCandidate: Opening = {
@@ -1388,6 +1416,58 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       get().pushToast('success', `Applied door style to ${updatedCount} unlocked door${updatedCount === 1 ? '' : 's'}.`);
     } else {
       get().pushToast('info', 'No unlocked doors on this floor to update.');
+    }
+  },
+
+  async loadWindowPresets() {
+    try {
+      const presets = await apiClient.listWindowPresets();
+      set({ windowPresets: presets });
+    } catch {
+      // Non-fatal
+    }
+  },
+
+  async saveWindowPreset(input) {
+    try {
+      const created = await apiClient.createWindowPreset(input);
+      set((s) => ({ windowPresets: [created, ...s.windowPresets] }));
+      get().pushToast('success', `Saved "${created.name}" to My Windows!`);
+      return created;
+    } catch (err) {
+      get().pushToast('error', err instanceof Error ? err.message : 'Could not save window preset.');
+      return null;
+    }
+  },
+
+  async deleteWindowPreset(id) {
+    try {
+      await apiClient.deleteWindowPreset(id);
+      set((s) => ({ windowPresets: s.windowPresets.filter((w) => w.id !== id) }));
+    } catch (err) {
+      get().pushToast('error', err instanceof Error ? err.message : 'Could not delete window preset.');
+    }
+  },
+
+  applyWindowStyleToAllFloorWindows(patch) {
+    let updatedCount = 0;
+    get().mutateProject((p) =>
+      updateActiveFloorInProject(p, (floor) => ({
+        ...floor,
+        openings: floor.openings.map((o) => {
+          if (o.kind !== 'window' || o.locked) return o;
+          updatedCount += 1;
+          return { ...o, ...patch };
+        }),
+      })),
+    );
+    if (updatedCount > 0) {
+      get().pushToast(
+        'success',
+        `Applied window style to ${updatedCount} unlocked window${updatedCount === 1 ? '' : 's'}.`,
+      );
+    } else {
+      get().pushToast('info', 'No unlocked windows on this floor to update.');
     }
   },
 

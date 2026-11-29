@@ -10,6 +10,7 @@ import {
   SceneDetectionResultSchema,
   VisionItemProposalSchema,
   VisionSceneProposalSchema,
+  WindowMatchProposalSchema,
   bboxFromGeminiBox2D,
   bboxFromQuadNorm,
   prefersPhotoMappedMode,
@@ -28,6 +29,7 @@ import {
   type SceneDetectionResult,
   type VisionItemProposal,
   type VisionSceneProposal,
+  type WindowMatchProposal,
 } from '@house-plan/shared';
 import { buildMockSculptedGlb, inspectGlbBuffer } from '../assets/glbUtils.js';
 
@@ -1654,6 +1656,72 @@ Rules:
 
   if (!parsed.success) {
     throw new Error('Gemini returned an invalid door match response.');
+  }
+  return parsed.data;
+}
+
+export async function matchWindowFromPhoto(input: {
+  imageBuffer?: Buffer;
+  mimeType?: string;
+}): Promise<WindowMatchProposal> {
+  const status = getAiProvidersStatus();
+  if (!status.geminiConfigured || !input.imageBuffer) {
+    return WindowMatchProposalSchema.parse({
+      windowStyle: 'sliding',
+      windowPanelCount: 2,
+      windowMullionStyle: 'none',
+      windowGlassType: 'clear',
+      frameColorHex: '#3A3835',
+      sillColorHex: '#E6E1D8',
+      frameThicknessMm: 40,
+      reasoning: 'Mock window match (offline mode).',
+      provider: 'mock',
+    });
+  }
+
+  const prompt = `Analyze this photo of an architectural window. Return strictly valid JSON matching:
+{
+  "windowStyle": "fixed" | "sliding" | "casement" | "awning",
+  "windowPanelCount": integer (1, 2, 3, or 4 — number of sliding wings or casement leaves),
+  "windowMullionStyle": "none" | "center" | "grid",
+  "windowGlassType": "clear" | "frosted" | "tinted",
+  "frameColorHex": "#RRGGBB" (dominant hex color of the aluminum/wood/PVC window frame),
+  "sillColorHex": "#RRGGBB" | null (dominant hex color of the bottom window sill if visible),
+  "frameThicknessMm": integer | null (estimated outer frame profile width in mm, typically 30-75),
+  "reasoning": string (brief 1-sentence summary)
+}
+Rules:
+- Use "sliding" for horizontal track sliding windows (with windowPanelCount 2, 3, or 4), "casement" for side-hinged swing windows (1 or 2), "awning" for top/bottom tilt-open windows, and "fixed" for non-opening picture windows.
+- Use "frosted" for translucent/privacy bathroom glass, "tinted" for dark/solar glass, and "clear" for normal transparent glass.
+- Use "grid" for French/Georgian divided-lite bars, "center" for a single cross/center bar, and "none" for clean uninterrupted glass panes.`;
+
+  const raw = await callGeminiJson(prompt, {
+    buffer: input.imageBuffer,
+    mimeType: input.mimeType ?? 'image/jpeg',
+  });
+  const cleaned = stripNullProperties(raw);
+  const obj = cleaned && typeof cleaned === 'object' ? (cleaned as Record<string, unknown>) : {};
+
+  const parsed = WindowMatchProposalSchema.safeParse({
+    windowStyle: obj.windowStyle ?? 'sliding',
+    windowPanelCount:
+      typeof obj.windowPanelCount === 'number' && Number.isFinite(obj.windowPanelCount)
+        ? Math.max(1, Math.min(4, Math.round(obj.windowPanelCount)))
+        : 2,
+    windowMullionStyle: obj.windowMullionStyle ?? 'none',
+    windowGlassType: obj.windowGlassType ?? 'clear',
+    frameColorHex: typeof obj.frameColorHex === 'string' ? obj.frameColorHex : '#4B4843',
+    sillColorHex: typeof obj.sillColorHex === 'string' ? obj.sillColorHex : undefined,
+    frameThicknessMm:
+      typeof obj.frameThicknessMm === 'number' && Number.isFinite(obj.frameThicknessMm)
+        ? Math.max(0, Math.min(120, Math.round(obj.frameThicknessMm)))
+        : undefined,
+    reasoning: typeof obj.reasoning === 'string' ? obj.reasoning.slice(0, 280) : undefined,
+    provider: 'gemini',
+  });
+
+  if (!parsed.success) {
+    throw new Error('Gemini returned an invalid window match response.');
   }
   return parsed.data;
 }

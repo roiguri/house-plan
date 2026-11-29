@@ -12,6 +12,7 @@ import type {
   CreateDoorPresetInput,
   CreateMaterialPackInput,
   CreateProjectInput,
+  CreateWindowPresetInput,
   DoorMatchProposal,
   DoorPreset,
   MaterialPack,
@@ -25,6 +26,8 @@ import type {
   UpdateCatalogItemInput,
   VisionItemProposal,
   VisionSceneProposal,
+  WindowMatchProposal,
+  WindowPreset,
 } from '@house-plan/shared';
 
 export interface UploadedBlueprintResponse {
@@ -266,6 +269,18 @@ export const apiClient = {
     });
   },
 
+  matchWindowFromPhoto(payload: {
+    photoUrl?: string;
+    imageBase64?: string;
+    mimeType?: string;
+  }): Promise<WindowMatchProposal> {
+    return requestJson<WindowMatchProposal>('/api/ai/match-window', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+  },
+
   cleanExtractItemImage(payload: {
     photoUrl?: string;
     imageBase64?: string;
@@ -395,6 +410,24 @@ export const apiClient = {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ cc0AssetId }),
+    });
+  },
+
+  listWindowPresets(): Promise<WindowPreset[]> {
+    return requestJson<WindowPreset[]>('/api/window-presets');
+  },
+
+  createWindowPreset(input: CreateWindowPresetInput): Promise<WindowPreset> {
+    return requestJson<WindowPreset>('/api/window-presets', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(input),
+    });
+  },
+
+  deleteWindowPreset(id: string): Promise<void> {
+    return requestJson<void>(`/api/window-presets/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
     });
   },
 };

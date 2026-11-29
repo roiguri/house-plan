@@ -4,6 +4,7 @@ import { type ThreeEvent, useFrame, useThree } from '@react-three/fiber';
 import { Line } from '@react-three/drei';
 import {
   DEFAULT_DOOR_FRAME_THICKNESS_MM,
+  DEFAULT_WINDOW_FRAME_THICKNESS_MM,
   wallDirection,
   wallLeftNormal,
   wallLengthMm,
@@ -12,6 +13,9 @@ import {
   type Floor,
   type Opening,
   type Wall,
+  type WindowGlassType,
+  type WindowMullionStyle,
+  type WindowStyle,
 } from '@house-plan/shared';
 import { activeOrbitTargetM, isWallForegroundOccluder } from '../wallOcclusion';
 import { useEditorStore } from '../../store/useEditorStore';
@@ -24,6 +28,134 @@ const HANDLE_COLORS: Record<DoorHandleFinish, { color: string; metalness: number
   black: { color: '#27272A', metalness: 0.35, roughness: 0.42 },
   brass: { color: '#C29D59', metalness: 0.78, roughness: 0.26 },
 };
+
+const WINDOW_GLASS_STYLES: Record<
+  WindowGlassType,
+  { color: string; opacity: number; transmission: number; roughness: number; ior: number }
+> = {
+  clear: { color: '#EEF6FB', opacity: 0.36, transmission: 0.82, roughness: 0.06, ior: 1.5 },
+  frosted: { color: '#F2F5F8', opacity: 0.78, transmission: 0.28, roughness: 0.65, ior: 1.48 },
+  tinted: { color: '#3E4E5C', opacity: 0.56, transmission: 0.5, roughness: 0.08, ior: 1.52 },
+};
+
+function WindowSashPanel({
+  widthM,
+  heightM,
+  sashFrameW,
+  frameColor,
+  mullionStyle,
+  glassType,
+  selected,
+  onClick,
+  onDoubleClick,
+  onPointerDown,
+  onPointerOver,
+  onPointerOut,
+}: {
+  widthM: number;
+  heightM: number;
+  sashFrameW: number;
+  frameColor: string;
+  mullionStyle: WindowMullionStyle;
+  glassType: WindowGlassType;
+  selected: boolean;
+  onClick: (e: ThreeEvent<MouseEvent>) => void;
+  onDoubleClick: (e: ThreeEvent<MouseEvent>) => void;
+  onPointerDown: (e: ThreeEvent<PointerEvent>) => void;
+  onPointerOver: (e: ThreeEvent<PointerEvent>) => void;
+  onPointerOut: (e: ThreeEvent<PointerEvent>) => void;
+}) {
+  const sashDepth = 0.026;
+  const fW = Math.min(sashFrameW, widthM * 0.22, heightM * 0.22);
+  const innerW = Math.max(0.06, widthM - fW * 2);
+  const innerH = Math.max(0.06, heightM - fW * 2);
+  const glass = WINDOW_GLASS_STYLES[glassType];
+  const barThickness = 0.016;
+
+  return (
+    <group>
+      {fW > 0.002 && (
+        <>
+          {/* Left & right sash stiles */}
+          <mesh position={[-widthM * 0.5 + fW * 0.5, 0, 0]} castShadow onClick={onClick} onDoubleClick={onDoubleClick} onPointerDown={onPointerDown} onPointerOver={onPointerOver} onPointerOut={onPointerOut}>
+            <boxGeometry args={[fW, heightM, sashDepth]} />
+            <meshStandardMaterial color={frameColor} roughness={0.55} />
+          </mesh>
+          <mesh position={[widthM * 0.5 - fW * 0.5, 0, 0]} castShadow onClick={onClick} onDoubleClick={onDoubleClick} onPointerDown={onPointerDown} onPointerOver={onPointerOver} onPointerOut={onPointerOut}>
+            <boxGeometry args={[fW, heightM, sashDepth]} />
+            <meshStandardMaterial color={frameColor} roughness={0.55} />
+          </mesh>
+          {/* Top & bottom sash rails */}
+          <mesh position={[0, heightM * 0.5 - fW * 0.5, 0]} castShadow onClick={onClick} onDoubleClick={onDoubleClick} onPointerDown={onPointerDown} onPointerOver={onPointerOver} onPointerOut={onPointerOut}>
+            <boxGeometry args={[innerW, fW, sashDepth]} />
+            <meshStandardMaterial color={frameColor} roughness={0.55} />
+          </mesh>
+          <mesh position={[0, -heightM * 0.5 + fW * 0.5, 0]} castShadow onClick={onClick} onDoubleClick={onDoubleClick} onPointerDown={onPointerDown} onPointerOver={onPointerOver} onPointerOut={onPointerOut}>
+            <boxGeometry args={[innerW, fW, sashDepth]} />
+            <meshStandardMaterial color={frameColor} roughness={0.55} />
+          </mesh>
+        </>
+      )}
+
+      {/* Optional muntin / mullion bars */}
+      {mullionStyle === 'center' && (
+        <>
+          <mesh position={[0, 0, 0]} onClick={onClick} onDoubleClick={onDoubleClick} onPointerDown={onPointerDown}>
+            <boxGeometry args={[barThickness, innerH, 0.018]} />
+            <meshStandardMaterial color={frameColor} roughness={0.55} />
+          </mesh>
+          {innerH >= 0.65 && (
+            <mesh position={[0, 0, 0]} onClick={onClick} onDoubleClick={onDoubleClick} onPointerDown={onPointerDown}>
+              <boxGeometry args={[innerW, barThickness, 0.018]} />
+              <meshStandardMaterial color={frameColor} roughness={0.55} />
+            </mesh>
+          )}
+        </>
+      )}
+      {mullionStyle === 'grid' && (
+        <>
+          {[-innerW / 6, innerW / 6].map((xPos, idx) => (
+            <mesh key={`v-${idx}`} position={[xPos, 0, 0]} onClick={onClick} onDoubleClick={onDoubleClick} onPointerDown={onPointerDown}>
+              <boxGeometry args={[barThickness * 0.85, innerH, 0.016]} />
+              <meshStandardMaterial color={frameColor} roughness={0.55} />
+            </mesh>
+          ))}
+          {[-innerH / 6, innerH / 6].map((yPos, idx) => (
+            <mesh key={`h-${idx}`} position={[0, yPos, 0]} onClick={onClick} onDoubleClick={onDoubleClick} onPointerDown={onPointerDown}>
+              <boxGeometry args={[innerW, barThickness * 0.85, 0.016]} />
+              <meshStandardMaterial color={frameColor} roughness={0.55} />
+            </mesh>
+          ))}
+        </>
+      )}
+
+      {/* Architectural physical glass pane */}
+      <mesh
+        position={[0, 0, 0]}
+        onClick={onClick}
+        onDoubleClick={onDoubleClick}
+        onPointerDown={onPointerDown}
+        onPointerOver={onPointerOver}
+        onPointerOut={onPointerOut}
+      >
+        <boxGeometry args={[innerW, innerH, 0.012]} />
+        <meshPhysicalMaterial
+          color={selected ? '#D7E8FB' : glass.color}
+          transparent
+          opacity={glass.opacity}
+          transmission={glass.transmission}
+          ior={glass.ior}
+          thickness={0.02}
+          roughness={glass.roughness}
+          metalness={0.02}
+          reflectivity={0.9}
+          depthWrite={false}
+          userData={{ baseOpacity: glass.opacity }}
+        />
+      </mesh>
+    </group>
+  );
+}
 
 function DoorLeafPanel({
   widthM,
@@ -207,13 +339,73 @@ function SingleOpeningMesh({
   const rawFrameMm =
     opening.kind === 'door'
       ? (opening.frameThicknessMm ?? DEFAULT_DOOR_FRAME_THICKNESS_MM)
-      : DEFAULT_DOOR_FRAME_THICKNESS_MM;
+      : opening.kind === 'window'
+        ? (opening.frameThicknessMm ?? DEFAULT_WINDOW_FRAME_THICKNESS_MM)
+        : DEFAULT_DOOR_FRAME_THICKNESS_MM;
   const maxSafeFrameMm = Math.max(0, Math.floor((opening.widthMm - 200) / 2));
   const frameMm = Math.max(0, Math.min(120, maxSafeFrameMm, rawFrameMm));
   const frameThickness = frameMm * MM_TO_M;
   const frameDepth = thicknessM + 0.016;
   const innerWidthM = Math.max(0.2, widthM - frameThickness * 2);
   const clearLeafHeightM = Math.max(0.2, heightM - frameThickness);
+  const windowClearHeightM = Math.max(0.2, heightM - frameThickness * 2);
+  const windowCenterY = sillM + heightM * 0.5;
+
+  const windowStyle: WindowStyle = opening.windowStyle ?? 'sliding';
+  const windowPanelCount =
+    windowStyle === 'sliding'
+      ? Math.max(2, Math.min(4, opening.windowPanelCount ?? 2))
+      : windowStyle === 'casement'
+        ? Math.max(1, Math.min(2, opening.windowPanelCount ?? 1))
+        : 1;
+  const windowMullionStyle: WindowMullionStyle = opening.windowMullionStyle ?? 'none';
+  const windowGlassType: WindowGlassType = opening.windowGlassType ?? 'clear';
+  const isWindowOpen = opening.isOpen === true;
+  const isInteractiveWindow = opening.kind === 'window' && windowStyle !== 'fixed';
+
+  // Sliding window panel geometry (supports 2, 3, or 4 panels)
+  const winOverlap = 0.022;
+  const winSlidingPanelW = Math.max(
+    0.16,
+    (innerWidthM + winOverlap * (windowPanelCount - 1)) / windowPanelCount,
+  );
+  const winSlideLeftEdgeX = -innerWidthM * 0.5 + winSlidingPanelW * 0.5;
+  const winSlideRightEdgeX = innerWidthM * 0.5 - winSlidingPanelW * 0.5;
+  const targetWinSlide1X =
+    windowPanelCount === 4
+      ? isWindowOpen
+        ? winSlideLeftEdgeX + 0.012
+        : -winSlidingPanelW * 0.5 + winOverlap * 0.5
+      : windowPanelCount === 3
+        ? isWindowOpen
+          ? winSlideRightEdgeX - 0.024
+          : winSlideLeftEdgeX
+        : isWindowOpen
+          ? winSlideRightEdgeX - 0.014
+          : winSlideLeftEdgeX;
+  const targetWinSlide2X =
+    windowPanelCount === 4
+      ? isWindowOpen
+        ? winSlideRightEdgeX - 0.012
+        : winSlidingPanelW * 0.5 - winOverlap * 0.5
+      : windowPanelCount === 3
+        ? isWindowOpen
+          ? winSlideRightEdgeX - 0.012
+          : 0
+        : winSlideRightEdgeX;
+
+  const casementOpenRad = (62 * Math.PI) / 180;
+  const targetWinCasementLeftRotY = isWindowOpen ? casementOpenRad : 0;
+  const targetWinCasementRightRotY = isWindowOpen ? Math.PI - casementOpenRad : Math.PI;
+  const targetWinSingleCasementRotY =
+    opening.hingeSide === 'right'
+      ? isWindowOpen
+        ? Math.PI - casementOpenRad
+        : Math.PI
+      : isWindowOpen
+        ? casementOpenRad
+        : 0;
+  const targetWinAwningRotX = isWindowOpen ? -(34 * Math.PI) / 180 : 0;
 
   // inward swings toward +Z local (-leftNormal); outward swings toward -Z local
   const doorStyle = opening.doorStyle ?? 'single';
@@ -311,10 +503,22 @@ function SingleOpeningMesh({
   const leftDoublePivotRef = useRef<THREE.Group>(null);
   const rightDoublePivotRef = useRef<THREE.Group>(null);
   const slidingLeafRef = useRef<THREE.Group>(null);
+  const winSlide1Ref = useRef<THREE.Group>(null);
+  const winSlide2Ref = useRef<THREE.Group>(null);
+  const winCasementLeftRef = useRef<THREE.Group>(null);
+  const winCasementRightRef = useRef<THREE.Group>(null);
+  const winAwningRef = useRef<THREE.Group>(null);
   const currentPivotRotRef = useRef(targetDoorPivotRotY);
   const currentLeftDoubleRef = useRef(targetLeftDoubleRotY);
   const currentRightDoubleRef = useRef(targetRightDoubleRotY);
   const currentSlideXRef = useRef(targetSlideX);
+  const currentWinSlide1XRef = useRef(targetWinSlide1X);
+  const currentWinSlide2XRef = useRef(targetWinSlide2X);
+  const currentWinCasementLeftRef = useRef(
+    windowPanelCount === 1 ? targetWinSingleCasementRotY : targetWinCasementLeftRotY,
+  );
+  const currentWinCasementRightRef = useRef(targetWinCasementRightRotY);
+  const currentWinAwningRotXRef = useRef(targetWinAwningRotX);
   const opacityRef = useRef(1);
   const isFadedRef = useRef(false);
 
@@ -357,6 +561,51 @@ function SingleOpeningMesh({
       currentSlideXRef.current = next;
       slidingLeafRef.current.position.x = next;
     }
+    if (winSlide1Ref.current) {
+      const cur = currentWinSlide1XRef.current;
+      const next =
+        Math.abs(cur - targetWinSlide1X) > 0.002
+          ? THREE.MathUtils.lerp(cur, targetWinSlide1X, 0.18)
+          : targetWinSlide1X;
+      currentWinSlide1XRef.current = next;
+      winSlide1Ref.current.position.x = next;
+    }
+    if (winSlide2Ref.current) {
+      const cur = currentWinSlide2XRef.current;
+      const next =
+        Math.abs(cur - targetWinSlide2X) > 0.002
+          ? THREE.MathUtils.lerp(cur, targetWinSlide2X, 0.18)
+          : targetWinSlide2X;
+      currentWinSlide2XRef.current = next;
+      winSlide2Ref.current.position.x = next;
+    }
+    if (winCasementLeftRef.current) {
+      const target =
+        windowPanelCount === 1 ? targetWinSingleCasementRotY : targetWinCasementLeftRotY;
+      const cur = currentWinCasementLeftRef.current;
+      const next =
+        Math.abs(cur - target) > 0.004 ? THREE.MathUtils.lerp(cur, target, 0.18) : target;
+      currentWinCasementLeftRef.current = next;
+      winCasementLeftRef.current.rotation.y = next;
+    }
+    if (winCasementRightRef.current) {
+      const cur = currentWinCasementRightRef.current;
+      const next =
+        Math.abs(cur - targetWinCasementRightRotY) > 0.004
+          ? THREE.MathUtils.lerp(cur, targetWinCasementRightRotY, 0.18)
+          : targetWinCasementRightRotY;
+      currentWinCasementRightRef.current = next;
+      winCasementRightRef.current.rotation.y = next;
+    }
+    if (winAwningRef.current) {
+      const cur = currentWinAwningRotXRef.current;
+      const next =
+        Math.abs(cur - targetWinAwningRotX) > 0.004
+          ? THREE.MathUtils.lerp(cur, targetWinAwningRotX, 0.18)
+          : targetWinAwningRotX;
+      currentWinAwningRotXRef.current = next;
+      winAwningRef.current.rotation.x = next;
+    }
 
     const grp = openingGroupRef.current;
     if (!grp) return;
@@ -395,7 +644,9 @@ function SingleOpeningMesh({
       // Leave invisible click target and transmissive glass untouched unless fading
       if (mat instanceof THREE.MeshBasicMaterial && mat.opacity === 0) return;
       if (mat instanceof THREE.MeshPhysicalMaterial) {
-        const glassOpacity = isTranslucent ? 0.1 : 0.42;
+        const baseGlassOpacity =
+          typeof mat.userData?.baseOpacity === 'number' ? mat.userData.baseOpacity : 0.42;
+        const glassOpacity = isTranslucent ? 0.1 : baseGlassOpacity;
         if (mat.opacity !== glassOpacity) {
           mat.opacity = glassOpacity;
           mat.needsUpdate = true;
@@ -418,7 +669,7 @@ function SingleOpeningMesh({
 
   const handlePointerOver = (e: ThreeEvent<PointerEvent>) => {
     if (isFadedRef.current) return;
-    if (isViewOnlyMode && opening.kind === 'door') {
+    if (isViewOnlyMode && (opening.kind === 'door' || isInteractiveWindow)) {
       e.stopPropagation();
       document.body.style.cursor = 'pointer';
       return;
@@ -531,6 +782,9 @@ function SingleOpeningMesh({
       if (opening.kind === 'door' && (e.delta ?? 0) <= 5) {
         e.stopPropagation();
         updateOpening(opening.id, { isOpen: !isDoorOpen });
+      } else if (isInteractiveWindow && (e.delta ?? 0) <= 5) {
+        e.stopPropagation();
+        updateOpening(opening.id, { isOpen: !isWindowOpen });
       }
       return;
     }
@@ -540,15 +794,22 @@ function SingleOpeningMesh({
   };
 
   const toggleDoorOpenHandler = (e: { stopPropagation: () => void }) => {
-    if (activeTool !== 'select' || isFadedRef.current || opening.kind !== 'door') {
+    if (activeTool !== 'select' || isFadedRef.current) {
       return;
     }
-    e.stopPropagation();
-    updateOpening(opening.id, { isOpen: !isDoorOpen });
+    if (opening.kind === 'door') {
+      e.stopPropagation();
+      updateOpening(opening.id, { isOpen: !isDoorOpen });
+    } else if (isInteractiveWindow) {
+      e.stopPropagation();
+      updateOpening(opening.id, { isOpen: !isWindowOpen });
+    }
   };
 
   const woodColor = opening.leafColorHex ?? (selected ? '#B9926C' : '#C7A27C');
-  const trimColor = selected ? '#2F5FD0' : (opening.frameColorHex ?? '#9B7A58');
+  const defaultFrameHex = opening.kind === 'window' ? '#4B4843' : '#9B7A58';
+  const trimColor = selected ? '#2F5FD0' : (opening.frameColorHex ?? defaultFrameHex);
+  const sillColor = selected ? '#2F5FD0' : (opening.sillColorHex ?? opening.frameColorHex ?? '#4B4843');
   const panelStyle: DoorPanelStyle = opening.doorPanelStyle ?? 'flush';
   const handleMat = HANDLE_COLORS[opening.handleFinish ?? 'nickel'];
 
@@ -585,10 +846,10 @@ function SingleOpeningMesh({
       )}
 
       {/* Bottom sill for windows */}
-      {opening.kind === 'window' && (
+      {opening.kind === 'window' && frameThickness > 0 && (
         <mesh position={[0, sillM + frameThickness * 0.5, 0]} castShadow onClick={selectHandler}>
           <boxGeometry args={[widthM + 0.04, frameThickness * 1.1, frameDepth + 0.03]} />
-          <meshStandardMaterial color={selected ? '#2F5FD0' : '#4B4843'} roughness={0.55} />
+          <meshStandardMaterial color={sillColor} roughness={0.55} />
         </mesh>
       )}
 
@@ -765,31 +1026,296 @@ function SingleOpeningMesh({
         </group>
       )}
 
-      {/* Window mullions + architectural physical glass */}
-      {opening.kind === 'window' && (
-        <group>
-          {/* Center vertical mullion for wider windows */}
-          {widthM >= 1.1 && (
-            <mesh position={[0, sillM + heightM * 0.5, 0]} onClick={selectHandler}>
-              <boxGeometry args={[0.032, heightM - frameThickness * 1.5, thicknessM * 0.5]} />
-              <meshStandardMaterial color={selected ? '#2F5FD0' : '#4B4843'} roughness={0.55} />
-            </mesh>
+      {/* Animated architectural windows (Fixed, Sliding 2/3/4-panel, Casement 1/2-leaf, Awning) */}
+      {opening.kind === 'window' && windowStyle === 'fixed' && (
+        <group position={[0, windowCenterY, 0]}>
+          <WindowSashPanel
+            widthM={innerWidthM}
+            heightM={windowClearHeightM}
+            sashFrameW={0}
+            frameColor={trimColor}
+            mullionStyle={windowMullionStyle}
+            glassType={windowGlassType}
+            selected={selected}
+            onClick={selectHandler}
+            onDoubleClick={toggleDoorOpenHandler}
+            onPointerDown={handlePointerDown}
+            onPointerOver={handlePointerOver}
+            onPointerOut={handlePointerOut}
+          />
+        </group>
+      )}
+
+      {opening.kind === 'window' && windowStyle === 'sliding' && (
+        <group position={[0, windowCenterY, 0]}>
+          {windowPanelCount === 2 && (
+            <>
+              {/* Rear fixed panel (right) */}
+              <group position={[winSlideRightEdgeX, 0, -0.016]}>
+                <WindowSashPanel
+                  widthM={winSlidingPanelW}
+                  heightM={windowClearHeightM}
+                  sashFrameW={0.026}
+                  frameColor={trimColor}
+                  mullionStyle={windowMullionStyle}
+                  glassType={windowGlassType}
+                  selected={selected}
+                  onClick={selectHandler}
+                  onDoubleClick={toggleDoorOpenHandler}
+                  onPointerDown={handlePointerDown}
+                  onPointerOver={handlePointerOver}
+                  onPointerOut={handlePointerOut}
+                />
+              </group>
+              {/* Front animated sliding panel (left -> right) */}
+              <group ref={winSlide1Ref} position={[targetWinSlide1X, 0, 0.016]}>
+                <WindowSashPanel
+                  widthM={winSlidingPanelW}
+                  heightM={windowClearHeightM}
+                  sashFrameW={0.026}
+                  frameColor={trimColor}
+                  mullionStyle={windowMullionStyle}
+                  glassType={windowGlassType}
+                  selected={selected}
+                  onClick={selectHandler}
+                  onDoubleClick={toggleDoorOpenHandler}
+                  onPointerDown={handlePointerDown}
+                  onPointerOver={handlePointerOver}
+                  onPointerOut={handlePointerOut}
+                />
+              </group>
+            </>
           )}
-          <mesh position={[0, sillM + heightM * 0.5, 0]} onClick={selectHandler}>
-            <boxGeometry args={[Math.max(0.1, widthM - frameThickness * 2), Math.max(0.1, heightM - frameThickness * 2), 0.016]} />
-            <meshPhysicalMaterial
-              color={selected ? '#D7E8FB' : '#EEF6FB'}
-              transparent
-              opacity={0.42}
-              transmission={0.78}
-              ior={1.5}
-              thickness={0.02}
-              roughness={0.06}
-              metalness={0.02}
-              reflectivity={0.92}
-              depthWrite={false}
+
+          {windowPanelCount === 3 && (
+            <>
+              {/* Rear fixed panel (right) */}
+              <group position={[winSlideRightEdgeX, 0, -0.024]}>
+                <WindowSashPanel
+                  widthM={winSlidingPanelW}
+                  heightM={windowClearHeightM}
+                  sashFrameW={0.024}
+                  frameColor={trimColor}
+                  mullionStyle={windowMullionStyle}
+                  glassType={windowGlassType}
+                  selected={selected}
+                  onClick={selectHandler}
+                  onDoubleClick={toggleDoorOpenHandler}
+                  onPointerDown={handlePointerDown}
+                  onPointerOver={handlePointerOver}
+                  onPointerOut={handlePointerOut}
+                />
+              </group>
+              {/* Middle track sliding panel */}
+              <group ref={winSlide2Ref} position={[targetWinSlide2X, 0, 0]}>
+                <WindowSashPanel
+                  widthM={winSlidingPanelW}
+                  heightM={windowClearHeightM}
+                  sashFrameW={0.024}
+                  frameColor={trimColor}
+                  mullionStyle={windowMullionStyle}
+                  glassType={windowGlassType}
+                  selected={selected}
+                  onClick={selectHandler}
+                  onDoubleClick={toggleDoorOpenHandler}
+                  onPointerDown={handlePointerDown}
+                  onPointerOver={handlePointerOver}
+                  onPointerOut={handlePointerOut}
+                />
+              </group>
+              {/* Front track sliding panel (left) */}
+              <group ref={winSlide1Ref} position={[targetWinSlide1X, 0, 0.024]}>
+                <WindowSashPanel
+                  widthM={winSlidingPanelW}
+                  heightM={windowClearHeightM}
+                  sashFrameW={0.024}
+                  frameColor={trimColor}
+                  mullionStyle={windowMullionStyle}
+                  glassType={windowGlassType}
+                  selected={selected}
+                  onClick={selectHandler}
+                  onDoubleClick={toggleDoorOpenHandler}
+                  onPointerDown={handlePointerDown}
+                  onPointerOver={handlePointerOver}
+                  onPointerOut={handlePointerOut}
+                />
+              </group>
+            </>
+          )}
+
+          {windowPanelCount === 4 && (
+            <>
+              {/* Far-left fixed rear panel */}
+              <group position={[winSlideLeftEdgeX, 0, -0.016]}>
+                <WindowSashPanel
+                  widthM={winSlidingPanelW}
+                  heightM={windowClearHeightM}
+                  sashFrameW={0.024}
+                  frameColor={trimColor}
+                  mullionStyle={windowMullionStyle}
+                  glassType={windowGlassType}
+                  selected={selected}
+                  onClick={selectHandler}
+                  onDoubleClick={toggleDoorOpenHandler}
+                  onPointerDown={handlePointerDown}
+                  onPointerOver={handlePointerOver}
+                  onPointerOut={handlePointerOut}
+                />
+              </group>
+              {/* Far-right fixed rear panel */}
+              <group position={[winSlideRightEdgeX, 0, -0.016]}>
+                <WindowSashPanel
+                  widthM={winSlidingPanelW}
+                  heightM={windowClearHeightM}
+                  sashFrameW={0.024}
+                  frameColor={trimColor}
+                  mullionStyle={windowMullionStyle}
+                  glassType={windowGlassType}
+                  selected={selected}
+                  onClick={selectHandler}
+                  onDoubleClick={toggleDoorOpenHandler}
+                  onPointerDown={handlePointerDown}
+                  onPointerOver={handlePointerOver}
+                  onPointerOut={handlePointerOut}
+                />
+              </group>
+              {/* Center-left front sliding panel (parts left) */}
+              <group ref={winSlide1Ref} position={[targetWinSlide1X, 0, 0.016]}>
+                <WindowSashPanel
+                  widthM={winSlidingPanelW}
+                  heightM={windowClearHeightM}
+                  sashFrameW={0.024}
+                  frameColor={trimColor}
+                  mullionStyle={windowMullionStyle}
+                  glassType={windowGlassType}
+                  selected={selected}
+                  onClick={selectHandler}
+                  onDoubleClick={toggleDoorOpenHandler}
+                  onPointerDown={handlePointerDown}
+                  onPointerOver={handlePointerOver}
+                  onPointerOut={handlePointerOut}
+                />
+              </group>
+              {/* Center-right front sliding panel (parts right) */}
+              <group ref={winSlide2Ref} position={[targetWinSlide2X, 0, 0.016]}>
+                <WindowSashPanel
+                  widthM={winSlidingPanelW}
+                  heightM={windowClearHeightM}
+                  sashFrameW={0.024}
+                  frameColor={trimColor}
+                  mullionStyle={windowMullionStyle}
+                  glassType={windowGlassType}
+                  selected={selected}
+                  onClick={selectHandler}
+                  onDoubleClick={toggleDoorOpenHandler}
+                  onPointerDown={handlePointerDown}
+                  onPointerOver={handlePointerOver}
+                  onPointerOut={handlePointerOut}
+                />
+              </group>
+            </>
+          )}
+        </group>
+      )}
+
+      {opening.kind === 'window' && windowStyle === 'casement' && (
+        <>
+          {windowPanelCount === 1 ? (
+            <group
+              ref={winCasementLeftRef}
+              position={[opening.hingeSide === 'right' ? rightHingeX : leftHingeX, windowCenterY, -thicknessM * 0.2]}
+              rotation={[0, targetWinSingleCasementRotY, 0]}
+            >
+              <group position={[innerWidthM * 0.5, 0, 0]}>
+                <WindowSashPanel
+                  widthM={innerWidthM}
+                  heightM={windowClearHeightM}
+                  sashFrameW={0.028}
+                  frameColor={trimColor}
+                  mullionStyle={windowMullionStyle}
+                  glassType={windowGlassType}
+                  selected={selected}
+                  onClick={selectHandler}
+                  onDoubleClick={toggleDoorOpenHandler}
+                  onPointerDown={handlePointerDown}
+                  onPointerOver={handlePointerOver}
+                  onPointerOut={handlePointerOut}
+                />
+              </group>
+            </group>
+          ) : (
+            <>
+              <group
+                ref={winCasementLeftRef}
+                position={[leftHingeX, windowCenterY, -thicknessM * 0.2]}
+                rotation={[0, targetWinCasementLeftRotY, 0]}
+              >
+                <group position={[halfLeafSpan * 0.5, 0, 0]}>
+                  <WindowSashPanel
+                    widthM={halfLeafSpan}
+                    heightM={windowClearHeightM}
+                    sashFrameW={0.026}
+                    frameColor={trimColor}
+                    mullionStyle={windowMullionStyle}
+                    glassType={windowGlassType}
+                    selected={selected}
+                    onClick={selectHandler}
+                    onDoubleClick={toggleDoorOpenHandler}
+                    onPointerDown={handlePointerDown}
+                    onPointerOver={handlePointerOver}
+                    onPointerOut={handlePointerOut}
+                  />
+                </group>
+              </group>
+              <group
+                ref={winCasementRightRef}
+                position={[rightHingeX, windowCenterY, -thicknessM * 0.2]}
+                rotation={[0, targetWinCasementRightRotY, 0]}
+              >
+                <group position={[halfLeafSpan * 0.5, 0, 0]}>
+                  <WindowSashPanel
+                    widthM={halfLeafSpan}
+                    heightM={windowClearHeightM}
+                    sashFrameW={0.026}
+                    frameColor={trimColor}
+                    mullionStyle={windowMullionStyle}
+                    glassType={windowGlassType}
+                    selected={selected}
+                    onClick={selectHandler}
+                    onDoubleClick={toggleDoorOpenHandler}
+                    onPointerDown={handlePointerDown}
+                    onPointerOver={handlePointerOver}
+                    onPointerOut={handlePointerOut}
+                  />
+                </group>
+              </group>
+            </>
+          )}
+        </>
+      )}
+
+      {opening.kind === 'window' && windowStyle === 'awning' && (
+        <group
+          ref={winAwningRef}
+          position={[0, sillM + heightM - frameThickness, -thicknessM * 0.2]}
+          rotation={[targetWinAwningRotX, 0, 0]}
+        >
+          <group position={[0, -windowClearHeightM * 0.5, 0]}>
+            <WindowSashPanel
+              widthM={innerWidthM}
+              heightM={windowClearHeightM}
+              sashFrameW={0.028}
+              frameColor={trimColor}
+              mullionStyle={windowMullionStyle}
+              glassType={windowGlassType}
+              selected={selected}
+              onClick={selectHandler}
+              onDoubleClick={toggleDoorOpenHandler}
+              onPointerDown={handlePointerDown}
+              onPointerOver={handlePointerOver}
+              onPointerOut={handlePointerOut}
             />
-          </mesh>
+          </group>
         </group>
       )}
 

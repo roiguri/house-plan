@@ -10,6 +10,7 @@ import { registerAssetRoutes } from './routes/assets.js';
 import { registerCatalogRoutes, seedStarterCatalog } from './routes/catalog.js';
 import { registerCompanionRoutes } from './routes/companion.js';
 import { registerDoorPresetRoutes } from './routes/doorPresets.js';
+import { registerWindowPresetRoutes } from './routes/windowPresets.js';
 import { registerMaterialRoutes, seedStarterMaterials } from './routes/materials.js';
 import { registerProjectRoutes } from './routes/projects.js';
 
@@ -55,6 +56,7 @@ export async function buildServer(options: BuildServerOptions = {}): Promise<App
   registerProjectRoutes(app, db, assetsDir);
   registerCatalogRoutes(app, db);
   registerDoorPresetRoutes(app, db);
+  registerWindowPresetRoutes(app, db);
   registerMaterialRoutes(app, db, assetsDir);
   registerAssetRoutes(app, assetsDir);
   registerAiRoutes(app, db, assetsDir);

@@ -27,6 +27,7 @@ import {
 } from 'lucide-react';
 import {
   DEFAULT_DOOR_FRAME_THICKNESS_MM,
+  DEFAULT_WINDOW_FRAME_THICKNESS_MM,
   detectRooms,
   ensureProjectVariants,
   formatArea,
@@ -78,6 +79,9 @@ export function Mobile3DViewer({ projectId, onBack }: Mobile3DViewerProps) {
   const doorPresets = useEditorStore((s) => s.doorPresets);
   const saveDoorPreset = useEditorStore((s) => s.saveDoorPreset);
   const deleteDoorPreset = useEditorStore((s) => s.deleteDoorPreset);
+  const windowPresets = useEditorStore((s) => s.windowPresets);
+  const saveWindowPreset = useEditorStore((s) => s.saveWindowPreset);
+  const deleteWindowPreset = useEditorStore((s) => s.deleteWindowPreset);
   const pushToast = useEditorStore((s) => s.pushToast);
   const nudgeSelectedItem = useEditorStore((s) => s.nudgeSelectedItem);
   const undo = useEditorStore((s) => s.undo);
@@ -93,12 +97,17 @@ export function Mobile3DViewer({ projectId, onBack }: Mobile3DViewerProps) {
   const [matchingDoorPhoto, setMatchingDoorPhoto] = useState(false);
   const [savingDoorPreset, setSavingDoorPreset] = useState(false);
   const [doorPresetName, setDoorPresetName] = useState('');
+  const [matchingWindowPhoto, setMatchingWindowPhoto] = useState(false);
+  const [savingWindowPreset, setSavingWindowPreset] = useState(false);
+  const [windowPresetName, setWindowPresetName] = useState('');
   const [dimW, setDimW] = useState('');
   const [dimD, setDimD] = useState('');
   const [dimH, setDimH] = useState('');
   const [doorTotalWCm, setDoorTotalWCm] = useState('');
   const [doorLeafWCm, setDoorLeafWCm] = useState('');
   const [doorFrameMm, setDoorFrameMm] = useState('');
+  const [winHeightCm, setWinHeightCm] = useState('');
+  const [winSillCm, setWinSillCm] = useState('');
   const [openingStartCm, setOpeningStartCm] = useState('');
   const [openingEndCm, setOpeningEndCm] = useState('');
 
@@ -190,16 +199,24 @@ export function Mobile3DViewer({ projectId, onBack }: Mobile3DViewerProps) {
       const endMm = Math.max(0, wallLen - selectedOpening.offsetAlongWallMm - selectedOpening.widthMm);
       setOpeningEndCm(String(Number((endMm / 10).toFixed(1))));
     }
-    if (selectedOpening.kind !== 'door') return;
-    const fMm = selectedOpening.frameThicknessMm ?? DEFAULT_DOOR_FRAME_THICKNESS_MM;
-    const leafMm = Math.max(200, selectedOpening.widthMm - fMm * 2);
+    if (selectedOpening.kind !== 'door' && selectedOpening.kind !== 'window') return;
+    const defaultFrame =
+      selectedOpening.kind === 'window'
+        ? DEFAULT_WINDOW_FRAME_THICKNESS_MM
+        : DEFAULT_DOOR_FRAME_THICKNESS_MM;
+    const fMm = selectedOpening.frameThicknessMm ?? defaultFrame;
+    const innerMm = Math.max(200, selectedOpening.widthMm - fMm * 2);
     setDoorTotalWCm(String(Number((selectedOpening.widthMm / 10).toFixed(1))));
-    setDoorLeafWCm(String(Number((leafMm / 10).toFixed(1))));
+    setDoorLeafWCm(String(Number((innerMm / 10).toFixed(1))));
     setDoorFrameMm(String(fMm));
+    setWinHeightCm(String(Number((selectedOpening.heightMm / 10).toFixed(1))));
+    setWinSillCm(String(Number((selectedOpening.sillHeightMm / 10).toFixed(1))));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [
     selectedOpening?.id,
     selectedOpening?.widthMm,
+    selectedOpening?.heightMm,
+    selectedOpening?.sillHeightMm,
     selectedOpening?.offsetAlongWallMm,
     selectedOpening?.frameThicknessMm,
     selectedOpeningWall?.id,
@@ -223,15 +240,30 @@ export function Mobile3DViewer({ projectId, onBack }: Mobile3DViewerProps) {
     }
   };
 
-  const commitDoorDimension = (field: 'totalCm' | 'leafCm' | 'frameMm', raw: string) => {
-    if (!selectedOpening || selectedOpening.kind !== 'door' || selectedOpening.locked) return;
-    const curFrame = selectedOpening.frameThicknessMm ?? DEFAULT_DOOR_FRAME_THICKNESS_MM;
+  const commitDoorDimension = (
+    field: 'totalCm' | 'leafCm' | 'frameMm' | 'heightCm' | 'sillCm',
+    raw: string,
+  ) => {
+    if (
+      !selectedOpening ||
+      (selectedOpening.kind !== 'door' && selectedOpening.kind !== 'window') ||
+      selectedOpening.locked
+    ) {
+      return;
+    }
+    const defaultFrame =
+      selectedOpening.kind === 'window'
+        ? DEFAULT_WINDOW_FRAME_THICKNESS_MM
+        : DEFAULT_DOOR_FRAME_THICKNESS_MM;
+    const curFrame = selectedOpening.frameThicknessMm ?? defaultFrame;
     const parsed = parseFloat(raw);
     if (!Number.isFinite(parsed)) {
-      const leafMm = Math.max(200, selectedOpening.widthMm - curFrame * 2);
+      const innerMm = Math.max(200, selectedOpening.widthMm - curFrame * 2);
       setDoorTotalWCm(String(Number((selectedOpening.widthMm / 10).toFixed(1))));
-      setDoorLeafWCm(String(Number((leafMm / 10).toFixed(1))));
+      setDoorLeafWCm(String(Number((innerMm / 10).toFixed(1))));
       setDoorFrameMm(String(curFrame));
+      setWinHeightCm(String(Number((selectedOpening.heightMm / 10).toFixed(1))));
+      setWinSillCm(String(Number((selectedOpening.sillHeightMm / 10).toFixed(1))));
       return;
     }
     if (field === 'totalCm') {
@@ -240,16 +272,56 @@ export function Mobile3DViewer({ projectId, onBack }: Mobile3DViewerProps) {
         updateOpening(selectedOpening.id, { widthMm: nextWidthMm });
       }
     } else if (field === 'leafCm') {
-      const nextLeafMm = Math.max(200, Math.min(6000 - curFrame * 2, Math.round(parsed * 10)));
-      const nextWidthMm = nextLeafMm + curFrame * 2;
+      const nextInnerMm = Math.max(200, Math.min(6000 - curFrame * 2, Math.round(parsed * 10)));
+      const nextWidthMm = nextInnerMm + curFrame * 2;
       if (nextWidthMm !== selectedOpening.widthMm) {
         updateOpening(selectedOpening.id, { widthMm: nextWidthMm });
+      }
+    } else if (field === 'heightCm') {
+      const nextHeightMm = Math.max(300, Math.min(3500, Math.round(parsed * 10)));
+      if (nextHeightMm !== selectedOpening.heightMm) {
+        updateOpening(selectedOpening.id, { heightMm: nextHeightMm });
+      }
+    } else if (field === 'sillCm') {
+      const nextSillMm = Math.max(0, Math.min(2400, Math.round(parsed * 10)));
+      if (nextSillMm !== selectedOpening.sillHeightMm) {
+        updateOpening(selectedOpening.id, { sillHeightMm: nextSillMm });
       }
     } else {
       const nextFrameMm = Math.max(0, Math.min(100, Math.round(parsed)));
       if (nextFrameMm !== curFrame) {
         updateOpening(selectedOpening.id, { frameThicknessMm: nextFrameMm });
       }
+    }
+  };
+
+  const handleMobileMatchWindowFile = async (file: File) => {
+    if (
+      !selectedOpening ||
+      selectedOpening.kind !== 'window' ||
+      selectedOpening.locked ||
+      matchingWindowPhoto
+    ) {
+      return;
+    }
+    setMatchingWindowPhoto(true);
+    try {
+      const uploaded = await apiClient.uploadPhoto(file, file.name || 'mobile-window.jpg');
+      const match = await apiClient.matchWindowFromPhoto({ photoUrl: uploaded.url });
+      updateOpening(selectedOpening.id, {
+        windowStyle: match.windowStyle,
+        windowPanelCount: match.windowPanelCount,
+        windowMullionStyle: match.windowMullionStyle,
+        windowGlassType: match.windowGlassType,
+        frameColorHex: match.frameColorHex,
+        sillColorHex: match.sillColorHex ?? selectedOpening.sillColorHex,
+        frameThicknessMm: match.frameThicknessMm ?? selectedOpening.frameThicknessMm,
+      });
+      pushToast('success', match.reasoning ?? 'Matched window from photo!');
+    } catch (err) {
+      pushToast('error', err instanceof Error ? err.message : 'Window photo match failed.');
+    } finally {
+      setMatchingWindowPhoto(false);
     }
   };
 
@@ -810,22 +882,34 @@ export function Mobile3DViewer({ projectId, onBack }: Mobile3DViewerProps) {
             {selectedOpening && (
               <div className="mt-2 space-y-2 text-[12px] text-[#57534E]">
                 <div className="flex items-center justify-between gap-2 font-mono tabular-nums text-[#18181B]">
-                  {selectedOpening.kind === 'door' ? (
+                  {selectedOpening.kind === 'door' || selectedOpening.kind === 'window' ? (
                     <div className="flex flex-col leading-tight">
                       <span className="text-[11.5px] font-semibold">
                         Total {formatLength(selectedOpening.widthMm, unit)} × {formatLength(selectedOpening.heightMm, unit)}
                       </span>
                       <span className="text-[10.5px] text-[#57534E]">
-                        Leaf{' '}
+                        {selectedOpening.kind === 'window' ? 'Inner' : 'Leaf'}{' '}
                         {formatLength(
                           Math.max(
                             200,
                             selectedOpening.widthMm -
-                              (selectedOpening.frameThicknessMm ?? DEFAULT_DOOR_FRAME_THICKNESS_MM) * 2,
+                              (selectedOpening.frameThicknessMm ??
+                                (selectedOpening.kind === 'window'
+                                  ? DEFAULT_WINDOW_FRAME_THICKNESS_MM
+                                  : DEFAULT_DOOR_FRAME_THICKNESS_MM)) *
+                                2,
                           ),
                           unit,
-                        )}{' '}
-                        · Frame {selectedOpening.frameThicknessMm ?? DEFAULT_DOOR_FRAME_THICKNESS_MM} mm
+                        )}
+                        {selectedOpening.kind === 'window'
+                          ? ` · Sill ${formatLength(selectedOpening.sillHeightMm, unit)}`
+                          : ''}{' '}
+                        · Frame{' '}
+                        {selectedOpening.frameThicknessMm ??
+                          (selectedOpening.kind === 'window'
+                            ? DEFAULT_WINDOW_FRAME_THICKNESS_MM
+                            : DEFAULT_DOOR_FRAME_THICKNESS_MM)}{' '}
+                        mm
                       </span>
                     </div>
                   ) : (
@@ -869,6 +953,20 @@ export function Mobile3DViewer({ projectId, onBack }: Mobile3DViewerProps) {
                         {selectedOpening.isOpen === false ? 'Open Door' : 'Close Door'}
                       </button>
                     )}
+                    {selectedOpening.kind === 'window' &&
+                      (selectedOpening.windowStyle ?? 'sliding') !== 'fixed' && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            updateOpening(selectedOpening.id, {
+                              isOpen: selectedOpening.isOpen !== true,
+                            })
+                          }
+                          className="rounded-md border border-[#E5E2DC] bg-[#F7F6F3] px-2.5 py-1 text-[11px] font-semibold text-[#18181B]"
+                        >
+                          {selectedOpening.isOpen === true ? 'Close' : 'Open'}
+                        </button>
+                      )}
                   </div>
                 </div>
 
@@ -1140,6 +1238,311 @@ export function Mobile3DViewer({ projectId, onBack }: Mobile3DViewerProps) {
                                 type="button"
                                 aria-label={`Delete ${preset.name}`}
                                 onClick={() => void deleteDoorPreset(preset.id)}
+                                className="rounded-full p-0.5 text-[#8C877E]"
+                              >
+                                <X className="h-2.5 w-2.5" />
+                              </button>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                )}
+
+                {editMode && selectedOpening.kind === 'window' && !selectedOpening.locked && (
+                  <div className="space-y-2 border-t border-[#E5E2DC] pt-2">
+                    <div className="grid grid-cols-3 gap-1.5 rounded-lg bg-[#F7F6F3] p-1.5">
+                      {(
+                        [
+                          ['Total W (cm)', 'totalCm', doorTotalWCm, setDoorTotalWCm, 40],
+                          ['Inner W (cm)', 'leafCm', doorLeafWCm, setDoorLeafWCm, 20],
+                          ['Frame (mm)', 'frameMm', doorFrameMm, setDoorFrameMm, 0],
+                        ] as const
+                      ).map(([lbl, field, val, setter, minVal]) => (
+                        <label key={field} className="flex flex-col gap-0.5">
+                          <span className="text-[9.5px] font-semibold uppercase tracking-wide text-[#8C877E]">
+                            {lbl}
+                          </span>
+                          <input
+                            type="number"
+                            inputMode="decimal"
+                            min={minVal}
+                            value={val}
+                            onChange={(e) => setter(e.target.value)}
+                            onBlur={() => commitDoorDimension(field, val)}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter') {
+                                commitDoorDimension(field, val);
+                                (e.target as HTMLInputElement).blur();
+                              }
+                            }}
+                            className="w-full rounded-md border border-[#E5E2DC] bg-white px-2 py-1 font-mono text-[12px] font-semibold tabular-nums text-[#18181B] focus:border-[#2F5FD0] focus:outline-none"
+                          />
+                        </label>
+                      ))}
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-1.5 rounded-lg bg-[#F7F6F3] p-1.5">
+                      {(
+                        [
+                          ['Height (cm)', 'heightCm', winHeightCm, setWinHeightCm, 30],
+                          ['Sill H (cm)', 'sillCm', winSillCm, setWinSillCm, 0],
+                        ] as const
+                      ).map(([lbl, field, val, setter, minVal]) => (
+                        <label key={field} className="flex flex-col gap-0.5">
+                          <span className="text-[9.5px] font-semibold uppercase tracking-wide text-[#8C877E]">
+                            {lbl}
+                          </span>
+                          <input
+                            type="number"
+                            inputMode="decimal"
+                            min={minVal}
+                            value={val}
+                            onChange={(e) => setter(e.target.value)}
+                            onBlur={() => commitDoorDimension(field, val)}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter') {
+                                commitDoorDimension(field, val);
+                                (e.target as HTMLInputElement).blur();
+                              }
+                            }}
+                            className="w-full rounded-md border border-[#E5E2DC] bg-white px-2 py-1 font-mono text-[12px] font-semibold tabular-nums text-[#18181B] focus:border-[#2F5FD0] focus:outline-none"
+                          />
+                        </label>
+                      ))}
+                    </div>
+
+                    <div className="grid grid-cols-4 gap-1 rounded-lg bg-[#EFECE6] p-0.5 text-[10.5px]">
+                      {(
+                        [
+                          ['fixed', 'Fixed'],
+                          ['sliding', 'Slide'],
+                          ['casement', 'Swing'],
+                          ['awning', 'Tilt'],
+                        ] as const
+                      ).map(([stVal, lbl]) => (
+                        <button
+                          key={stVal}
+                          type="button"
+                          onClick={() =>
+                            updateOpening(selectedOpening.id, {
+                              windowStyle: stVal,
+                              windowPanelCount:
+                                stVal === 'sliding'
+                                  ? Math.max(2, Math.min(4, selectedOpening.windowPanelCount ?? 2))
+                                  : stVal === 'casement'
+                                    ? Math.max(1, Math.min(2, selectedOpening.windowPanelCount ?? 1))
+                                    : 1,
+                              isOpen: stVal === 'fixed' ? false : selectedOpening.isOpen,
+                            })
+                          }
+                          className={`rounded-md py-1 font-semibold ${
+                            (selectedOpening.windowStyle ?? 'sliding') === stVal
+                              ? 'bg-white text-[#18181B] shadow-xs'
+                              : 'text-[#57534E]'
+                          }`}
+                        >
+                          {lbl}
+                        </button>
+                      ))}
+                    </div>
+
+                    {(selectedOpening.windowStyle ?? 'sliding') === 'sliding' && (
+                      <div className="grid grid-cols-3 gap-1 rounded-lg bg-[#EFECE6] p-0.5 text-[11px]">
+                        {([2, 3, 4] as const).map((cnt) => (
+                          <button
+                            key={cnt}
+                            type="button"
+                            onClick={() =>
+                              updateOpening(selectedOpening.id, { windowPanelCount: cnt })
+                            }
+                            className={`rounded-md py-1 font-semibold ${
+                              (selectedOpening.windowPanelCount ?? 2) === cnt
+                                ? 'bg-white text-[#18181B] shadow-xs'
+                                : 'text-[#57534E]'
+                            }`}
+                          >
+                            {cnt} Panels
+                          </button>
+                        ))}
+                      </div>
+                    )}
+
+                    <div className="grid grid-cols-3 gap-1 rounded-lg bg-[#EFECE6] p-0.5 text-[10.5px]">
+                      {(
+                        [
+                          ['clear', 'Clear'],
+                          ['frosted', 'Frosted'],
+                          ['tinted', 'Tinted'],
+                        ] as const
+                      ).map(([gVal, lbl]) => (
+                        <button
+                          key={gVal}
+                          type="button"
+                          onClick={() =>
+                            updateOpening(selectedOpening.id, { windowGlassType: gVal })
+                          }
+                          className={`rounded-md py-1 font-semibold ${
+                            (selectedOpening.windowGlassType ?? 'clear') === gVal
+                              ? 'bg-white text-[#18181B] shadow-xs'
+                              : 'text-[#57534E]'
+                          }`}
+                        >
+                          {lbl}
+                        </button>
+                      ))}
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-1.5">
+                      <label
+                        className={`flex cursor-pointer items-center justify-center gap-1.5 rounded-lg bg-[#2F5FD0] py-2 text-[11.5px] font-semibold text-white ${
+                          matchingWindowPhoto ? 'pointer-events-none opacity-60' : ''
+                        }`}
+                      >
+                        {matchingWindowPhoto ? (
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        ) : (
+                          <Camera className="h-3.5 w-3.5" />
+                        )}
+                        <span>{matchingWindowPhoto ? 'Matching…' : 'Snap Window'}</span>
+                        <input
+                          type="file"
+                          accept="image/*"
+                          capture="environment"
+                          className="hidden"
+                          onChange={(e) => {
+                            const f = e.target.files?.[0];
+                            e.target.value = '';
+                            if (f) void handleMobileMatchWindowFile(f);
+                          }}
+                        />
+                      </label>
+                      <label
+                        className={`flex cursor-pointer items-center justify-center gap-1 rounded-lg border border-[#2F5FD0]/35 bg-[#EDF2FA] py-2 text-[11.5px] font-semibold text-[#2F5FD0] ${
+                          matchingWindowPhoto ? 'pointer-events-none opacity-60' : ''
+                        }`}
+                      >
+                        <span>Gallery Match</span>
+                        <input
+                          type="file"
+                          accept="image/*"
+                          className="hidden"
+                          onChange={(e) => {
+                            const f = e.target.files?.[0];
+                            e.target.value = '';
+                            if (f) void handleMobileMatchWindowFile(f);
+                          }}
+                        />
+                      </label>
+                    </div>
+
+                    {/* Mobile My Windows Presets */}
+                    <div className="space-y-1.5 border-t border-[#E5E2DC] pt-2">
+                      <div className="flex items-center justify-between">
+                        <span className="text-[10px] font-semibold uppercase tracking-wider text-[#8C877E]">
+                          My Windows ({windowPresets.length})
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const st = selectedOpening.windowStyle ?? 'sliding';
+                            const cnt = selectedOpening.windowPanelCount ?? 2;
+                            setWindowPresetName(
+                              st === 'sliding' ? `${cnt}-Panel Slider` : 'Window Preset',
+                            );
+                            setSavingWindowPreset((v) => !v);
+                          }}
+                          className="text-[11px] font-semibold text-[#2F5FD0]"
+                        >
+                          {savingWindowPreset ? 'Cancel' : '+ Save Current'}
+                        </button>
+                      </div>
+
+                      {savingWindowPreset && (
+                        <form
+                          onSubmit={async (e) => {
+                            e.preventDefault();
+                            const name = windowPresetName.trim();
+                            if (!name) return;
+                            await saveWindowPreset({
+                              name,
+                              windowStyle: selectedOpening.windowStyle ?? 'sliding',
+                              windowPanelCount: selectedOpening.windowPanelCount ?? 2,
+                              windowMullionStyle: selectedOpening.windowMullionStyle ?? 'none',
+                              windowGlassType: selectedOpening.windowGlassType ?? 'clear',
+                              frameColorHex: selectedOpening.frameColorHex ?? '#4B4843',
+                              sillColorHex: selectedOpening.sillColorHex,
+                              frameThicknessMm:
+                                selectedOpening.frameThicknessMm ??
+                                DEFAULT_WINDOW_FRAME_THICKNESS_MM,
+                              widthMm: selectedOpening.widthMm,
+                              heightMm: selectedOpening.heightMm,
+                              sillHeightMm: selectedOpening.sillHeightMm,
+                            });
+                            setSavingWindowPreset(false);
+                            setWindowPresetName('');
+                          }}
+                          className="flex gap-1"
+                        >
+                          <input
+                            type="text"
+                            value={windowPresetName}
+                            onChange={(e) => setWindowPresetName(e.target.value)}
+                            placeholder="Window name…"
+                            className="min-w-0 flex-1 rounded-md border border-[#2F5FD0] bg-white px-2 py-1 text-[11.5px] text-[#18181B]"
+                          />
+                          <button
+                            type="submit"
+                            className="rounded-md bg-[#1C1917] px-2.5 py-1 text-[11px] font-semibold text-white"
+                          >
+                            Save
+                          </button>
+                        </form>
+                      )}
+
+                      {windowPresets.length > 0 && (
+                        <div className="flex flex-wrap gap-1.5">
+                          {windowPresets.map((preset) => (
+                            <div
+                              key={preset.id}
+                              className="inline-flex items-center gap-1 rounded-full border border-[#E5E2DC] bg-[#F7F6F3] py-0.5 pr-1 pl-1.5 text-[11px]"
+                            >
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  updateOpening(selectedOpening.id, {
+                                    windowStyle: preset.windowStyle,
+                                    windowPanelCount: preset.windowPanelCount,
+                                    windowMullionStyle: preset.windowMullionStyle,
+                                    windowGlassType: preset.windowGlassType,
+                                    frameColorHex: preset.frameColorHex,
+                                    sillColorHex: preset.sillColorHex,
+                                    frameThicknessMm:
+                                      preset.frameThicknessMm ??
+                                      DEFAULT_WINDOW_FRAME_THICKNESS_MM,
+                                  })
+                                }
+                                className="inline-flex items-center gap-1 font-medium text-[#18181B]"
+                              >
+                                <span
+                                  className="h-3 w-3 rounded-sm border-2"
+                                  style={{
+                                    backgroundColor:
+                                      preset.windowGlassType === 'tinted'
+                                        ? '#556573'
+                                        : preset.windowGlassType === 'frosted'
+                                          ? '#E5ECF0'
+                                          : '#DCEEFB',
+                                    borderColor: preset.frameColorHex,
+                                  }}
+                                />
+                                <span className="max-w-[100px] truncate">{preset.name}</span>
+                              </button>
+                              <button
+                                type="button"
+                                aria-label={`Delete ${preset.name}`}
+                                onClick={() => void deleteWindowPreset(preset.id)}
                                 className="rounded-full p-0.5 text-[#8C877E]"
                               >
                                 <X className="h-2.5 w-2.5" />

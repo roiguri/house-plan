@@ -17,6 +17,7 @@ import {
 } from 'lucide-react';
 import {
   DEFAULT_DOOR_FRAME_THICKNESS_MM,
+  DEFAULT_WINDOW_FRAME_THICKNESS_MM,
   computeStairMetrics,
   computeVariantBom,
   detectRooms,
@@ -81,10 +82,19 @@ export function RightInspector() {
   const [matchingDoorPhoto, setMatchingDoorPhoto] = useState(false);
   const [savingDoorPreset, setSavingDoorPreset] = useState(false);
   const [doorPresetName, setDoorPresetName] = useState('');
+  const [matchingWindowPhoto, setMatchingWindowPhoto] = useState(false);
+  const [savingWindowPreset, setSavingWindowPreset] = useState(false);
+  const [windowPresetName, setWindowPresetName] = useState('');
   const doorPresets = useEditorStore((s) => s.doorPresets);
   const saveDoorPreset = useEditorStore((s) => s.saveDoorPreset);
   const deleteDoorPreset = useEditorStore((s) => s.deleteDoorPreset);
   const applyDoorStyleToAllFloorDoors = useEditorStore((s) => s.applyDoorStyleToAllFloorDoors);
+  const windowPresets = useEditorStore((s) => s.windowPresets);
+  const saveWindowPreset = useEditorStore((s) => s.saveWindowPreset);
+  const deleteWindowPreset = useEditorStore((s) => s.deleteWindowPreset);
+  const applyWindowStyleToAllFloorWindows = useEditorStore(
+    (s) => s.applyWindowStyleToAllFloorWindows,
+  );
   const pushToast = useEditorStore((s) => s.pushToast);
   const selectedRoomForDraft =
     selection?.kind === 'room' ? rooms.find((r) => r.id === selection.id) ?? null : null;
@@ -443,11 +453,14 @@ export function RightInspector() {
               <div className="text-[11px] font-semibold tracking-[0.06em] text-[#57534E] uppercase">
                 Dimensions & Position
               </div>
-              {selectedOpening.kind === 'door' ? (
+              {selectedOpening.kind === 'door' || selectedOpening.kind === 'window' ? (
                 (() => {
-                  const frameMm =
-                    selectedOpening.frameThicknessMm ?? DEFAULT_DOOR_FRAME_THICKNESS_MM;
-                  const leafWidthMm = Math.max(200, selectedOpening.widthMm - frameMm * 2);
+                  const isWin = selectedOpening.kind === 'window';
+                  const defaultFrame = isWin
+                    ? DEFAULT_WINDOW_FRAME_THICKNESS_MM
+                    : DEFAULT_DOOR_FRAME_THICKNESS_MM;
+                  const frameMm = selectedOpening.frameThicknessMm ?? defaultFrame;
+                  const innerWidthMm = Math.max(200, selectedOpening.widthMm - frameMm * 2);
                   return (
                     <>
                       <LengthInput
@@ -461,8 +474,8 @@ export function RightInspector() {
                         onChangeMm={(mm) => updateOpening(selectedOpening.id, { widthMm: mm })}
                       />
                       <LengthInput
-                        label="Door Leaf (no frame)"
-                        valueMm={leafWidthMm}
+                        label={isWin ? 'Inner Width (no frame)' : 'Door Leaf (no frame)'}
+                        valueMm={innerWidthMm}
                         unitSystem={unit}
                         minMm={200}
                         maxMm={Math.max(200, 6000 - frameMm * 2)}
@@ -487,12 +500,19 @@ export function RightInspector() {
                         />
                         <div className="flex items-center justify-end gap-1">
                           {(
-                            [
-                              [0, 'Frameless'],
-                              [35, '3.5 cm'],
-                              [45, '4.5 cm'],
-                              [70, '7 cm'],
-                            ] as const
+                            (isWin
+                              ? [
+                                  [0, 'Frameless'],
+                                  [30, '3 cm'],
+                                  [45, '4.5 cm'],
+                                  [70, '7 cm'],
+                                ]
+                              : [
+                                  [0, 'Frameless'],
+                                  [35, '3.5 cm'],
+                                  [45, '4.5 cm'],
+                                  [70, '7 cm'],
+                                ]) as ReadonlyArray<readonly [number, string]>
                           ).map(([mmVal, lbl]) => (
                             <button
                               key={mmVal}
@@ -1030,6 +1050,492 @@ export function RightInspector() {
                     className="w-full rounded-md border border-[#E5E2DC] bg-[#F7F6F3] py-1.5 text-[11px] font-medium text-[#57534E] hover:bg-[#EFECE6] hover:text-[#18181B]"
                   >
                     Apply Style to All Unlocked Doors on Floor
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {selectedOpening.kind === 'window' && (
+              <div className="space-y-2.5 border-t border-[#E5E2DC] pt-3.5">
+                <div className="text-[11px] font-semibold tracking-[0.06em] text-[#57534E] uppercase">
+                  Window Style & Glazing
+                </div>
+
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[12px] font-medium text-[#57534E]">Style</span>
+                  <div className="flex rounded-md border border-[#E5E2DC] bg-[#F7F6F3] p-0.5">
+                    {(
+                      [
+                        ['fixed', 'Fixed'],
+                        ['sliding', 'Slide'],
+                        ['casement', 'Swing'],
+                        ['awning', 'Tilt'],
+                      ] as const
+                    ).map(([stVal, lbl]) => {
+                      const active = (selectedOpening.windowStyle ?? 'sliding') === stVal;
+                      return (
+                        <button
+                          key={stVal}
+                          type="button"
+                          disabled={isLocked}
+                          onClick={() =>
+                            updateOpening(selectedOpening.id, {
+                              windowStyle: stVal,
+                              windowPanelCount:
+                                stVal === 'sliding'
+                                  ? Math.max(2, Math.min(4, selectedOpening.windowPanelCount ?? 2))
+                                  : stVal === 'casement'
+                                    ? Math.max(1, Math.min(2, selectedOpening.windowPanelCount ?? 1))
+                                    : 1,
+                              isOpen: stVal === 'fixed' ? false : selectedOpening.isOpen,
+                            })
+                          }
+                          className={`rounded px-1.5 py-0.5 text-[10.5px] font-medium disabled:cursor-not-allowed disabled:opacity-55 ${
+                            active
+                              ? 'bg-[#FFFFFF] text-[#18181B] shadow-xs'
+                              : 'text-[#57534E]'
+                          }`}
+                        >
+                          {lbl}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {(selectedOpening.windowStyle ?? 'sliding') === 'sliding' && (
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[12px] font-medium text-[#57534E]">Panels</span>
+                    <div className="flex rounded-md border border-[#E5E2DC] bg-[#F7F6F3] p-0.5">
+                      {([2, 3, 4] as const).map((cnt) => {
+                        const active = (selectedOpening.windowPanelCount ?? 2) === cnt;
+                        return (
+                          <button
+                            key={cnt}
+                            type="button"
+                            disabled={isLocked}
+                            onClick={() =>
+                              updateOpening(selectedOpening.id, { windowPanelCount: cnt })
+                            }
+                            className={`font-mono-num rounded px-2.5 py-0.5 text-[11px] font-medium disabled:opacity-55 ${
+                              active
+                                ? 'bg-[#FFFFFF] text-[#18181B] shadow-xs'
+                                : 'text-[#57534E]'
+                            }`}
+                          >
+                            {cnt}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+
+                {selectedOpening.windowStyle === 'casement' && (
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[12px] font-medium text-[#57534E]">Leaves</span>
+                    <div className="flex items-center gap-1.5">
+                      <div className="flex rounded-md border border-[#E5E2DC] bg-[#F7F6F3] p-0.5">
+                        {([1, 2] as const).map((cnt) => {
+                          const active = (selectedOpening.windowPanelCount ?? 1) === cnt;
+                          return (
+                            <button
+                              key={cnt}
+                              type="button"
+                              disabled={isLocked}
+                              onClick={() =>
+                                updateOpening(selectedOpening.id, { windowPanelCount: cnt })
+                              }
+                              className={`rounded px-2 py-0.5 text-[11px] font-medium disabled:opacity-55 ${
+                                active
+                                  ? 'bg-[#FFFFFF] text-[#18181B] shadow-xs'
+                                  : 'text-[#57534E]'
+                              }`}
+                            >
+                              {cnt === 1 ? 'Single' : 'Double'}
+                            </button>
+                          );
+                        })}
+                      </div>
+                      {(selectedOpening.windowPanelCount ?? 1) === 1 && (
+                        <button
+                          type="button"
+                          disabled={isLocked}
+                          onClick={() =>
+                            updateOpening(selectedOpening.id, {
+                              hingeSide: selectedOpening.hingeSide === 'left' ? 'right' : 'left',
+                            })
+                          }
+                          title="Flip hinge side"
+                          className="rounded-md border border-[#E5E2DC] bg-[#F7F6F3] p-1 text-[#18181B] hover:bg-[#EFECE6] disabled:opacity-45"
+                        >
+                          <FlipHorizontal className="h-3.5 w-3.5" />
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                )}
+
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[12px] font-medium text-[#57534E]">Mullions</span>
+                  <div className="flex rounded-md border border-[#E5E2DC] bg-[#F7F6F3] p-0.5">
+                    {(
+                      [
+                        ['none', 'None'],
+                        ['center', 'Center'],
+                        ['grid', 'Grid'],
+                      ] as const
+                    ).map(([mVal, lbl]) => {
+                      const active = (selectedOpening.windowMullionStyle ?? 'none') === mVal;
+                      return (
+                        <button
+                          key={mVal}
+                          type="button"
+                          disabled={isLocked}
+                          onClick={() =>
+                            updateOpening(selectedOpening.id, { windowMullionStyle: mVal })
+                          }
+                          className={`rounded px-2 py-0.5 text-[11px] font-medium disabled:opacity-55 ${
+                            active
+                              ? 'bg-[#FFFFFF] text-[#18181B] shadow-xs'
+                              : 'text-[#57534E]'
+                          }`}
+                        >
+                          {lbl}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[12px] font-medium text-[#57534E]">Glass</span>
+                  <div className="flex rounded-md border border-[#E5E2DC] bg-[#F7F6F3] p-0.5">
+                    {(
+                      [
+                        ['clear', 'Clear'],
+                        ['frosted', 'Frosted'],
+                        ['tinted', 'Tinted'],
+                      ] as const
+                    ).map(([gVal, lbl]) => {
+                      const active = (selectedOpening.windowGlassType ?? 'clear') === gVal;
+                      return (
+                        <button
+                          key={gVal}
+                          type="button"
+                          disabled={isLocked}
+                          onClick={() =>
+                            updateOpening(selectedOpening.id, { windowGlassType: gVal })
+                          }
+                          className={`rounded px-2 py-0.5 text-[11px] font-medium disabled:opacity-55 ${
+                            active
+                              ? 'bg-[#FFFFFF] text-[#18181B] shadow-xs'
+                              : 'text-[#57534E]'
+                          }`}
+                        >
+                          {lbl}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[12px] font-medium text-[#57534E]">Frame Color</span>
+                  <div className="flex items-center gap-1">
+                    {['#F4F2EE', '#B5B2AC', '#4B4843', '#27272A', '#9B7A58'].map((hex) => (
+                      <button
+                        key={hex}
+                        type="button"
+                        disabled={isLocked}
+                        title={hex}
+                        onClick={() => updateOpening(selectedOpening.id, { frameColorHex: hex })}
+                        className={`h-5 w-5 rounded-full border transition-transform hover:scale-110 disabled:opacity-45 ${
+                          (selectedOpening.frameColorHex ?? '#4B4843').toLowerCase() ===
+                          hex.toLowerCase()
+                            ? 'ring-2 ring-[#2F5FD0] ring-offset-1'
+                            : 'border-[#D4D0C7]'
+                        }`}
+                        style={{ backgroundColor: hex }}
+                      />
+                    ))}
+                    <input
+                      type="color"
+                      disabled={isLocked}
+                      aria-label="Custom window frame color"
+                      value={selectedOpening.frameColorHex ?? '#4B4843'}
+                      onChange={(e) =>
+                        updateOpening(selectedOpening.id, { frameColorHex: e.target.value })
+                      }
+                      className="h-5 w-5 cursor-pointer rounded border border-[#E5E2DC] bg-transparent p-0 disabled:opacity-45"
+                    />
+                  </div>
+                </div>
+
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[12px] font-medium text-[#57534E]">Sill Color</span>
+                  <div className="flex items-center gap-1">
+                    {['#E6E1D8', '#F4F2EE', '#4B4843', '#27272A', '#9B7A58'].map((hex) => (
+                      <button
+                        key={hex}
+                        type="button"
+                        disabled={isLocked}
+                        title={hex}
+                        onClick={() => updateOpening(selectedOpening.id, { sillColorHex: hex })}
+                        className={`h-5 w-5 rounded-full border transition-transform hover:scale-110 disabled:opacity-45 ${
+                          (
+                            selectedOpening.sillColorHex ??
+                            selectedOpening.frameColorHex ??
+                            '#4B4843'
+                          ).toLowerCase() === hex.toLowerCase()
+                            ? 'ring-2 ring-[#2F5FD0] ring-offset-1'
+                            : 'border-[#D4D0C7]'
+                        }`}
+                        style={{ backgroundColor: hex }}
+                      />
+                    ))}
+                    <input
+                      type="color"
+                      disabled={isLocked}
+                      aria-label="Custom window sill color"
+                      value={
+                        selectedOpening.sillColorHex ?? selectedOpening.frameColorHex ?? '#4B4843'
+                      }
+                      onChange={(e) =>
+                        updateOpening(selectedOpening.id, { sillColorHex: e.target.value })
+                      }
+                      className="h-5 w-5 cursor-pointer rounded border border-[#E5E2DC] bg-transparent p-0 disabled:opacity-45"
+                    />
+                  </div>
+                </div>
+
+                {(selectedOpening.windowStyle ?? 'sliding') !== 'fixed' && (
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[12px] font-medium text-[#57534E]">Window State</span>
+                    <div className="flex rounded-md border border-[#E5E2DC] bg-[#F7F6F3] p-0.5">
+                      {(
+                        [
+                          [false, 'Closed'],
+                          [true, 'Open'],
+                        ] as const
+                      ).map(([openVal, lbl]) => {
+                        const active = (selectedOpening.isOpen === true) === openVal;
+                        return (
+                          <button
+                            key={lbl}
+                            type="button"
+                            onClick={() => updateOpening(selectedOpening.id, { isOpen: openVal })}
+                            className={`rounded px-2.5 py-0.5 text-[11px] font-medium ${
+                              active
+                                ? 'bg-[#FFFFFF] text-[#18181B] shadow-xs'
+                                : 'text-[#57534E]'
+                            }`}
+                          >
+                            {lbl}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+
+                <label
+                  className={`flex w-full cursor-pointer items-center justify-center gap-1.5 rounded-lg border border-[#2F5FD0]/35 bg-[#EDF2FA] py-1.5 text-[12px] font-semibold text-[#2F5FD0] transition-colors hover:bg-[#DCE7FD] ${
+                    isLocked || matchingWindowPhoto ? 'pointer-events-none opacity-55' : ''
+                  }`}
+                >
+                  {matchingWindowPhoto ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <Camera className="h-3.5 w-3.5" />
+                  )}
+                  <span>
+                    {matchingWindowPhoto ? 'Matching window from photo…' : 'AI Match Window from Photo'}
+                  </span>
+                  <input
+                    type="file"
+                    accept="image/*"
+                    disabled={isLocked || matchingWindowPhoto}
+                    className="hidden"
+                    onChange={async (e) => {
+                      const file = e.target.files?.[0];
+                      e.target.value = '';
+                      if (!file) return;
+                      setMatchingWindowPhoto(true);
+                      try {
+                        const uploaded = await apiClient.uploadPhoto(file, file.name || 'window.jpg');
+                        const match = await apiClient.matchWindowFromPhoto({
+                          photoUrl: uploaded.url,
+                        });
+                        updateOpening(selectedOpening.id, {
+                          windowStyle: match.windowStyle,
+                          windowPanelCount: match.windowPanelCount,
+                          windowMullionStyle: match.windowMullionStyle,
+                          windowGlassType: match.windowGlassType,
+                          frameColorHex: match.frameColorHex,
+                          sillColorHex: match.sillColorHex ?? selectedOpening.sillColorHex,
+                          frameThicknessMm:
+                            match.frameThicknessMm ?? selectedOpening.frameThicknessMm,
+                        });
+                        pushToast(
+                          'success',
+                          match.reasoning ?? 'Matched window style and frame from photo!',
+                        );
+                      } catch (err) {
+                        pushToast(
+                          'error',
+                          err instanceof Error ? err.message : 'Window photo match failed.',
+                        );
+                      } finally {
+                        setMatchingWindowPhoto(false);
+                      }
+                    }}
+                  />
+                </label>
+
+                {/* My Windows (Reusable Saved Presets) */}
+                <div className="space-y-2 border-t border-[#E5E2DC] pt-3">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[11px] font-semibold tracking-[0.06em] text-[#57534E] uppercase">
+                      My Windows ({windowPresets.length})
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const st = selectedOpening.windowStyle ?? 'sliding';
+                        const cnt = selectedOpening.windowPanelCount ?? 2;
+                        setWindowPresetName(
+                          st === 'sliding'
+                            ? `${cnt}-Panel Slider`
+                            : st === 'casement'
+                              ? 'Casement Window'
+                              : st === 'awning'
+                                ? 'Tilt Window'
+                                : 'Picture Window',
+                        );
+                        setSavingWindowPreset((v) => !v);
+                      }}
+                      className="text-[11px] font-semibold text-[#2F5FD0] hover:underline"
+                    >
+                      {savingWindowPreset ? 'Cancel' : '+ Save Current'}
+                    </button>
+                  </div>
+
+                  {savingWindowPreset && (
+                    <form
+                      onSubmit={async (e) => {
+                        e.preventDefault();
+                        const name = windowPresetName.trim();
+                        if (!name) return;
+                        await saveWindowPreset({
+                          name,
+                          windowStyle: selectedOpening.windowStyle ?? 'sliding',
+                          windowPanelCount: selectedOpening.windowPanelCount ?? 2,
+                          windowMullionStyle: selectedOpening.windowMullionStyle ?? 'none',
+                          windowGlassType: selectedOpening.windowGlassType ?? 'clear',
+                          frameColorHex: selectedOpening.frameColorHex ?? '#4B4843',
+                          sillColorHex: selectedOpening.sillColorHex,
+                          frameThicknessMm:
+                            selectedOpening.frameThicknessMm ?? DEFAULT_WINDOW_FRAME_THICKNESS_MM,
+                          widthMm: selectedOpening.widthMm,
+                          heightMm: selectedOpening.heightMm,
+                          sillHeightMm: selectedOpening.sillHeightMm,
+                        });
+                        setSavingWindowPreset(false);
+                        setWindowPresetName('');
+                      }}
+                      className="flex gap-1"
+                    >
+                      <input
+                        type="text"
+                        autoFocus
+                        value={windowPresetName}
+                        onChange={(e) => setWindowPresetName(e.target.value)}
+                        placeholder="e.g. Living Room 3-Panel"
+                        className="min-w-0 flex-1 rounded-md border border-[#2F5FD0] bg-white px-2 py-1 text-[11.5px] text-[#18181B]"
+                      />
+                      <button
+                        type="submit"
+                        className="rounded-md bg-[#1C1917] px-2.5 py-1 text-[11px] font-semibold text-white"
+                      >
+                        Save
+                      </button>
+                    </form>
+                  )}
+
+                  {windowPresets.length > 0 ? (
+                    <div className="flex flex-wrap gap-1.5">
+                      {windowPresets.map((preset) => (
+                        <div
+                          key={preset.id}
+                          className="inline-flex items-center gap-1 rounded-full border border-[#E5E2DC] bg-[#F7F6F3] py-0.5 pr-1 pl-1.5 text-[11px]"
+                        >
+                          <button
+                            type="button"
+                            disabled={isLocked}
+                            onClick={() =>
+                              updateOpening(selectedOpening.id, {
+                                windowStyle: preset.windowStyle,
+                                windowPanelCount: preset.windowPanelCount,
+                                windowMullionStyle: preset.windowMullionStyle,
+                                windowGlassType: preset.windowGlassType,
+                                frameColorHex: preset.frameColorHex,
+                                sillColorHex: preset.sillColorHex,
+                                frameThicknessMm:
+                                  preset.frameThicknessMm ?? DEFAULT_WINDOW_FRAME_THICKNESS_MM,
+                              })
+                            }
+                            className="inline-flex items-center gap-1.5 font-medium text-[#18181B] hover:text-[#2F5FD0] disabled:opacity-45"
+                            title={`Apply ${preset.name} (${preset.windowStyle} · ${preset.windowPanelCount}p)`}
+                          >
+                            <span
+                              className="h-3 w-3 rounded-sm border-2"
+                              style={{
+                                backgroundColor:
+                                  preset.windowGlassType === 'tinted'
+                                    ? '#556573'
+                                    : preset.windowGlassType === 'frosted'
+                                      ? '#E5ECF0'
+                                      : '#DCEEFB',
+                                borderColor: preset.frameColorHex,
+                              }}
+                            />
+                            <span className="max-w-[110px] truncate">{preset.name}</span>
+                          </button>
+                          <button
+                            type="button"
+                            aria-label={`Delete ${preset.name}`}
+                            onClick={() => void deleteWindowPreset(preset.id)}
+                            className="rounded-full p-0.5 text-[#8C877E] hover:bg-[#EFECE6] hover:text-[#C83232]"
+                          >
+                            <X className="h-2.5 w-2.5" />
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  ) : (
+                    <div className="text-[11px] text-[#8C877E]">
+                      Save a matched or customized window to reuse across rooms.
+                    </div>
+                  )}
+
+                  <button
+                    type="button"
+                    onClick={() =>
+                      applyWindowStyleToAllFloorWindows({
+                        windowStyle: selectedOpening.windowStyle ?? 'sliding',
+                        windowPanelCount: selectedOpening.windowPanelCount ?? 2,
+                        windowMullionStyle: selectedOpening.windowMullionStyle ?? 'none',
+                        windowGlassType: selectedOpening.windowGlassType ?? 'clear',
+                        frameColorHex: selectedOpening.frameColorHex ?? '#4B4843',
+                        sillColorHex: selectedOpening.sillColorHex,
+                        frameThicknessMm:
+                          selectedOpening.frameThicknessMm ?? DEFAULT_WINDOW_FRAME_THICKNESS_MM,
+                      })
+                    }
+                    className="w-full rounded-md border border-[#E5E2DC] bg-[#F7F6F3] py-1.5 text-[11px] font-medium text-[#57534E] hover:bg-[#EFECE6] hover:text-[#18181B]"
+                  >
+                    Apply Style to All Unlocked Windows on Floor
                   </button>
                 </div>
               </div>

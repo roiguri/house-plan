@@ -340,7 +340,24 @@ export interface EditorState {
   addOpening: (wallId: string, offsetAlongWallMm: number, kind: OpeningKind) => Opening | null;
   updateOpening: (
     openingId: string,
-    patch: Partial<Pick<Opening, 'kind' | 'offsetAlongWallMm' | 'widthMm' | 'heightMm' | 'sillHeightMm' | 'hingeSide' | 'swingDirection' | 'swingAngleDeg' | 'isOpen' | 'locked'>>,
+    patch: Partial<
+      Pick<
+        Opening,
+        | 'kind'
+        | 'offsetAlongWallMm'
+        | 'widthMm'
+        | 'heightMm'
+        | 'sillHeightMm'
+        | 'hingeSide'
+        | 'swingDirection'
+        | 'swingAngleDeg'
+        | 'doorStyle'
+        | 'leafColorHex'
+        | 'frameColorHex'
+        | 'isOpen'
+        | 'locked'
+      >
+    >,
   ) => void;
   deleteOpening: (openingId: string) => void;
 

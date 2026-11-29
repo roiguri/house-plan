@@ -46,6 +46,9 @@ export type Wall = z.infer<typeof WallSchema>;
 export const OpeningKindSchema = z.enum(['door', 'window', 'archway']);
 export type OpeningKind = z.infer<typeof OpeningKindSchema>;
 
+export const DoorStyleSchema = z.enum(['single', 'double', 'sliding']);
+export type DoorStyle = z.infer<typeof DoorStyleSchema>;
+
 export const OpeningSchema = z.object({
   id: z.string().min(1),
   wallId: z.string().min(1),
@@ -57,6 +60,9 @@ export const OpeningSchema = z.object({
   hingeSide: z.enum(['left', 'right']),
   swingDirection: z.enum(['inward', 'outward']),
   swingAngleDeg: z.number().min(0).max(180),
+  doorStyle: DoorStyleSchema.optional(),
+  leafColorHex: z.string().min(4).max(32).optional(),
+  frameColorHex: z.string().min(4).max(32).optional(),
   isOpen: z.boolean().optional(),
   locked: z.boolean().optional(),
 });

@@ -48,10 +48,14 @@ function SingleOpeningMesh({
   const frameDepth = thicknessM + 0.016;
 
   // inward swings toward +Z local (-leftNormal); outward swings toward -Z local
+  const doorStyle = opening.doorStyle ?? 'single';
   const swingSideSign = opening.swingDirection === 'inward' ? 1 : -1;
   const hingeX = opening.hingeSide === 'left' ? -widthM * 0.5 + 0.02 : widthM * 0.5 - 0.02;
+  const leftHingeX = -widthM * 0.5 + 0.02;
+  const rightHingeX = widthM * 0.5 - 0.02;
   const hingeZ = swingSideSign * (thicknessM * 0.5);
   const leafSpan = Math.max(0.2, widthM - 0.04);
+  const halfLeafSpan = Math.max(0.16, (widthM - 0.048) * 0.5);
   const swingRad = (Math.min(180, Math.max(5, opening.swingAngleDeg)) * Math.PI) / 180;
 
   // Three.js rotation.y maps local (+1, 0) -> (+cos a, -sin a):
@@ -68,8 +72,28 @@ function SingleOpeningMesh({
   const isDoorOpen = opening.isOpen !== false;
   const targetDoorPivotRotY = isDoorOpen ? openPivotRotY : closedPivotRotY;
 
+  const targetLeftDoubleRotY = isDoorOpen ? (swingSideSign > 0 ? -swingRad : swingRad) : 0;
+  const targetRightDoubleRotY = isDoorOpen
+    ? swingSideSign > 0
+      ? Math.PI + swingRad
+      : Math.PI - swingRad
+    : Math.PI;
+
+  const slidingPanelW = Math.max(0.2, widthM * 0.51);
+  const targetSlideX = isDoorOpen ? widthM * 0.21 : -widthM * 0.235;
+
   const arcPoints = useMemo<[number, number, number][]>(() => {
-    if (opening.kind !== 'door' || !showSwings) return [];
+    if (opening.kind !== 'door' || !showSwings || doorStyle === 'sliding') return [];
+    if (doorStyle === 'double') {
+      const pts: [number, number, number][] = [[leftHingeX, 0.012, hingeZ]];
+      const endL = swingSideSign > 0 ? -swingRad : swingRad;
+      for (let i = 0; i <= 14; i++) {
+        const a = (endL * i) / 14;
+        pts.push([leftHingeX + Math.cos(a) * halfLeafSpan, 0.012, hingeZ - Math.sin(a) * halfLeafSpan]);
+      }
+      pts.push([leftHingeX, 0.012, hingeZ]);
+      return pts;
+    }
     const pts: [number, number, number][] = [[hingeX, 0.012, hingeZ]];
     const startA = closedPivotRotY;
     const endA = openPivotRotY;
@@ -82,18 +106,50 @@ function SingleOpeningMesh({
     }
     pts.push([hingeX, 0.012, hingeZ]);
     return pts;
-  }, [opening.kind, showSwings, hingeX, hingeZ, leafSpan, closedPivotRotY, openPivotRotY]);
+  }, [
+    opening.kind,
+    showSwings,
+    doorStyle,
+    hingeX,
+    leftHingeX,
+    hingeZ,
+    leafSpan,
+    halfLeafSpan,
+    swingSideSign,
+    swingRad,
+    closedPivotRotY,
+    openPivotRotY,
+  ]);
+
+  const rightDoubleArcPoints = useMemo<[number, number, number][]>(() => {
+    if (opening.kind !== 'door' || !showSwings || doorStyle !== 'double') return [];
+    const pts: [number, number, number][] = [[rightHingeX, 0.012, hingeZ]];
+    const startR = Math.PI;
+    const endR = swingSideSign > 0 ? Math.PI + swingRad : Math.PI - swingRad;
+    for (let i = 0; i <= 14; i++) {
+      const a = startR + ((endR - startR) * i) / 14;
+      pts.push([rightHingeX + Math.cos(a) * halfLeafSpan, 0.012, hingeZ - Math.sin(a) * halfLeafSpan]);
+    }
+    pts.push([rightHingeX, 0.012, hingeZ]);
+    return pts;
+  }, [opening.kind, showSwings, doorStyle, rightHingeX, hingeZ, halfLeafSpan, swingSideSign, swingRad]);
 
   const wallVisibility = useEditorStore((s) => s.display.wallVisibility);
   const cameraMode = useEditorStore((s) => s.cameraMode);
   const openingGroupRef = useRef<THREE.Group>(null);
   const doorPivotRef = useRef<THREE.Group>(null);
+  const leftDoublePivotRef = useRef<THREE.Group>(null);
+  const rightDoublePivotRef = useRef<THREE.Group>(null);
+  const slidingLeafRef = useRef<THREE.Group>(null);
   const currentPivotRotRef = useRef(targetDoorPivotRotY);
+  const currentLeftDoubleRef = useRef(targetLeftDoubleRotY);
+  const currentRightDoubleRef = useRef(targetRightDoubleRotY);
+  const currentSlideXRef = useRef(targetSlideX);
   const opacityRef = useRef(1);
   const isFadedRef = useRef(false);
 
   useFrame((state) => {
-    // Smoothly animate door open/close swing
+    // Smoothly animate single / double / sliding door open/close state
     const pivot = doorPivotRef.current;
     if (pivot) {
       const cur = currentPivotRotRef.current;
@@ -103,6 +159,33 @@ function SingleOpeningMesh({
           : targetDoorPivotRotY;
       currentPivotRotRef.current = next;
       pivot.rotation.y = next;
+    }
+    if (leftDoublePivotRef.current) {
+      const cur = currentLeftDoubleRef.current;
+      const next =
+        Math.abs(cur - targetLeftDoubleRotY) > 0.004
+          ? THREE.MathUtils.lerp(cur, targetLeftDoubleRotY, 0.18)
+          : targetLeftDoubleRotY;
+      currentLeftDoubleRef.current = next;
+      leftDoublePivotRef.current.rotation.y = next;
+    }
+    if (rightDoublePivotRef.current) {
+      const cur = currentRightDoubleRef.current;
+      const next =
+        Math.abs(cur - targetRightDoubleRotY) > 0.004
+          ? THREE.MathUtils.lerp(cur, targetRightDoubleRotY, 0.18)
+          : targetRightDoubleRotY;
+      currentRightDoubleRef.current = next;
+      rightDoublePivotRef.current.rotation.y = next;
+    }
+    if (slidingLeafRef.current) {
+      const cur = currentSlideXRef.current;
+      const next =
+        Math.abs(cur - targetSlideX) > 0.003
+          ? THREE.MathUtils.lerp(cur, targetSlideX, 0.18)
+          : targetSlideX;
+      currentSlideXRef.current = next;
+      slidingLeafRef.current.position.x = next;
     }
 
     const grp = openingGroupRef.current;
@@ -184,8 +267,8 @@ function SingleOpeningMesh({
     updateOpening(opening.id, { isOpen: !isDoorOpen });
   };
 
-  const woodColor = selected ? '#B9926C' : '#C7A27C';
-  const trimColor = selected ? '#2F5FD0' : '#9B7A58';
+  const woodColor = opening.leafColorHex ?? (selected ? '#B9926C' : '#C7A27C');
+  const trimColor = selected ? '#2F5FD0' : (opening.frameColorHex ?? '#9B7A58');
 
   return (
     <group ref={openingGroupRef} position={[cxM, 0, czM]} rotation={[0, rotY, 0]}>
@@ -223,8 +306,8 @@ function SingleOpeningMesh({
         </mesh>
       )}
 
-      {/* Door leaf + hardware (double-click to swing open/closed) */}
-      {opening.kind === 'door' && (
+      {/* Door leaves + hardware (Single, Double, or Sliding — 1-click in View mode or double-click in Select mode) */}
+      {opening.kind === 'door' && doorStyle === 'single' && (
         <group ref={doorPivotRef} position={[hingeX, sillM, hingeZ]} rotation={[0, targetDoorPivotRotY, 0]}>
           <mesh
             position={[leafSpan * 0.5, heightM * 0.5 - 0.01, 0]}
@@ -253,6 +336,120 @@ function SingleOpeningMesh({
             <boxGeometry args={[0.11, 0.022, 0.032]} />
             <meshStandardMaterial color="#8A857C" metalness={0.7} roughness={0.3} />
           </mesh>
+        </group>
+      )}
+
+      {opening.kind === 'door' && doorStyle === 'double' && (
+        <>
+          <group
+            ref={leftDoublePivotRef}
+            position={[leftHingeX, sillM, hingeZ]}
+            rotation={[0, targetLeftDoubleRotY, 0]}
+          >
+            <mesh
+              position={[halfLeafSpan * 0.5, heightM * 0.5 - 0.01, 0]}
+              castShadow
+              receiveShadow
+              onClick={selectHandler}
+              onDoubleClick={toggleDoorOpenHandler}
+            >
+              <boxGeometry args={[halfLeafSpan, heightM - 0.03, 0.04]} />
+              <meshStandardMaterial color={woodColor} roughness={0.62} />
+            </mesh>
+            <mesh
+              position={[halfLeafSpan - 0.05, Math.min(1.05, heightM * 0.5), 0.032]}
+              onClick={selectHandler}
+              onDoubleClick={toggleDoorOpenHandler}
+            >
+              <boxGeometry args={[0.02, 0.24, 0.028]} />
+              <meshStandardMaterial color="#8A857C" metalness={0.7} roughness={0.3} />
+            </mesh>
+            <mesh
+              position={[halfLeafSpan - 0.05, Math.min(1.05, heightM * 0.5), -0.032]}
+              onClick={selectHandler}
+              onDoubleClick={toggleDoorOpenHandler}
+            >
+              <boxGeometry args={[0.02, 0.24, 0.028]} />
+              <meshStandardMaterial color="#8A857C" metalness={0.7} roughness={0.3} />
+            </mesh>
+          </group>
+          <group
+            ref={rightDoublePivotRef}
+            position={[rightHingeX, sillM, hingeZ]}
+            rotation={[0, targetRightDoubleRotY, 0]}
+          >
+            <mesh
+              position={[halfLeafSpan * 0.5, heightM * 0.5 - 0.01, 0]}
+              castShadow
+              receiveShadow
+              onClick={selectHandler}
+              onDoubleClick={toggleDoorOpenHandler}
+            >
+              <boxGeometry args={[halfLeafSpan, heightM - 0.03, 0.04]} />
+              <meshStandardMaterial color={woodColor} roughness={0.62} />
+            </mesh>
+            <mesh
+              position={[halfLeafSpan - 0.05, Math.min(1.05, heightM * 0.5), 0.032]}
+              onClick={selectHandler}
+              onDoubleClick={toggleDoorOpenHandler}
+            >
+              <boxGeometry args={[0.02, 0.24, 0.028]} />
+              <meshStandardMaterial color="#8A857C" metalness={0.7} roughness={0.3} />
+            </mesh>
+            <mesh
+              position={[halfLeafSpan - 0.05, Math.min(1.05, heightM * 0.5), -0.032]}
+              onClick={selectHandler}
+              onDoubleClick={toggleDoorOpenHandler}
+            >
+              <boxGeometry args={[0.02, 0.24, 0.028]} />
+              <meshStandardMaterial color="#8A857C" metalness={0.7} roughness={0.3} />
+            </mesh>
+          </group>
+        </>
+      )}
+
+      {opening.kind === 'door' && doorStyle === 'sliding' && (
+        <group position={[0, sillM, 0]}>
+          {/* Rear fixed panel */}
+          <mesh
+            position={[widthM * 0.235, heightM * 0.5 - 0.01, -0.022]}
+            castShadow
+            receiveShadow
+            onClick={selectHandler}
+            onDoubleClick={toggleDoorOpenHandler}
+          >
+            <boxGeometry args={[slidingPanelW, heightM - 0.03, 0.034]} />
+            <meshStandardMaterial color={woodColor} roughness={0.62} />
+          </mesh>
+          {/* Front animated sliding panel */}
+          <group ref={slidingLeafRef} position={[targetSlideX, 0, 0.022]}>
+            <mesh
+              position={[0, heightM * 0.5 - 0.01, 0]}
+              castShadow
+              receiveShadow
+              onClick={selectHandler}
+              onDoubleClick={toggleDoorOpenHandler}
+            >
+              <boxGeometry args={[slidingPanelW, heightM - 0.03, 0.034]} />
+              <meshStandardMaterial color={woodColor} roughness={0.62} />
+            </mesh>
+            <mesh
+              position={[-slidingPanelW * 0.42, Math.min(1.05, heightM * 0.5), 0.024]}
+              onClick={selectHandler}
+              onDoubleClick={toggleDoorOpenHandler}
+            >
+              <boxGeometry args={[0.022, 0.22, 0.022]} />
+              <meshStandardMaterial color="#8A857C" metalness={0.7} roughness={0.3} />
+            </mesh>
+            <mesh
+              position={[-slidingPanelW * 0.42, Math.min(1.05, heightM * 0.5), -0.024]}
+              onClick={selectHandler}
+              onDoubleClick={toggleDoorOpenHandler}
+            >
+              <boxGeometry args={[0.022, 0.22, 0.022]} />
+              <meshStandardMaterial color="#8A857C" metalness={0.7} roughness={0.3} />
+            </mesh>
+          </group>
         </group>
       )}
 
@@ -290,10 +487,20 @@ function SingleOpeningMesh({
         <meshBasicMaterial transparent opacity={0} depthWrite={false} />
       </mesh>
 
-      {/* Architectural 3D swing clearance arc */}
+      {/* Architectural 3D swing clearance arc(s) */}
       {arcPoints.length > 0 && (
         <Line
           points={arcPoints}
+          color={selected ? '#2F5FD0' : '#8C877E'}
+          lineWidth={selected ? 2 : 1.15}
+          dashed={!selected}
+          dashSize={0.1}
+          gapSize={0.07}
+        />
+      )}
+      {rightDoubleArcPoints.length > 0 && (
+        <Line
+          points={rightDoubleArcPoints}
           color={selected ? '#2F5FD0' : '#8C877E'}
           lineWidth={selected ? 2 : 1.15}
           dashed={!selected}

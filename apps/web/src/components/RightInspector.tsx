@@ -531,6 +531,94 @@ export function RightInspector() {
                 </div>
 
                 <div className="flex items-center justify-between gap-2">
+                  <span className="text-[12px] font-medium text-[#57534E]">Door Style</span>
+                  <div className="flex rounded-md border border-[#E5E2DC] bg-[#F7F6F3] p-0.5">
+                    {(
+                      [
+                        ['single', 'Single'],
+                        ['double', 'Double'],
+                        ['sliding', 'Sliding'],
+                      ] as const
+                    ).map(([styleVal, lbl]) => {
+                      const active = (selectedOpening.doorStyle ?? 'single') === styleVal;
+                      return (
+                        <button
+                          key={styleVal}
+                          type="button"
+                          disabled={isLocked}
+                          onClick={() => updateOpening(selectedOpening.id, { doorStyle: styleVal })}
+                          className={`rounded px-2 py-0.5 text-[11px] font-medium disabled:cursor-not-allowed disabled:opacity-55 ${
+                            active
+                              ? 'bg-[#FFFFFF] text-[#18181B] shadow-xs'
+                              : 'text-[#57534E]'
+                          }`}
+                        >
+                          {lbl}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[12px] font-medium text-[#57534E]">Door Color</span>
+                  <div className="flex items-center gap-1">
+                    {['#F4F2EE', '#E4DDD2', '#C7A27C', '#7D5C3E', '#3A3632'].map((hex) => (
+                      <button
+                        key={hex}
+                        type="button"
+                        disabled={isLocked}
+                        title={hex}
+                        onClick={() => updateOpening(selectedOpening.id, { leafColorHex: hex })}
+                        className={`h-5 w-5 rounded-full border transition-transform hover:scale-110 disabled:opacity-45 ${
+                          (selectedOpening.leafColorHex ?? '#C7A27C').toLowerCase() === hex.toLowerCase()
+                            ? 'ring-2 ring-[#2F5FD0] ring-offset-1'
+                            : 'border-[#D4D0C7]'
+                        }`}
+                        style={{ backgroundColor: hex }}
+                      />
+                    ))}
+                    <input
+                      type="color"
+                      disabled={isLocked}
+                      aria-label="Custom door color"
+                      value={selectedOpening.leafColorHex ?? '#C7A27C'}
+                      onChange={(e) => updateOpening(selectedOpening.id, { leafColorHex: e.target.value })}
+                      className="h-5 w-5 cursor-pointer rounded border border-[#E5E2DC] bg-transparent p-0 disabled:opacity-45"
+                    />
+                  </div>
+                </div>
+
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[12px] font-medium text-[#57534E]">Frame Color</span>
+                  <div className="flex items-center gap-1">
+                    {['#F4F2EE', '#DDD8CE', '#9B7A58', '#5C4430', '#2B2927'].map((hex) => (
+                      <button
+                        key={hex}
+                        type="button"
+                        disabled={isLocked}
+                        title={hex}
+                        onClick={() => updateOpening(selectedOpening.id, { frameColorHex: hex })}
+                        className={`h-5 w-5 rounded-full border transition-transform hover:scale-110 disabled:opacity-45 ${
+                          (selectedOpening.frameColorHex ?? '#9B7A58').toLowerCase() === hex.toLowerCase()
+                            ? 'ring-2 ring-[#2F5FD0] ring-offset-1'
+                            : 'border-[#D4D0C7]'
+                        }`}
+                        style={{ backgroundColor: hex }}
+                      />
+                    ))}
+                    <input
+                      type="color"
+                      disabled={isLocked}
+                      aria-label="Custom frame color"
+                      value={selectedOpening.frameColorHex ?? '#9B7A58'}
+                      onChange={(e) => updateOpening(selectedOpening.id, { frameColorHex: e.target.value })}
+                      className="h-5 w-5 cursor-pointer rounded border border-[#E5E2DC] bg-transparent p-0 disabled:opacity-45"
+                    />
+                  </div>
+                </div>
+
+                <div className="flex items-center justify-between gap-2">
                   <span className="text-[12px] font-medium text-[#57534E]">Door State</span>
                   <div className="flex rounded-md border border-[#E5E2DC] bg-[#F7F6F3] p-0.5">
                     {(

@@ -934,10 +934,12 @@ function SingleOpeningMesh({
     }
   };
 
-  const woodColor = opening.leafColorHex ?? (selected ? '#B9926C' : '#C7A27C');
+  const woodColor = opening.leafColorHex ?? '#C7A27C';
   const defaultFrameHex = opening.kind === 'window' ? '#4B4843' : '#9B7A58';
-  const trimColor = selected ? '#2F5FD0' : (opening.frameColorHex ?? defaultFrameHex);
-  const sillColor = selected ? '#2F5FD0' : (opening.sillColorHex ?? opening.frameColorHex ?? '#4B4843');
+  const trimColor = opening.frameColorHex ?? defaultFrameHex;
+  const sillColor = opening.sillColorHex ?? opening.frameColorHex ?? '#4B4843';
+  const selectEmissive = selected ? '#2F5FD0' : '#000000';
+  const selectEmissiveIntensity = selected ? 0.22 : 0;
   const panelStyle: DoorPanelStyle = opening.doorPanelStyle ?? 'flush';
   const handleMat = HANDLE_COLORS[opening.handleFinish ?? 'nickel'];
 
@@ -952,7 +954,12 @@ function SingleOpeningMesh({
             onClick={selectHandler}
           >
             <boxGeometry args={[frameThickness, heightM, frameDepth]} />
-            <meshStandardMaterial color={trimColor} roughness={0.65} />
+            <meshStandardMaterial
+              color={trimColor}
+              emissive={selectEmissive}
+              emissiveIntensity={selectEmissiveIntensity}
+              roughness={0.65}
+            />
           </mesh>
           <mesh
             position={[widthM * 0.5 - frameThickness * 0.5, sillM + heightM * 0.5, 0]}
@@ -960,7 +967,12 @@ function SingleOpeningMesh({
             onClick={selectHandler}
           >
             <boxGeometry args={[frameThickness, heightM, frameDepth]} />
-            <meshStandardMaterial color={trimColor} roughness={0.65} />
+            <meshStandardMaterial
+              color={trimColor}
+              emissive={selectEmissive}
+              emissiveIntensity={selectEmissiveIntensity}
+              roughness={0.65}
+            />
           </mesh>
           <mesh
             position={[0, sillM + heightM - frameThickness * 0.5, 0]}
@@ -968,7 +980,12 @@ function SingleOpeningMesh({
             onClick={selectHandler}
           >
             <boxGeometry args={[widthM, frameThickness, frameDepth]} />
-            <meshStandardMaterial color={trimColor} roughness={0.65} />
+            <meshStandardMaterial
+              color={trimColor}
+              emissive={selectEmissive}
+              emissiveIntensity={selectEmissiveIntensity}
+              roughness={0.65}
+            />
           </mesh>
         </>
       )}
@@ -977,7 +994,12 @@ function SingleOpeningMesh({
       {opening.kind === 'window' && frameThickness > 0 && (
         <mesh position={[0, sillM + frameThickness * 0.5, 0]} castShadow onClick={selectHandler}>
           <boxGeometry args={[widthM + 0.04, frameThickness * 1.1, frameDepth + 0.03]} />
-          <meshStandardMaterial color={sillColor} roughness={0.55} />
+          <meshStandardMaterial
+            color={sillColor}
+            emissive={selectEmissive}
+            emissiveIntensity={selectEmissiveIntensity * 0.7}
+            roughness={0.55}
+          />
         </mesh>
       )}
 

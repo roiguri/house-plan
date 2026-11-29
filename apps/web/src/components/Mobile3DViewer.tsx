@@ -329,7 +329,18 @@ export function Mobile3DViewer({ projectId, onBack }: Mobile3DViewerProps) {
         windowCoveringColorHex:
           match.windowCoveringColorHex ?? selectedOpening.windowCoveringColorHex,
       });
-      pushToast('success', match.reasoning ?? 'Matched window from photo!');
+      const styleLbl =
+        match.windowStyle === 'casement'
+          ? `Swing (${match.windowPanelCount})`
+          : match.windowStyle === 'sliding'
+            ? `Slide (${match.windowPanelCount})`
+            : match.windowStyle === 'awning'
+              ? 'Tilt'
+              : 'Fixed';
+      pushToast(
+        'success',
+        `AI Applied: ${styleLbl} · ${match.windowGlassType} · ${match.frameColorHex}`,
+      );
     } catch (err) {
       pushToast('error', err instanceof Error ? err.message : 'Window photo match failed.');
     } finally {

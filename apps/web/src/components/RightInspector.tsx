@@ -86,6 +86,12 @@ export function RightInspector() {
   const [doorPresetName, setDoorPresetName] = useState('');
   const [matchingWindowPhoto, setMatchingWindowPhoto] = useState(false);
   const [windowAiHint, setWindowAiHint] = useState('');
+  const [lastWindowMatchSummary, setLastWindowMatchSummary] = useState<{
+    openingId: string;
+    label: string;
+    frameColorHex: string;
+    reasoning?: string;
+  } | null>(null);
   const [savingWindowPreset, setSavingWindowPreset] = useState(false);
   const [windowPresetName, setWindowPresetName] = useState('');
   const doorPresets = useEditorStore((s) => s.doorPresets);
@@ -1598,10 +1604,26 @@ export function RightInspector() {
                             windowCoveringColorHex:
                               match.windowCoveringColorHex ?? selectedOpening.windowCoveringColorHex,
                           });
-                          pushToast(
-                            'success',
-                            match.reasoning ?? 'Matched window style and frame from photo!',
-                          );
+                          const styleLbl =
+                            match.windowStyle === 'casement'
+                              ? `Swing (${match.windowPanelCount})`
+                              : match.windowStyle === 'sliding'
+                                ? `Slide (${match.windowPanelCount})`
+                                : match.windowStyle === 'awning'
+                                  ? 'Tilt'
+                                  : 'Fixed';
+                          const summaryLabel = `${styleLbl} · ${match.windowGlassType} · Frame ${
+                            match.frameThicknessMm
+                              ? `${(match.frameThicknessMm / 10).toFixed(1)} cm`
+                              : match.frameColorHex
+                          }${match.windowCoveringType === 'roller_shutter' ? ' · Shutter' : ''}`;
+                          setLastWindowMatchSummary({
+                            openingId: selectedOpening.id,
+                            label: summaryLabel,
+                            frameColorHex: match.frameColorHex,
+                            reasoning: match.reasoning,
+                          });
+                          pushToast('success', `AI Applied: ${summaryLabel}`);
                         } catch (err) {
                           pushToast(
                             'error',
@@ -1613,6 +1635,33 @@ export function RightInspector() {
                       }}
                     />
                   </label>
+                  {lastWindowMatchSummary &&
+                    lastWindowMatchSummary.openingId === selectedOpening.id && (
+                      <div className="space-y-1.5 rounded-lg border border-[#1E7F5C]/30 bg-[#1E7F5C]/8 p-2 text-[11px]">
+                        <div className="flex items-center gap-1.5 font-semibold text-[#1E7F5C]">
+                          <span
+                            className="h-3 w-3 shrink-0 rounded-sm border border-[#18181B]/20"
+                            style={{ backgroundColor: lastWindowMatchSummary.frameColorHex }}
+                          />
+                          <span>Applied: {lastWindowMatchSummary.label}</span>
+                        </div>
+                        {lastWindowMatchSummary.reasoning && (
+                          <p className="text-[10.5px] leading-snug text-[#57534E]">
+                            {lastWindowMatchSummary.reasoning}
+                          </p>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setWindowPresetName(lastWindowMatchSummary.label.split(' · ')[0] ?? 'Matched Window');
+                            setSavingWindowPreset(true);
+                          }}
+                          className="text-[10.5px] font-semibold text-[#2F5FD0] hover:underline"
+                        >
+                          + Save this match to My Windows
+                        </button>
+                      </div>
+                    )}
                 </div>
 
                 {/* My Windows (Reusable Saved Presets) */}

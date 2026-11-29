@@ -107,6 +107,100 @@ describe('buildFurnitureGeometry (all 29 parametric & compound recipes BVH contr
     expect(box.min.y).toBeCloseTo(0, 3);
   });
 
+  it('builds watertight, BVH-valid CAD mesh primitives (dome, lathe, extrude, tube) with part rotations', () => {
+    const parts = buildFurnitureParts({
+      recipe: 'lamp',
+      renderMode: 'compound',
+      widthMm: 500,
+      depthMm: 500,
+      heightMm: 1400,
+      primaryColor: '#E8E1D5',
+      accentColor: '#3A3632',
+      compoundParts: [
+        {
+          label: 'Revolved Base',
+          shape: 'lathe',
+          widthFrac: 0.5,
+          heightFrac: 0.25,
+          depthFrac: 0.5,
+          cxFrac: 0,
+          cyFrac: 0.125,
+          czFrac: 0,
+          profile: [
+            { r: 0.48, y: 0 },
+            { r: 0.42, y: 0.3 },
+            { r: 0.18, y: 0.7 },
+            { r: 0.22, y: 1 },
+          ],
+          color: '#3A3632',
+          roughness: 0.4,
+          metalness: 0.5,
+        },
+        {
+          label: 'Arched Stem',
+          shape: 'tube',
+          widthFrac: 0.6,
+          heightFrac: 0.7,
+          depthFrac: 0.6,
+          cxFrac: 0,
+          cyFrac: 0.55,
+          czFrac: 0,
+          path: [
+            { x: 0, y: -0.5, z: 0 },
+            { x: 0, y: 0.1, z: -0.1 },
+            { x: 0, y: 0.48, z: 0.2 },
+            { x: 0, y: 0.35, z: 0.4 },
+          ],
+          tubeRadiusFrac: 0.05,
+          color: '#3A3632',
+          roughness: 0.3,
+          metalness: 0.8,
+        },
+        {
+          label: 'Dome Shade',
+          shape: 'dome',
+          widthFrac: 0.45,
+          heightFrac: 0.18,
+          depthFrac: 0.45,
+          cxFrac: 0,
+          cyFrac: 0.85,
+          czFrac: 0.24,
+          rotXDeg: 10,
+          color: '#E8E1D5',
+          roughness: 0.78,
+          metalness: 0.05,
+        },
+        {
+          label: 'Extruded Back Accent',
+          shape: 'extrude',
+          widthFrac: 0.4,
+          heightFrac: 0.3,
+          depthFrac: 0.08,
+          cxFrac: 0,
+          cyFrac: 0.3,
+          czFrac: -0.2,
+          bevelMm: 6,
+          polygon: [
+            { x: -0.5, y: -0.5 },
+            { x: 0.5, y: -0.5 },
+            { x: 0.4, y: 0.35 },
+            { x: 0, y: 0.5 },
+            { x: -0.4, y: 0.35 },
+          ],
+          color: '#C7A27C',
+          roughness: 0.68,
+          metalness: 0.05,
+        },
+      ],
+    });
+
+    expect(parts.length).toBe(4);
+    for (const part of parts) {
+      assertPartValidWithBvh(part.geometry);
+      part.geometry.dispose();
+    }
+  });
+
   it('builds grounded, BVH-valid photo-faced 3D blocks for rectilinear photo_mapped items', () => {
     for (const [recipe, dims] of [
       ['bookshelf', { widthMm: 500, depthMm: 350, heightMm: 1450 }],

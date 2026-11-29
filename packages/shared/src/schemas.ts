@@ -309,6 +309,10 @@ export const CompoundPartShapeSchema = z.enum([
   'cylinder',
   'tapered_cylinder',
   'sphere',
+  'dome',
+  'lathe',
+  'extrude',
+  'tube',
 ]);
 export type CompoundPartShape = z.infer<typeof CompoundPartShapeSchema>;
 
@@ -321,6 +325,22 @@ export const CompoundPartRoleSchema = z.enum([
 ]);
 export type CompoundPartRole = z.infer<typeof CompoundPartRoleSchema>;
 
+export const CompoundLathePointSchema = z.object({
+  r: z.number().min(0).max(0.6),
+  y: z.number().min(0).max(1),
+});
+
+export const CompoundExtrudePointSchema = z.object({
+  x: z.number().min(-0.6).max(0.6),
+  y: z.number().min(-0.6).max(0.6),
+});
+
+export const CompoundTubePointSchema = z.object({
+  x: z.number().min(-0.6).max(0.6),
+  y: z.number().min(-0.6).max(0.6),
+  z: z.number().min(-0.6).max(0.6),
+});
+
 export const CompoundPartSchema = z.object({
   label: z.string().max(60).optional(),
   shape: CompoundPartShapeSchema,
@@ -330,7 +350,17 @@ export const CompoundPartSchema = z.object({
   cxFrac: z.number().min(-0.6).max(0.6),
   cyFrac: z.number().min(0).max(1.1),
   czFrac: z.number().min(-0.6).max(0.6),
+  rotXDeg: z.number().min(-180).max(180).optional(),
+  rotYDeg: z.number().min(-180).max(180).optional(),
+  rotZDeg: z.number().min(-180).max(180).optional(),
   bevelMm: z.number().int().min(0).max(80).optional(),
+  /** For 'lathe': revolved 2D profile points (r: 0..0.6 of min(w,d), y: 0..1 of h) */
+  profile: z.array(CompoundLathePointSchema).min(2).max(24).optional(),
+  /** For 'extrude': 2D silhouette polygon in XY (-0.5..0.5), extruded along depthFrac */
+  polygon: z.array(CompoundExtrudePointSchema).min(3).max(32).optional(),
+  /** For 'tube': 3D spline control points (-0.5..0.5) swept with tubeRadiusFrac */
+  path: z.array(CompoundTubePointSchema).min(2).max(20).optional(),
+  tubeRadiusFrac: z.number().min(0.015).max(0.35).optional(),
   color: z.string().min(4).max(32),
   roughness: z.number().min(0).max(1).default(0.75),
   metalness: z.number().min(0).max(1).default(0.05),

@@ -4,6 +4,7 @@ import path from 'node:path';
 import {
   AutoTraceWallsProposalSchema,
   CleanExtractResultSchema,
+  CompoundPartSchema,
   DetectedSceneItemSchema,
   SceneDetectionResultSchema,
   VisionItemProposalSchema,
@@ -696,6 +697,37 @@ function normalizeGeminiVisionItem(
     bboxNorm = bboxFromQuadNorm(surfaceQuadNorm);
   }
 
+  const clamp = (v: unknown, min: number, max: number, fallback: number): number =>
+    typeof v === 'number' && Number.isFinite(v) ? Math.max(min, Math.min(max, v)) : fallback;
+
+  const sanitizedParts: CompoundPart[] = [];
+  if (Array.isArray(obj.compoundParts)) {
+    for (const rawPart of obj.compoundParts.slice(0, 48)) {
+      if (!rawPart || typeof rawPart !== 'object') continue;
+      const p = rawPart as Record<string, unknown>;
+      const candidate: Record<string, unknown> = {
+        ...p,
+        widthFrac: clamp(p.widthFrac, 0.01, 1.2, 0.2),
+        heightFrac: clamp(p.heightFrac, 0.01, 1.2, 0.2),
+        depthFrac: clamp(p.depthFrac, 0.01, 1.2, 0.2),
+        cxFrac: clamp(p.cxFrac, -0.6, 0.6, 0),
+        cyFrac: clamp(p.cyFrac, 0, 1.1, 0.5),
+        czFrac: clamp(p.czFrac, -0.6, 0.6, 0),
+        rotXDeg: typeof p.rotXDeg === 'number' && Number.isFinite(p.rotXDeg) ? clamp(p.rotXDeg, -180, 180, 0) : undefined,
+        rotYDeg: typeof p.rotYDeg === 'number' && Number.isFinite(p.rotYDeg) ? clamp(p.rotYDeg, -180, 180, 0) : undefined,
+        rotZDeg: typeof p.rotZDeg === 'number' && Number.isFinite(p.rotZDeg) ? clamp(p.rotZDeg, -180, 180, 0) : undefined,
+        bevelMm: typeof p.bevelMm === 'number' && Number.isFinite(p.bevelMm) ? Math.round(clamp(p.bevelMm, 0, 80, 12)) : undefined,
+        tubeRadiusFrac: typeof p.tubeRadiusFrac === 'number' && Number.isFinite(p.tubeRadiusFrac) ? clamp(p.tubeRadiusFrac, 0.015, 0.35, 0.08) : undefined,
+        roughness: clamp(p.roughness, 0, 1, 0.75),
+        metalness: clamp(p.metalness, 0, 1, 0.05),
+      };
+      const res = CompoundPartSchema.safeParse(candidate);
+      if (res.success) {
+        sanitizedParts.push(res.data);
+      }
+    }
+  }
+
   const parsed = VisionItemProposalSchema.safeParse({
     ...obj,
     widthMm: roundInt(obj.widthMm),
@@ -714,7 +746,7 @@ function normalizeGeminiVisionItem(
         ? Math.max(0, Math.round(obj.dimensionAnchorsFound))
         : 0,
     clearanceZones,
-    compoundParts: Array.isArray(obj.compoundParts) ? obj.compoundParts : [],
+    compoundParts: sanitizedParts,
     priceCents:
       typeof obj.priceCents === 'number' && Number.isFinite(obj.priceCents)
         ? Math.max(0, Math.round(obj.priceCents))
@@ -891,7 +923,7 @@ Return strictly valid JSON matching this schema:
       "priceCents": integer | null,
       "currency": "EUR" | "USD" | "GBP" | "ILS",
       "clearanceZones": { "frontMm"?: integer, "leftMm"?: integer, "rightMm"?: integer },
-      "compoundParts": [{ "label"?: string, "shape": "box"|"rounded_box"|"cylinder"|"tapered_cylinder"|"sphere", "widthFrac": 0.01..1.2, "heightFrac": 0.01..1.2, "depthFrac": 0.01..1.2, "cxFrac": -0.6..0.6, "cyFrac": 0..1.1, "czFrac": -0.6..0.6, "bevelMm"?: 0..80, "color": "#RRGGBB", "roughness": 0..1, "metalness": 0..1 }],
+      "compoundParts": [{ "label"?: string, "shape": "box"|"rounded_box"|"cylinder"|"tapered_cylinder"|"sphere"|"dome"|"lathe"|"extrude"|"tube", "widthFrac": 0.01..1.2, "heightFrac": 0.01..1.2, "depthFrac": 0.01..1.2, "cxFrac": -0.6..0.6, "cyFrac": 0..1.1, "czFrac": -0.6..0.6, "rotXDeg"?: -180..180, "rotYDeg"?: -180..180, "rotZDeg"?: -180..180, "bevelMm"?: 0..80, "profile"?: [{ "r": 0..0.6, "y": 0..1 }], "polygon"?: [{ "x": -0.6..0.6, "y": -0.6..0.6 }], "path"?: [{ "x": -0.6..0.6, "y": -0.6..0.6, "z": -0.6..0.6 }], "tubeRadiusFrac"?: 0.015..0.35, "color": "#RRGGBB", "roughness": 0..1, "metalness": 0..1 }],
       "box_2d": [ymin, xmin, ymax, xmax] (integers 0..1000 tightly enclosing ONLY this item),
       "quad_2d": [[y_tl, x_tl], [y_tr, x_tr], [y_br, x_br], [y_bl, x_bl]] (for rug, wall_art, mirror: the exact 4 physical corners of that flat surface on the 0..1000 image grid clockwise starting top-left),
       "isOccluded": boolean (true if tables, furniture legs, pillows, people, or other items partially cover or block parts of this item),
@@ -902,11 +934,16 @@ Return strictly valid JSON matching this schema:
     }
   ]
 }
-Critical localization rules:
+Critical localization & 3D CAD mesh rules:
 1. box_2d MUST tightly isolate ONLY that object — never include surrounding walls, floor, or neighboring furniture.
 2. Whenever recipe is "rug", "wall_art", or "mirror", use "recommendedMode": "photo_mapped" and provide quad_2d tracing the 4 exact visible corners of the rug/frame surface in perspective (even when trapezoidal on a floor) so it can be dewarped cleanly.
-3. For 3D furniture ("sofa", "armchair", "sideboard", "chair", etc.), use "compound" or "parametric" with realistic integer millimeter dimensions.
-4. cyFrac is the normalized part CENTER Y fraction from bottom=0 to top=1 so parts rest on y=0. Read any printed dimensions faithfully. User hint: ${input.hintText ?? 'none'}.`;
+3. For 3D furniture ("sofa", "armchair", "chair", "lamp", "coffee_table", "dining_table", "sideboard", "bookshelf", "bed", "vanity_sink", etc.), prefer "recommendedMode": "compound" with 10–24 detailed sculpted sub-parts matching the photo's real silhouette:
+   - Use "rounded_box" (bevelMm 24–55) for plush cushions, armrests, pillows, and soft edges.
+   - Use "lathe" (with profile [{r, y}]) for revolved shapes: lampshades, vases, pendant lights, round pedestals, sinks, bowls.
+   - Use "extrude" (with polygon [{x, y}]) for curved silhouettes, arched headboards/mirrors, sculpted chair profiles.
+   - Use "tube" (with 3D path [{x, y, z}] and tubeRadiusFrac) for tubular metal legs/frames, gooseneck faucets, arched floor lamps, handles.
+   - Use "dome" for hemispheres/pendant shades, and rotXDeg/rotYDeg/rotZDeg for tilted backrests, splayed legs, and angled pillows.
+4. cyFrac is the normalized part CENTER Y fraction from bottom=0 to top=1 so parts rest on y=0. Front faces +Z (czFrac > 0). Read any printed dimensions faithfully. User hint: ${input.hintText ?? 'none'}.`;
 
   const raw = await callGeminiJson(prompt, {
     buffer: input.imageBuffer,
@@ -1309,9 +1346,17 @@ export async function extractFurnitureFromPhoto(input: {
 - Estimate true real-world integer millimeter widthMm, depthMm, heightMm for this object.
 - Set primaryColor to the outer frame / side finish hex color (e.g. pine wood or painted metal carcass).
 - Provide quad_2d (4 clockwise [y, x] corners on 0..1000 grid) tightly tracing the outer edges of the object's front elevation face (or flat floor surface if it is a rug).`
-      : `The user chose 3D SHAPE ONLY:
-- Set "recommendedMode": "parametric" for standard recipes (bookshelf, sideboard, wardrobe, fridge, oven_range, dining_table, chair, bed, sofa, plant, wall_art, mirror) OR "compound" with complete detailed sub-parts.
-- CRITICAL if using "compound" for open shelving/bookcases/carts: you MUST include ALL visible horizontal shelves (3-6 shelf planks at evenly spaced cyFrac!), vertical side uprights, plinth/legs, and backing — NEVER emit only an empty outer box with missing shelves.
+      : `The user chose 3D CAD MESH:
+- Prefer "recommendedMode": "compound" with 10–28 detailed, sculpted sub-parts that faithfully recreate the exact furniture in the photo (silhouette, cushions, legs, handles, curves, shelves, trim, and colors).
+- Use the full CAD primitive toolkit so it does NOT look like simple boxes:
+  * "rounded_box" (bevelMm 24–55) for plush sofa cushions, padded armrests, pillows, soft-edged tabletops.
+  * "lathe" (with profile: [{r: 0..0.55, y: 0..1}, ...]) for revolved shapes: lampshades, vases, pedestal tables, sinks, bowls, turned legs.
+  * "extrude" (with polygon: [{x: -0.5..0.5, y: -0.5..0.5}, ...]) for arched mirrors/headboards, curved chair/sofa silhouettes, organic tops.
+  * "tube" (with path: [{x, y, z}, ...] in -0.5..0.5 and tubeRadiusFrac) for tubular metal chair/table frames, arched floor lamps, gooseneck faucets, handles.
+  * "dome" for pendant shades, rounded bowls, curved tops.
+  * "rotXDeg" / "rotYDeg" / "rotZDeg" for tilted backrests (e.g. rotXDeg: -10), splayed legs (±8°), and angled throw pillows.
+- CRITICAL for open shelving/bookcases/cabinets: include ALL visible horizontal shelves, vertical side uprights, doors/handles, and legs/plinth.
+- Local coordinates: X = width (-0.5..+0.5), Y = height (0 = floor .. 1 = top, cyFrac is part center), Z = depth (-0.5 back .. +0.5 front).
 - Provide accurate integer millimeter widthMm, depthMm, heightMm and front clearance.`;
 
   const prompt = `Analyze ONLY the single marked item in this photo inside box_2d=${boxCoords}${input.selectedLabel ? ` (labeled "${input.selectedLabel}")` : ''}.
@@ -1332,7 +1377,7 @@ Ignore everything outside box_2d. Return strictly valid JSON matching this schem
   "priceCents": integer | null,
   "currency": "EUR" | "USD" | "GBP" | "ILS",
   "clearanceZones": { "frontMm"?: integer, "leftMm"?: integer, "rightMm"?: integer },
-  "compoundParts": [{ "label"?: string, "shape": "box"|"rounded_box"|"cylinder"|"tapered_cylinder"|"sphere", "widthFrac": 0.01..1.2, "heightFrac": 0.01..1.2, "depthFrac": 0.01..1.2, "cxFrac": -0.6..0.6, "cyFrac": 0..1.1, "czFrac": -0.6..0.6, "bevelMm"?: 0..80, "color": "#RRGGBB", "roughness": 0..1, "metalness": 0..1 }],
+  "compoundParts": [{ "label"?: string, "shape": "box"|"rounded_box"|"cylinder"|"tapered_cylinder"|"sphere"|"dome"|"lathe"|"extrude"|"tube", "widthFrac": 0.01..1.2, "heightFrac": 0.01..1.2, "depthFrac": 0.01..1.2, "cxFrac": -0.6..0.6, "cyFrac": 0..1.1, "czFrac": -0.6..0.6, "rotXDeg"?: -180..180, "rotYDeg"?: -180..180, "rotZDeg"?: -180..180, "bevelMm"?: 0..80, "profile"?: [{ "r": 0..0.6, "y": 0..1 }], "polygon"?: [{ "x": -0.6..0.6, "y": -0.6..0.6 }], "path"?: [{ "x": -0.6..0.6, "y": -0.6..0.6, "z": -0.6..0.6 }], "tubeRadiusFrac"?: 0.015..0.35, "color": "#RRGGBB", "roughness": 0..1, "metalness": 0..1 }],
   "box_2d": [ymin, xmin, ymax, xmax],
   "quad_2d": [[y_tl, x_tl], [y_tr, x_tr], [y_br, x_br], [y_bl, x_bl]] | null,
   "isOccluded": boolean,

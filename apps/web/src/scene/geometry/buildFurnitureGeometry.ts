@@ -127,6 +127,152 @@ function makeEllipsoid(
   return geom;
 }
 
+function sanitizeNormals(geom: THREE.BufferGeometry): THREE.BufferGeometry {
+  const norm = geom.getAttribute('normal');
+  if (!norm) {
+    geom.computeVertexNormals();
+    return geom;
+  }
+  let patched = false;
+  for (let i = 0; i < norm.count; i++) {
+    const nx = norm.getX(i);
+    const ny = norm.getY(i);
+    const nz = norm.getZ(i);
+    const len = Math.hypot(nx, ny, nz);
+    if (!Number.isFinite(len) || len < 1e-4) {
+      norm.setXYZ(i, 0, 1, 0);
+      patched = true;
+    } else if (Math.abs(len - 1) > 0.02) {
+      norm.setXYZ(i, nx / len, ny / len, nz / len);
+      patched = true;
+    }
+  }
+  if (patched) norm.needsUpdate = true;
+  return geom;
+}
+
+function makeDome(wM: number, hM: number, dM: number): THREE.BufferGeometry {
+  const sx = Math.max(0.015, wM);
+  const sy = Math.max(0.015, hM);
+  const sz = Math.max(0.015, dM);
+  const pts: THREE.Vector2[] = [new THREE.Vector2(0.0005, -0.5)];
+  const steps = 12;
+  for (let i = 0; i <= steps; i++) {
+    const t = (i / steps) * (Math.PI * 0.5);
+    pts.push(new THREE.Vector2(Math.max(0.0005, Math.cos(t) * 0.5), -0.5 + Math.sin(t)));
+  }
+  const geom = ensureIndexed(new THREE.LatheGeometry(pts, 24));
+  geom.scale(sx, sy, sz);
+  geom.computeVertexNormals();
+  return sanitizeNormals(geom);
+}
+
+function makeLathePart(
+  wM: number,
+  hM: number,
+  dM: number,
+  profile?: Array<{ r: number; y: number }>,
+): THREE.BufferGeometry {
+  const sx = Math.max(0.015, wM);
+  const sy = Math.max(0.015, hM);
+  const sz = Math.max(0.015, dM);
+  const baseR = Math.min(sx, sz);
+
+  if (!profile || profile.length < 2) {
+    return makeCylinder(baseR * 0.45, baseR * 0.35, sy, 0, 0, 0, 20);
+  }
+
+  const pts: THREE.Vector2[] = [];
+  const firstY = (profile[0]!.y - 0.5) * sy;
+  if (profile[0]!.r > 0.002) {
+    pts.push(new THREE.Vector2(0.0005, firstY));
+  }
+  for (const p of profile) {
+    pts.push(new THREE.Vector2(Math.max(0.0005, p.r * baseR), (p.y - 0.5) * sy));
+  }
+  const last = profile[profile.length - 1]!;
+  if (last.r > 0.002) {
+    pts.push(new THREE.Vector2(0.0005, (last.y - 0.5) * sy));
+  }
+
+  const geom = ensureIndexed(new THREE.LatheGeometry(pts, 24));
+  if (baseR > 0.001 && (Math.abs(sx - baseR) > 0.002 || Math.abs(sz - baseR) > 0.002)) {
+    geom.scale(sx / baseR, 1, sz / baseR);
+  }
+  geom.computeVertexNormals();
+  return sanitizeNormals(geom);
+}
+
+function makeExtrudePart(
+  wM: number,
+  hM: number,
+  dM: number,
+  polygon?: Array<{ x: number; y: number }>,
+  bevelM = 0.008,
+): THREE.BufferGeometry {
+  const sx = Math.max(0.015, wM);
+  const sy = Math.max(0.015, hM);
+  const sz = Math.max(0.012, dM);
+
+  if (!polygon || polygon.length < 3) {
+    return makeRoundedBox(sx, sy, sz, 0, 0, 0, bevelM, 2);
+  }
+
+  const shape = new THREE.Shape();
+  shape.moveTo(polygon[0]!.x * sx, polygon[0]!.y * sy);
+  for (let i = 1; i < polygon.length; i++) {
+    shape.lineTo(polygon[i]!.x * sx, polygon[i]!.y * sy);
+  }
+  shape.closePath();
+
+  const safeBevel = Math.max(0, Math.min(bevelM, sx * 0.12, sy * 0.12, sz * 0.28));
+  const depth = Math.max(0.008, sz - safeBevel * 2);
+  const geom = ensureIndexed(
+    new THREE.ExtrudeGeometry(shape, {
+      depth,
+      bevelEnabled: safeBevel >= 0.002,
+      bevelThickness: safeBevel,
+      bevelSize: safeBevel,
+      bevelSegments: 2,
+      curveSegments: 8,
+    }),
+  );
+  geom.translate(0, 0, -depth * 0.5);
+  geom.computeVertexNormals();
+  return geom;
+}
+
+function makeTubePart(
+  wM: number,
+  hM: number,
+  dM: number,
+  path?: Array<{ x: number; y: number; z: number }>,
+  tubeRadiusFrac = 0.08,
+): THREE.BufferGeometry {
+  const sx = Math.max(0.015, wM);
+  const sy = Math.max(0.015, hM);
+  const sz = Math.max(0.015, dM);
+
+  const pts: THREE.Vector3[] = [];
+  for (const p of path ?? []) {
+    const v = new THREE.Vector3(p.x * sx, p.y * sy, p.z * sz);
+    if (pts.length === 0 || pts[pts.length - 1]!.distanceTo(v) > 0.002) {
+      pts.push(v);
+    }
+  }
+  if (pts.length < 2) {
+    const r = Math.max(0.006, Math.min(sx, sz) * 0.2);
+    return makeCylinder(r, r, sy, 0, 0, 0, 14);
+  }
+
+  const curve = new THREE.CatmullRomCurve3(pts);
+  const radius = Math.max(0.005, Math.min(0.18, tubeRadiusFrac * Math.min(sx, sy, sz)));
+  const tubularSegments = Math.max(12, Math.min(48, pts.length * 8));
+  const geom = ensureIndexed(new THREE.TubeGeometry(curve, tubularSegments, radius, 12, false));
+  geom.computeVertexNormals();
+  return geom;
+}
+
 function addPart(
   parts: FurniturePart[],
   wM: number,
@@ -223,27 +369,46 @@ export function buildCompoundFurnitureParts(
     let geometry: THREE.BufferGeometry;
     switch (spec.shape) {
       case 'rounded_box':
-        geometry = makeRoundedBox(pw, ph, pd, cx, cy, cz, (spec.bevelMm ?? 18) * MM_TO_M, 2);
+        geometry = makeRoundedBox(pw, ph, pd, 0, 0, 0, (spec.bevelMm ?? 18) * MM_TO_M, 2);
         break;
       case 'cylinder': {
         const r = Math.min(pw, pd) * 0.5;
-        geometry = makeCylinder(r, r, ph, cx, cy, cz, 18);
+        geometry = makeCylinder(r, r, ph, 0, 0, 0, 18);
         break;
       }
       case 'tapered_cylinder': {
         const topR = Math.min(pw, pd) * 0.52;
         const botR = Math.min(pw, pd) * 0.35;
-        geometry = makeCylinder(topR, botR, ph, cx, cy, cz, 16);
+        geometry = makeCylinder(topR, botR, ph, 0, 0, 0, 16);
         break;
       }
       case 'sphere':
-        geometry = makeEllipsoid(pw, ph, pd, cx, cy, cz);
+        geometry = makeEllipsoid(pw, ph, pd, 0, 0, 0);
+        break;
+      case 'dome':
+        geometry = makeDome(pw, ph, pd);
+        break;
+      case 'lathe':
+        geometry = makeLathePart(pw, ph, pd, spec.profile);
+        break;
+      case 'extrude':
+        geometry = makeExtrudePart(pw, ph, pd, spec.polygon, (spec.bevelMm ?? 10) * MM_TO_M);
+        break;
+      case 'tube':
+        geometry = makeTubePart(pw, ph, pd, spec.path, spec.tubeRadiusFrac);
         break;
       case 'box':
       default:
-        geometry = makeBox(pw, ph, pd, cx, cy, cz);
+        geometry = makeBox(pw, ph, pd, 0, 0, 0);
         break;
     }
+
+    if (spec.rotXDeg) geometry.rotateX((spec.rotXDeg * Math.PI) / 180);
+    if (spec.rotYDeg) geometry.rotateY((spec.rotYDeg * Math.PI) / 180);
+    if (spec.rotZDeg) geometry.rotateZ((spec.rotZDeg * Math.PI) / 180);
+    geometry.translate(cx, cy, cz);
+    geometry.computeBoundingBox();
+    geometry.computeBoundingSphere();
 
     return {
       geometry,

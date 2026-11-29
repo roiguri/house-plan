@@ -236,13 +236,21 @@ function SingleOpeningMesh({
             <boxGeometry args={[leafSpan, heightM - 0.03, 0.042]} />
             <meshStandardMaterial color={woodColor} roughness={0.62} />
           </mesh>
-          {/* Brushed nickel lever handle */}
+          {/* Brushed nickel lever handles on both sides of the door */}
           <mesh
-            position={[leafSpan - 0.09, Math.min(1.02, heightM * 0.48), 0.03]}
+            position={[leafSpan - 0.09, Math.min(1.02, heightM * 0.48), 0.034]}
             onClick={selectHandler}
             onDoubleClick={toggleDoorOpenHandler}
           >
-            <boxGeometry args={[0.11, 0.022, 0.045]} />
+            <boxGeometry args={[0.11, 0.022, 0.032]} />
+            <meshStandardMaterial color="#8A857C" metalness={0.7} roughness={0.3} />
+          </mesh>
+          <mesh
+            position={[leafSpan - 0.09, Math.min(1.02, heightM * 0.48), -0.034]}
+            onClick={selectHandler}
+            onDoubleClick={toggleDoorOpenHandler}
+          >
+            <boxGeometry args={[0.11, 0.022, 0.032]} />
             <meshStandardMaterial color="#8A857C" metalness={0.7} roughness={0.3} />
           </mesh>
         </group>

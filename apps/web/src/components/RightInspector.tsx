@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
   CheckCircle2,
@@ -72,6 +72,14 @@ export function RightInspector() {
     () => (activeFloor ? detectRooms(activeFloor.walls, activeFloor.roomOverrides) : []),
     [activeFloor],
   );
+
+  const [roomNameDraft, setRoomNameDraft] = useState('');
+  const selectedRoomForDraft =
+    selection?.kind === 'room' ? rooms.find((r) => r.id === selection.id) ?? null : null;
+
+  useEffect(() => {
+    setRoomNameDraft(selectedRoomForDraft?.name ?? '');
+  }, [selectedRoomForDraft?.id, selectedRoomForDraft?.name]);
 
   // CRITICAL UX INVARIANT: Contextual Right Inspector is hidden completely when nothing is selected!
   if (!project || !activeFloor || !selection) {
@@ -765,10 +773,28 @@ export function RightInspector() {
               </label>
               <input
                 type="text"
-                value={selectedRoom.name}
-                onChange={(e) =>
-                  setRoomName(selectedRoom.id, e.target.value, selectedRoom.centroid)
-                }
+                value={roomNameDraft}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setRoomNameDraft(val);
+                  if (val.trim()) {
+                    setRoomName(selectedRoom.id, val, selectedRoom.centroid);
+                  }
+                }}
+                onBlur={() => {
+                  const trimmed = roomNameDraft.trim();
+                  if (trimmed) {
+                    setRoomNameDraft(trimmed);
+                    setRoomName(selectedRoom.id, trimmed, selectedRoom.centroid);
+                  } else {
+                    setRoomNameDraft(selectedRoom.name);
+                  }
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    (e.target as HTMLInputElement).blur();
+                  }
+                }}
                 className="w-full rounded-md border border-[#E5E2DC] bg-[#F7F6F3] px-2.5 py-1.5 text-[13px] font-medium text-[#18181B] focus:border-[#2F5FD0] focus:bg-[#FFFFFF]"
               />
             </div>

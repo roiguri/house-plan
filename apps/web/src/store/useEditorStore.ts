@@ -1419,8 +1419,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   },
 
   setRoomName(roomId, name, anchor) {
-    const trimmed = name.trim();
-    if (!trimmed) return;
+    if (!name.trim()) return;
     get().mutateProject((p) =>
       updateActiveFloorInProject(p, (floor) => {
         const existingIdx = floor.roomOverrides.findIndex(
@@ -1432,13 +1431,13 @@ export const useEditorStore = create<EditorState>((set, get) => ({
           return {
             ...floor,
             roomOverrides: floor.roomOverrides.map((r, idx) =>
-              idx === existingIdx ? { ...r, name: trimmed, anchor } : r,
+              idx === existingIdx ? { ...r, name, anchor } : r,
             ),
           };
         }
         return {
           ...floor,
-          roomOverrides: [...floor.roomOverrides, { id: roomId, name: trimmed, anchor }],
+          roomOverrides: [...floor.roomOverrides, { id: roomId, name, anchor }],
         };
       }),
     );

@@ -78,6 +78,9 @@ export function Mobile3DViewer({ projectId, onBack }: Mobile3DViewerProps) {
   const [catalogOpen, setCatalogOpen] = useState(false);
   const [catalogQuery, setCatalogQuery] = useState('');
   const [catalogScope, setCatalogScope] = useState<'all' | 'mine' | 'general'>('mine');
+  const [dimW, setDimW] = useState('');
+  const [dimD, setDimD] = useState('');
+  const [dimH, setDimH] = useState('');
 
   useEffect(() => {
     setReadOnlyMode(true);
@@ -122,6 +125,30 @@ export function Mobile3DViewer({ projectId, onBack }: Mobile3DViewerProps) {
     project && activeFloor && selection?.kind === 'item'
       ? getFloorPlacedItems(project, activeFloor.id).find((i) => i.id === selection.id) ?? null
       : null;
+
+  useEffect(() => {
+    if (!selectedItem) return;
+    setDimW(String(Math.round(selectedItem.widthMm / 10)));
+    setDimD(String(Math.round(selectedItem.depthMm / 10)));
+    setDimH(String(Math.round(selectedItem.heightMm / 10)));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedItem?.id, selectedItem?.widthMm, selectedItem?.depthMm, selectedItem?.heightMm]);
+
+  const commitDimensionCm = (field: 'widthMm' | 'depthMm' | 'heightMm', raw: string) => {
+    if (!selectedItem || selectedItem.locked) return;
+    const parsed = parseFloat(raw);
+    if (!Number.isFinite(parsed)) {
+      setDimW(String(Math.round(selectedItem.widthMm / 10)));
+      setDimD(String(Math.round(selectedItem.depthMm / 10)));
+      setDimH(String(Math.round(selectedItem.heightMm / 10)));
+      return;
+    }
+    const maxMm = field === 'widthMm' ? 6000 : field === 'depthMm' ? 4000 : 3500;
+    const nextMm = Math.max(50, Math.min(maxMm, Math.round(parsed * 10)));
+    if (nextMm !== selectedItem[field]) {
+      updatePlacedItem(selectedItem.id, { [field]: nextMm });
+    }
+  };
   const selectedMep =
     activeFloor && selection?.kind === 'mep'
       ? (activeFloor.mepPoints ?? []).find((m) => m.id === selection.id) ?? null
@@ -518,6 +545,39 @@ export function Mobile3DViewer({ projectId, onBack }: Mobile3DViewerProps) {
                         <Trash2 className="h-3 w-3" /> Del
                       </button>
                     </div>
+
+                    {!selectedItem.locked && (
+                      <div className="grid grid-cols-3 gap-1.5 rounded-lg bg-[#F7F6F3] p-1.5">
+                        {(
+                          [
+                            ['W (cm)', 'widthMm', dimW, setDimW],
+                            ['D (cm)', 'depthMm', dimD, setDimD],
+                            ['H (cm)', 'heightMm', dimH, setDimH],
+                          ] as const
+                        ).map(([lbl, field, val, setter]) => (
+                          <label key={field} className="flex flex-col gap-0.5">
+                            <span className="text-[9.5px] font-semibold uppercase tracking-wide text-[#8C877E]">
+                              {lbl}
+                            </span>
+                            <input
+                              type="number"
+                              inputMode="decimal"
+                              min="5"
+                              value={val}
+                              onChange={(e) => setter(e.target.value)}
+                              onBlur={() => commitDimensionCm(field, val)}
+                              onKeyDown={(e) => {
+                                if (e.key === 'Enter') {
+                                  commitDimensionCm(field, val);
+                                  (e.target as HTMLInputElement).blur();
+                                }
+                              }}
+                              className="w-full rounded-md border border-[#E5E2DC] bg-white px-2 py-1 font-mono text-[12px] font-semibold tabular-nums text-[#18181B] focus:border-[#2F5FD0] focus:outline-none"
+                            />
+                          </label>
+                        ))}
+                      </div>
+                    )}
 
                     {!selectedItem.locked && selectedItem.mountType === 'wall' && (
                       <div className="flex items-center justify-between gap-2 rounded-lg bg-[#F7F6F3] px-2.5 py-1.5">

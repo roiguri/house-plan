@@ -1036,6 +1036,7 @@ export function createPlacedItemFromCatalog(
     widthMm: overrides.widthMm ?? catalogItem.widthMm,
     depthMm: overrides.depthMm ?? catalogItem.depthMm,
     heightMm: overrides.heightMm ?? catalogItem.heightMm,
+    ...(catalogItem.hangBelowMm !== undefined ? { hangBelowMm: catalogItem.hangBelowMm } : {}),
     mountType: catalogItem.mountType,
     primaryColor: catalogItem.primaryColor,
     accentColor: catalogItem.accentColor,

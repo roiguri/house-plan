@@ -287,4 +287,142 @@ describe('placementMath — rotation, wall snap, stacking, distance callouts & 3
     expect(freeSnap.rotationDeg).toBe(0);
     expect(freeSnap.snapLabel).toBe('PILLAR SNAP');
   });
+
+  it('computes stacking top accurately for hangBelowMm items and allows stacking on wall shelves but not wall TVs', () => {
+    // 1. Counter at 900 mm + hanging item (heightMm=260, hangBelowMm=180) -> elevation 900, visual 720..980, host top = 980
+    const counter = createPlacedItemFromCatalog(getCatalog('cat-kitchen-base-60'), 'counter-1', 'f1', {
+      x: 2000,
+      z: 500,
+    });
+    counter.heightMm = 900;
+    counter.elevationMm = 0;
+
+    const pothosSnap = snapPlacedItem(
+      {
+        position: { x: 2000, z: 500 },
+        elevationMm: 0,
+        rotationDeg: 0,
+        widthMm: 300,
+        depthMm: 300,
+        heightMm: 260,
+        mountType: 'surface',
+      },
+      [northWall, westWall],
+      [counter],
+      { gridStepMm: 50, ceilingHeightMm: 2700 },
+    );
+    expect(pothosSnap.snappedTo).toBe('stack');
+    expect(pothosSnap.elevationMm).toBe(900);
+
+    const placedPothos = {
+      ...createPlacedItemFromCatalog(getCatalog('cat-table-lamp'), 'pothos-1', 'f1', {
+        x: 2000,
+        z: 500,
+      }),
+      name: 'Golden Pothos',
+      heightMm: 260,
+      hangBelowMm: 180,
+      elevationMm: pothosSnap.elevationMm,
+    };
+    // Further stacking on top of placedPothos must use top = 900 - 180 + 260 = 980 mm
+    const topSnap = snapPlacedItem(
+      {
+        position: { x: 2000, z: 500 },
+        elevationMm: 0,
+        rotationDeg: 0,
+        widthMm: 120,
+        depthMm: 120,
+        heightMm: 100,
+        mountType: 'surface',
+      },
+      [northWall, westWall],
+      [counter, placedPothos],
+      { gridStepMm: 50, ceilingHeightMm: 2700 },
+    );
+    expect(topSnap.snappedTo).toBe('stack');
+    expect(topSnap.elevationMm).toBe(980);
+
+    // 2. Plant (surface) dropped over Floating Oak Wall Shelf (wall, recipe='bookshelf') -> stacks on shelf
+    const wallShelf = {
+      ...createPlacedItemFromCatalog(getCatalog('cat-kitchen-wall-60'), 'shelf-1', 'f1', {
+        x: 3200,
+        z: 250,
+      }),
+      name: 'Floating Oak Wall Shelf',
+      recipe: 'bookshelf' as const,
+      mountType: 'wall' as const,
+      widthMm: 1200,
+      depthMm: 240,
+      heightMm: 40,
+      elevationMm: 1500,
+    };
+    const shelfSnap = snapPlacedItem(
+      {
+        position: { x: 3200, z: 250 },
+        elevationMm: 0,
+        rotationDeg: 0,
+        widthMm: 240,
+        depthMm: 240,
+        heightMm: 300,
+        mountType: 'surface',
+      },
+      [northWall, westWall],
+      [wallShelf],
+      { gridStepMm: 50, ceilingHeightMm: 2700 },
+    );
+    expect(shelfSnap.snappedTo).toBe('stack');
+    expect(shelfSnap.elevationMm).toBe(1540);
+    expect(shelfSnap.snapLabel).toBe('STACK ON FLOATING OAK WALL SHELF');
+
+    // 3. Same plant over a wall TV (wall, recipe='generic_box') -> does NOT stack
+    const wallTv = {
+      ...wallShelf,
+      id: 'tv-1',
+      name: 'Wall Mounted TV',
+      recipe: 'generic_box' as const,
+      elevationMm: 1100,
+      heightMm: 700,
+    };
+    const tvSnap = snapPlacedItem(
+      {
+        position: { x: 3200, z: 250 },
+        elevationMm: 0,
+        rotationDeg: 0,
+        widthMm: 240,
+        depthMm: 240,
+        heightMm: 300,
+        mountType: 'surface',
+      },
+      [northWall, westWall],
+      [wallTv],
+      { gridStepMm: 50, ceilingHeightMm: 2700 },
+    );
+    expect(tvSnap.snappedTo).not.toBe('stack');
+    expect(tvSnap.elevationMm).toBe(0);
+
+    // 4. Highest host wins when a wall shelf sits above a floor cabinet
+    const floorCab = createPlacedItemFromCatalog(getCatalog('cat-tv-console'), 'floor-cab', 'f1', {
+      x: 3200,
+      z: 300,
+    });
+    floorCab.elevationMm = 0;
+    floorCab.heightMm = 540;
+    const highestSnap = snapPlacedItem(
+      {
+        position: { x: 3200, z: 250 },
+        elevationMm: 0,
+        rotationDeg: 0,
+        widthMm: 240,
+        depthMm: 240,
+        heightMm: 300,
+        mountType: 'surface',
+      },
+      [northWall, westWall],
+      [floorCab, wallShelf],
+      { gridStepMm: 50, ceilingHeightMm: 2700 },
+    );
+    expect(highestSnap.snappedTo).toBe('stack');
+    expect(highestSnap.elevationMm).toBe(1540);
+    expect(highestSnap.hostItemId).toBe('shelf-1');
+  });
 });

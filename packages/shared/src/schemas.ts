@@ -556,47 +556,54 @@ export const FaceTexturesSchema = z.object({
 });
 export type FaceTextures = z.infer<typeof FaceTexturesSchema>;
 
-export const CatalogItemSchema = z.object({
-  id: z.string().min(1),
-  name: z.string().trim().min(1).max(120),
-  category: CatalogCategorySchema,
-  recipe: ParametricRecipeSchema,
-  widthMm: PositiveIntMmSchema,
-  depthMm: PositiveIntMmSchema,
-  heightMm: PositiveIntMmSchema,
-  mountType: MountTypeSchema,
-  defaultElevationMm: z.number().int().nonnegative(),
-  primaryColor: z.string().min(4).max(32),
-  accentColor: z.string().min(4).max(32),
-  materialSpec: z.string().max(240).optional(),
-  priceCents: z.number().int().nonnegative().optional(),
-  currency: CurrencyCodeSchema.default('EUR'),
-  brand: z.string().max(120).optional(),
-  store: z.string().max(120).optional(),
-  productUrl: z.string().max(500).optional(),
-  notes: z.string().max(1000).optional(),
-  tags: z.array(z.string().min(1).max(40)).default([]),
-  clearanceZones: ClearanceZonesSchema.default({}),
-  renderMode: RenderModeSchema.optional(),
-  compoundParts: z.array(CompoundPartSchema).max(48).optional(),
-  photoTextureUrl: z.string().max(500).optional(),
-  faceTextures: FaceTexturesSchema.optional(),
-  sourcePhotoUrl: z.string().max(500).optional(),
-  modelAsset: ModelAssetConfigSchema.optional(),
-  pendingMeshJobId: z.string().min(1).optional(),
-  isBuiltIn: z.boolean().default(false),
-  createdAt: z.string(),
-  updatedAt: z.string(),
-});
+export const CatalogItemSchema = z
+  .object({
+    id: z.string().min(1),
+    name: z.string().trim().min(1).max(120),
+    category: CatalogCategorySchema,
+    recipe: ParametricRecipeSchema,
+    widthMm: PositiveIntMmSchema,
+    depthMm: PositiveIntMmSchema,
+    heightMm: PositiveIntMmSchema,
+    hangBelowMm: z.number().int().nonnegative().optional(),
+    mountType: MountTypeSchema,
+    defaultElevationMm: z.number().int().nonnegative(),
+    primaryColor: z.string().min(4).max(32),
+    accentColor: z.string().min(4).max(32),
+    materialSpec: z.string().max(240).optional(),
+    priceCents: z.number().int().nonnegative().optional(),
+    currency: CurrencyCodeSchema.default('EUR'),
+    brand: z.string().max(120).optional(),
+    store: z.string().max(120).optional(),
+    productUrl: z.string().max(500).optional(),
+    notes: z.string().max(1000).optional(),
+    tags: z.array(z.string().min(1).max(40)).default([]),
+    clearanceZones: ClearanceZonesSchema.default({}),
+    renderMode: RenderModeSchema.optional(),
+    compoundParts: z.array(CompoundPartSchema).max(48).optional(),
+    photoTextureUrl: z.string().max(500).optional(),
+    faceTextures: FaceTexturesSchema.optional(),
+    sourcePhotoUrl: z.string().max(500).optional(),
+    modelAsset: ModelAssetConfigSchema.optional(),
+    pendingMeshJobId: z.string().min(1).optional(),
+    isBuiltIn: z.boolean().default(false),
+    createdAt: z.string(),
+    updatedAt: z.string(),
+  })
+  .refine((d) => d.hangBelowMm === undefined || d.hangBelowMm < d.heightMm, {
+    message: 'hangBelowMm must be less than heightMm',
+    path: ['hangBelowMm'],
+  });
 export type CatalogItem = z.infer<typeof CatalogItemSchema>;
 
-export const CreateCatalogItemInputSchema = z.object({
+const CreateCatalogItemInputBaseSchema = z.object({
   name: z.string().trim().min(1).max(120),
   category: CatalogCategorySchema,
   recipe: ParametricRecipeSchema.default('generic_box'),
   widthMm: PositiveIntMmSchema,
   depthMm: PositiveIntMmSchema,
   heightMm: PositiveIntMmSchema,
+  hangBelowMm: z.number().int().nonnegative().optional(),
   mountType: MountTypeSchema.default('floor'),
   defaultElevationMm: z.number().int().nonnegative().default(0),
   primaryColor: z.string().min(4).max(32).default('#E4DDD2'),
@@ -618,44 +625,67 @@ export const CreateCatalogItemInputSchema = z.object({
   modelAsset: ModelAssetConfigSchema.optional(),
   pendingMeshJobId: z.string().min(1).optional(),
 });
+
+export const CreateCatalogItemInputSchema = CreateCatalogItemInputBaseSchema.refine(
+  (d) => d.hangBelowMm === undefined || d.hangBelowMm < d.heightMm,
+  {
+    message: 'hangBelowMm must be less than heightMm',
+    path: ['hangBelowMm'],
+  },
+);
 export type CreateCatalogItemInput = z.infer<typeof CreateCatalogItemInputSchema>;
 
-export const UpdateCatalogItemInputSchema = CreateCatalogItemInputSchema.partial();
+export const UpdateCatalogItemInputSchema = CreateCatalogItemInputBaseSchema.partial().refine(
+  (d) =>
+    d.hangBelowMm === undefined ||
+    d.heightMm === undefined ||
+    d.hangBelowMm < d.heightMm,
+  {
+    message: 'hangBelowMm must be less than heightMm',
+    path: ['hangBelowMm'],
+  },
+);
 export type UpdateCatalogItemInput = z.infer<typeof UpdateCatalogItemInputSchema>;
 
-export const PlacedItemSchema = z.object({
-  id: z.string().min(1),
-  floorId: z.string().min(1),
-  catalogItemId: z.string().min(1),
-  name: z.string().min(1),
-  category: CatalogCategorySchema,
-  recipe: ParametricRecipeSchema,
-  position: Point2DMmSchema,
-  elevationMm: z.number().int().nonnegative(),
-  rotationDeg: z.number().finite(),
-  widthMm: PositiveIntMmSchema,
-  depthMm: PositiveIntMmSchema,
-  heightMm: PositiveIntMmSchema,
-  mountType: MountTypeSchema,
-  primaryColor: z.string(),
-  accentColor: z.string(),
-  materialSpec: z.string().optional(),
-  priceCents: z.number().int().nonnegative().optional(),
-  currency: CurrencyCodeSchema.default('EUR'),
-  brand: z.string().optional(),
-  store: z.string().optional(),
-  productUrl: z.string().optional(),
-  notes: z.string().optional(),
-  clearanceZones: ClearanceZonesSchema.default({}),
-  renderMode: RenderModeSchema.optional(),
-  compoundParts: z.array(CompoundPartSchema).max(48).optional(),
-  photoTextureUrl: z.string().max(500).optional(),
-  faceTextures: FaceTexturesSchema.optional(),
-  sourcePhotoUrl: z.string().max(500).optional(),
-  modelAsset: ModelAssetConfigSchema.optional(),
-  pendingMeshJobId: z.string().min(1).optional(),
-  locked: z.boolean().optional(),
-});
+export const PlacedItemSchema = z
+  .object({
+    id: z.string().min(1),
+    floorId: z.string().min(1),
+    catalogItemId: z.string().min(1),
+    name: z.string().min(1),
+    category: CatalogCategorySchema,
+    recipe: ParametricRecipeSchema,
+    position: Point2DMmSchema,
+    elevationMm: z.number().int().nonnegative(),
+    rotationDeg: z.number().finite(),
+    widthMm: PositiveIntMmSchema,
+    depthMm: PositiveIntMmSchema,
+    heightMm: PositiveIntMmSchema,
+    hangBelowMm: z.number().int().nonnegative().optional(),
+    mountType: MountTypeSchema,
+    primaryColor: z.string(),
+    accentColor: z.string(),
+    materialSpec: z.string().optional(),
+    priceCents: z.number().int().nonnegative().optional(),
+    currency: CurrencyCodeSchema.default('EUR'),
+    brand: z.string().optional(),
+    store: z.string().optional(),
+    productUrl: z.string().optional(),
+    notes: z.string().optional(),
+    clearanceZones: ClearanceZonesSchema.default({}),
+    renderMode: RenderModeSchema.optional(),
+    compoundParts: z.array(CompoundPartSchema).max(48).optional(),
+    photoTextureUrl: z.string().max(500).optional(),
+    faceTextures: FaceTexturesSchema.optional(),
+    sourcePhotoUrl: z.string().max(500).optional(),
+    modelAsset: ModelAssetConfigSchema.optional(),
+    pendingMeshJobId: z.string().min(1).optional(),
+    locked: z.boolean().optional(),
+  })
+  .refine((d) => d.hangBelowMm === undefined || d.hangBelowMm < d.heightMm, {
+    message: 'hangBelowMm must be less than heightMm',
+    path: ['hangBelowMm'],
+  });
 export type PlacedItem = z.infer<typeof PlacedItemSchema>;
 
 export const LayoutVariantSchema = z.object({

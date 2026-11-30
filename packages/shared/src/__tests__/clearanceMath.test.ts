@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import {
   CatalogCategorySchema,
   CatalogItemSchema,
+  CreateCatalogItemInputSchema,
+  PlacedItemSchema,
   createPlacedItemFromCatalog,
   evaluateFloorClearances,
   STARTER_CATALOG_ITEMS,
@@ -337,5 +339,82 @@ describe('clearanceMath — overlaps, door swing conflicts, pull-out zones & nar
         (i) => i.kind === 'door_swing_conflict' && i.itemIds.includes('plant-door'),
       ),
     ).toBe(true);
+  });
+
+  it('validates hangBelowMm < heightMm and detects vertical overlap of hanging geometry', () => {
+    const baseInput = {
+      name: 'Trailing Pothos',
+      category: 'plants' as const,
+      recipe: 'plant' as const,
+      widthMm: 300,
+      depthMm: 300,
+      heightMm: 260,
+      mountType: 'surface' as const,
+      defaultElevationMm: 0,
+      primaryColor: '#5B7A4A',
+      accentColor: '#C48A64',
+    };
+
+    expect(
+      CreateCatalogItemInputSchema.safeParse({ ...baseInput, hangBelowMm: 180 }).success,
+    ).toBe(true);
+    expect(
+      CreateCatalogItemInputSchema.safeParse({ ...baseInput, hangBelowMm: 260 }).success,
+    ).toBe(false);
+    expect(
+      CreateCatalogItemInputSchema.safeParse({ ...baseInput, hangBelowMm: 300 }).success,
+    ).toBe(false);
+
+    // Hanging item (heightMm=260, hangBelowMm=180) resting on a 900 mm counter -> occupies [720..980]
+    const hangingItem: PlacedItem = PlacedItemSchema.parse({
+      ...createPlacedItemFromCatalog(getCatalog('cat-table-lamp'), 'hanging-1', 'f1', {
+        x: 2500,
+        z: 1800,
+      }),
+      name: 'Trailing Pothos',
+      widthMm: 400,
+      depthMm: 400,
+      heightMm: 260,
+      hangBelowMm: 180,
+      elevationMm: 900,
+    });
+
+    // Reject PlacedItem with hangBelowMm >= heightMm
+    expect(
+      PlacedItemSchema.safeParse({ ...hangingItem, hangBelowMm: 260 }).success,
+    ).toBe(false);
+
+    // 750 mm-high item at the same XZ overlaps vertically ([0..750] vs [720..980])
+    const sideItem: PlacedItem = {
+      ...createPlacedItemFromCatalog(getCatalog('cat-oak-coffee-table'), 'side-750', 'f1', {
+        x: 2500,
+        z: 1800,
+      }),
+      widthMm: 400,
+      depthMm: 400,
+      heightMm: 750,
+      elevationMm: 0,
+    };
+    const overlapIssues = evaluateFloorClearances(baseFloor, [hangingItem, sideItem]);
+    expect(
+      overlapIssues.some(
+        (i) =>
+          i.kind === 'item_item_overlap' &&
+          i.itemIds.includes('hanging-1') &&
+          i.itemIds.includes('side-750'),
+      ),
+    ).toBe(true);
+
+    // Without hangBelowMm, [900..1160] does NOT overlap [0..750]
+    const nonHangingItem: PlacedItem = { ...hangingItem, hangBelowMm: undefined };
+    const noOverlapIssues = evaluateFloorClearances(baseFloor, [nonHangingItem, sideItem]);
+    expect(
+      noOverlapIssues.some(
+        (i) =>
+          i.kind === 'item_item_overlap' &&
+          i.itemIds.includes('hanging-1') &&
+          i.itemIds.includes('side-750'),
+      ),
+    ).toBe(false);
   });
 });

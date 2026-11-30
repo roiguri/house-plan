@@ -2115,6 +2115,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
                     accentColor: updated.accentColor,
                     materialSpec: updated.materialSpec,
                     compoundParts: updated.compoundParts,
+                    hangBelowMm: updated.hangBelowMm,
                     modelAsset: updated.modelAsset,
                     photoTextureUrl: updated.photoTextureUrl,
                     faceTextures: updated.faceTextures,

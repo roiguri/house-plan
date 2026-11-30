@@ -5,9 +5,12 @@ import * as THREE from 'three';
 import {
   MAX_ACTIVE_ITEM_LIGHTS,
   computeBaseboardInsetMm,
+  computeMotionTransform,
+  effectiveOpenAmount,
   getFloorPlacedItems,
   getItemFootprint2D,
   isPlacedItemInRoom,
+  itemHasMotion,
   kelvinToHexColor,
   snapItemOnHostWall,
   snapPlacedItem,
@@ -462,27 +465,87 @@ function SinglePlacedItemMesh({
   const updatePlacedItem = useEditorStore((s) => s.updatePlacedItem);
   const isViewOnlyMode = activeTool === 'view' || readOnlyMode;
   const hasLight = Boolean(item.light);
+  const hasMotion = itemHasMotion(item);
+  const canClickToggleMotion = hasMotion && !hasLight;
+  const targetOpenAmount = effectiveOpenAmount(item);
 
   const pointLightRef = useRef<THREE.PointLight>(null);
   const lampFadeRef = useRef(isLampOn ? 1 : 0);
   const viewTooltipShownRef = useRef(false);
+  const motionGroupRefs = useRef<Array<THREE.Group | null>>([]);
+  const openAnimRef = useRef({
+    current: targetOpenAmount,
+    start: targetOpenAmount,
+    target: targetOpenAmount,
+    progress: 1,
+  });
+
+  useEffect(() => {
+    if (!hasMotion) return;
+    if (ghost || preview) {
+      openAnimRef.current = {
+        current: targetOpenAmount,
+        start: targetOpenAmount,
+        target: targetOpenAmount,
+        progress: 1,
+      };
+      for (let i = 0; i < parts.length; i++) {
+        const m = parts[i]?.motion;
+        const grp = motionGroupRefs.current[i];
+        if (m && grp) {
+          const tf = computeMotionTransform(m, targetOpenAmount);
+          grp.position.set(tf.position[0], tf.position[1], tf.position[2]);
+          grp.rotation.set(tf.rotation[0], tf.rotation[1], tf.rotation[2]);
+          grp.scale.set(tf.scale[0], tf.scale[1], tf.scale[2]);
+        }
+      }
+      return;
+    }
+    const anim = openAnimRef.current;
+    if (Math.abs(anim.target - targetOpenAmount) > 0.001) {
+      anim.start = anim.current;
+      anim.target = targetOpenAmount;
+      anim.progress = 0;
+    }
+  }, [hasMotion, targetOpenAmount, ghost, preview, parts]);
 
   useFrame((_, delta) => {
-    if (!hasLight || ghost || preview) return;
-    const target = isLampOn ? 1 : 0;
-    const prev = lampFadeRef.current;
-    if (Math.abs(target - prev) > 0.002) {
-      const step = Math.min(1, delta / 0.15);
-      const next = prev + (target - prev) * Math.min(1, step * 2.5);
-      lampFadeRef.current = Math.abs(target - next) < 0.005 ? target : next;
-      const f = lampFadeRef.current;
-      if (pointLightRef.current) {
-        pointLightRef.current.intensity = lightIntensity * f;
+    if (ghost || preview) return;
+    if (hasLight) {
+      const target = isLampOn ? 1 : 0;
+      const prev = lampFadeRef.current;
+      if (Math.abs(target - prev) > 0.002) {
+        const step = Math.min(1, delta / 0.15);
+        const next = prev + (target - prev) * Math.min(1, step * 2.5);
+        lampFadeRef.current = Math.abs(target - next) < 0.005 ? target : next;
+        const f = lampFadeRef.current;
+        if (pointLightRef.current) {
+          pointLightRef.current.intensity = lightIntensity * f;
+        }
+        if (!selected) {
+          for (let i = 0; i < parts.length; i++) {
+            if (parts[i]?.isGlow && materials[i]) {
+              materials[i]!.emissiveIntensity = glowEmissiveIntensity * f;
+            }
+          }
+        }
       }
-      if (!selected) {
+    }
+    if (hasMotion) {
+      const anim = openAnimRef.current;
+      if (anim.progress < 1) {
+        anim.progress = Math.min(1, anim.progress + delta / 0.25);
+        const p = anim.progress;
+        const eased = p < 0.5 ? 4 * p * p * p : 1 - Math.pow(-2 * p + 2, 3) / 2;
+        anim.current = anim.start + (anim.target - anim.start) * eased;
         for (let i = 0; i < parts.length; i++) {
-          if (parts[i]?.isGlow && materials[i]) {
-            materials[i]!.emissiveIntensity = glowEmissiveIntensity * f;
+          const m = parts[i]?.motion;
+          const grp = motionGroupRefs.current[i];
+          if (m && grp) {
+            const tf = computeMotionTransform(m, anim.current);
+            grp.position.set(tf.position[0], tf.position[1], tf.position[2]);
+            grp.rotation.set(tf.rotation[0], tf.rotation[1], tf.rotation[2]);
+            grp.scale.set(tf.scale[0], tf.scale[1], tf.scale[2]);
           }
         }
       }
@@ -492,6 +555,11 @@ function SinglePlacedItemMesh({
   const toggleLamp = () => {
     if (!hasLight) return;
     updatePlacedItem(item.id, { lightOn: !(item.lightOn ?? true) });
+  };
+
+  const toggleOpen = () => {
+    if (!hasMotion) return;
+    updatePlacedItem(item.id, { openAmount: targetOpenAmount < 0.5 ? 1 : 0 });
   };
   const handlePointerDown = (e: ThreeEvent<PointerEvent>) => {
     if (ghost || preview || readOnlyMode || placingCatalogItemId) return;
@@ -574,6 +642,24 @@ function SinglePlacedItemMesh({
       }
       return;
     }
+    if (isViewOnlyMode && canClickToggleMotion) {
+      e.stopPropagation();
+      if ((e.delta ?? 0) <= 10) {
+        toggleOpen();
+        if (viewTooltipShownRef.current) {
+          const nextOpen = targetOpenAmount < 0.5;
+          publishLiveDrawBadge({
+            worldPos: [
+              item.position.x * MM_TO_M,
+              (item.elevationMm - (item.hangBelowMm ?? 0) + item.heightMm + 160) * MM_TO_M,
+              item.position.z * MM_TO_M,
+            ],
+            text: `${item.name} — click to ${nextOpen ? 'close' : 'open'}`,
+          });
+        }
+      }
+      return;
+    }
     if (activeTool !== 'select' || e.button !== 0) return;
     e.stopPropagation();
     if (e.delta <= 5) {
@@ -582,11 +668,20 @@ function SinglePlacedItemMesh({
   };
 
   const handleDoubleClick = (e: ThreeEvent<MouseEvent>) => {
-    if (ghost || preview || placingCatalogItemId || isViewOnlyMode || !hasLight) return;
+    if (ghost || preview || placingCatalogItemId || isViewOnlyMode) return;
     if (activeTool !== 'select' || e.button !== 0) return;
-    e.stopPropagation();
-    if (e.delta <= 5) {
-      toggleLamp();
+    if (hasLight) {
+      e.stopPropagation();
+      if (e.delta <= 5) {
+        toggleLamp();
+      }
+      return;
+    }
+    if (canClickToggleMotion) {
+      e.stopPropagation();
+      if (e.delta <= 5) {
+        toggleOpen();
+      }
     }
   };
 
@@ -611,7 +706,7 @@ function SinglePlacedItemMesh({
 
   const handlePointerOver = (e: ThreeEvent<PointerEvent>) => {
     if (ghost || preview) return;
-    if (isViewOnlyMode && hasLight) {
+    if (isViewOnlyMode && (hasLight || canClickToggleMotion)) {
       e.stopPropagation();
       hoveredRef.current = true;
       document.body.style.cursor = 'pointer';
@@ -622,7 +717,9 @@ function SinglePlacedItemMesh({
           (item.elevationMm - (item.hangBelowMm ?? 0) + item.heightMm + 160) * MM_TO_M,
           item.position.z * MM_TO_M,
         ],
-        text: `${item.name} — click to turn ${isLampOn ? 'off' : 'on'}`,
+        text: hasLight
+          ? `${item.name} — click to turn ${isLampOn ? 'off' : 'on'}`
+          : `${item.name} — click to ${targetOpenAmount >= 0.5 ? 'close' : 'open'}`,
       });
       return;
     }
@@ -728,20 +825,40 @@ function SinglePlacedItemMesh({
           onPointerOut={handlePointerOut}
         />
       ) : (
-        parts.map((part, idx) => (
-          <mesh
-            key={idx}
-            geometry={part.geometry}
-            material={materials[idx]}
-            castShadow={!ghost && !preview && !part.transparent}
-            receiveShadow={!ghost && !preview}
-            onClick={handleClick}
-            onPointerDown={handlePointerDown}
-            onPointerMove={handlePointerMove}
-            onPointerOver={handlePointerOver}
-            onPointerOut={handlePointerOut}
-          />
-        ))
+        parts.map((part, idx) => {
+          const meshNode = (
+            <mesh
+              key={part.motion ? undefined : idx}
+              geometry={part.geometry}
+              material={materials[idx]}
+              castShadow={!ghost && !preview && !part.transparent}
+              receiveShadow={!ghost && !preview}
+              onClick={handleClick}
+              onPointerDown={handlePointerDown}
+              onPointerMove={handlePointerMove}
+              onPointerOver={handlePointerOver}
+              onPointerOut={handlePointerOut}
+            />
+          );
+          if (!part.motion) return meshNode;
+          const initTf = computeMotionTransform(
+            part.motion,
+            ghost || preview ? targetOpenAmount : openAnimRef.current.current,
+          );
+          return (
+            <group
+              key={idx}
+              ref={(el) => {
+                motionGroupRefs.current[idx] = el;
+              }}
+              position={initTf.position}
+              rotation={initTf.rotation}
+              scale={initTf.scale}
+            >
+              {meshNode}
+            </group>
+          );
+        })
       )}
 
       {isLampOn && emitLightNode && item.light && (
@@ -1225,6 +1342,8 @@ export function PlacedItemsMesh({
       depthMm: cat.depthMm,
       heightMm: cat.heightMm,
       ...(cat.hangBelowMm !== undefined ? { hangBelowMm: cat.hangBelowMm } : {}),
+      ...(cat.defaultOpenAmount !== undefined ? { defaultOpenAmount: cat.defaultOpenAmount } : {}),
+      ...(cat.noCollision !== undefined ? { noCollision: cat.noCollision } : {}),
       mountType: cat.mountType,
       primaryColor: cat.primaryColor,
       accentColor: cat.accentColor,

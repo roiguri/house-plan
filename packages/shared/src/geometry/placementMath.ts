@@ -192,9 +192,12 @@ const WALL_HOST_RECIPES = new Set(['bookshelf', 'kitchen_wall_cabinet']);
 export function resolveStackSurfaces(
   item: Pick<
     PlacedItem,
-    'widthMm' | 'depthMm' | 'heightMm' | 'mountType' | 'recipe' | 'stackSurfaces'
+    'widthMm' | 'depthMm' | 'heightMm' | 'mountType' | 'recipe' | 'stackSurfaces' | 'noCollision'
   >,
 ): StackSurface[] {
+  if (item.noCollision) {
+    return [];
+  }
   if (item.stackSurfaces !== undefined) {
     return item.stackSurfaces;
   }

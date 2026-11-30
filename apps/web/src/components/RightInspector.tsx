@@ -22,12 +22,14 @@ import {
   computeStairMetrics,
   computeVariantBom,
   detectRooms,
+  effectiveOpenAmount,
   evaluateMepWetClearance,
   formatArea,
   formatLength,
   formatPriceCents,
   getActiveVariant,
   getFloorPlacedItems,
+  itemHasMotion,
   wallAngleDeg,
   wallLengthMm,
   type WallKind,
@@ -3259,6 +3261,61 @@ export function RightInspector() {
                   )}
                 </div>
               )}
+
+              {itemHasMotion(selectedItem) && (() => {
+                const openVal = effectiveOpenAmount(selectedItem);
+                const openPct = Math.round(openVal * 100);
+                return (
+                  <div className="space-y-2 rounded-xl border border-[#E5E2DC] bg-[#F7F6F3]/75 p-3">
+                    <div className="flex items-center justify-between">
+                      <span className="text-[10.5px] font-semibold tracking-[0.06em] text-[#57534E] uppercase">
+                        Open / Close
+                      </span>
+                      <span className="font-mono text-[11px] font-semibold tabular-nums text-[#18181B]">
+                        {openPct}%
+                      </span>
+                    </div>
+                    <input
+                      type="range"
+                      min={0}
+                      max={100}
+                      step={5}
+                      aria-label="Open amount percent"
+                      value={openPct}
+                      onChange={(e) =>
+                        updatePlacedItem(selectedItem.id, {
+                          openAmount: Number(e.target.value) / 100,
+                        })
+                      }
+                      className="h-1.5 w-full cursor-pointer accent-[#2F5FD0]"
+                    />
+                    <div className="grid grid-cols-2 gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => updatePlacedItem(selectedItem.id, { openAmount: 0 })}
+                        className={`rounded-md border py-1 text-[11px] font-semibold ${
+                          openVal < 0.5
+                            ? 'border-[#1C1917] bg-[#1C1917] text-white'
+                            : 'border-[#E5E2DC] bg-white text-[#57534E] hover:text-[#18181B]'
+                        }`}
+                      >
+                        Close
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => updatePlacedItem(selectedItem.id, { openAmount: 1 })}
+                        className={`rounded-md border py-1 text-[11px] font-semibold ${
+                          openVal >= 0.5
+                            ? 'border-[#1C1917] bg-[#1C1917] text-white'
+                            : 'border-[#E5E2DC] bg-white text-[#57534E] hover:text-[#18181B]'
+                        }`}
+                      >
+                        Open
+                      </button>
+                    </div>
+                  </div>
+                );
+              })()}
 
               <div className="space-y-2 rounded-xl border border-[#E5E2DC] bg-[#F7F6F3]/75 p-3">
                 <div className="flex items-center justify-between">

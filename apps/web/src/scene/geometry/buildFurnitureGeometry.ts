@@ -1,6 +1,11 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
-import type { CompoundPart, PlacedItem } from '@house-plan/shared';
+import {
+  resolvePartMotionToMeters,
+  type CompoundPart,
+  type PlacedItem,
+  type ResolvedPartMotion,
+} from '@house-plan/shared';
 
 const MM_TO_M = 0.001;
 
@@ -13,6 +18,7 @@ export interface FurniturePart {
   transparent?: boolean;
   isPhotoSurface?: boolean;
   isGlow?: boolean;
+  motion?: ResolvedPartMotion;
 }
 
 export type FurnitureGeometryInput = Pick<
@@ -431,11 +437,25 @@ export function buildCompoundFurnitureParts(
       minY = Math.min(minY, part.geometry.boundingBox.min.y);
     }
   }
-  if (Number.isFinite(minY) && Math.abs(minY) > 1e-4) {
+  const groundShiftY = Number.isFinite(minY) && Math.abs(minY) > 1e-4 ? minY : 0;
+  if (groundShiftY !== 0) {
     for (const part of built) {
-      part.geometry.translate(0, -minY, 0);
+      part.geometry.translate(0, -groundShiftY, 0);
       part.geometry.computeBoundingBox();
       part.geometry.computeBoundingSphere();
+    }
+  }
+
+  for (let i = 0; i < built.length; i++) {
+    const spec = compoundParts[i];
+    if (spec?.motion) {
+      built[i]!.motion = resolvePartMotionToMeters(
+        spec.motion,
+        wM,
+        hM,
+        dM,
+        groundShiftY,
+      );
     }
   }
 

@@ -1073,6 +1073,10 @@ export function createPlacedItemFromCatalog(
           },
         }
       : {}),
+    ...(catalogItem.defaultOpenAmount !== undefined
+      ? { defaultOpenAmount: catalogItem.defaultOpenAmount }
+      : {}),
+    ...(catalogItem.noCollision !== undefined ? { noCollision: catalogItem.noCollision } : {}),
     ...(overrides.hostItemId !== undefined ? { hostItemId: overrides.hostItemId } : {}),
     ...(overrides.hostSurfaceId !== undefined ? { hostSurfaceId: overrides.hostSurfaceId } : {}),
     mountType: catalogItem.mountType,

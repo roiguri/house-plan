@@ -387,9 +387,11 @@ export function evaluateFloorClearances(
   // 2. Item <-> Item overlap
   for (let i = 0; i < items.length; i++) {
     const a = items[i]!;
+    if (a.noCollision) continue;
     const polyA = footprints.get(a.id)!.corners;
     for (let j = i + 1; j < items.length; j++) {
       const b = items[j]!;
+      if (b.noCollision) continue;
       if (
         !verticalIntervalsOverlap(
           itemBottomMm(a),
@@ -433,6 +435,7 @@ export function evaluateFloorClearances(
     const swingPoly = getDoorSwingPolygonMm(opening, wall);
 
     for (const item of items) {
+      if (item.noCollision) continue;
       if (
         !verticalIntervalsOverlap(
           itemBottomMm(item),
@@ -469,6 +472,7 @@ export function evaluateFloorClearances(
   // 4. Functional Pull-Out / Access Clearance Zones Blocked
   const sideEntries = ['front', 'back', 'left', 'right'] as const;
   for (const item of items) {
+    if (item.noCollision) continue;
     const zones = item.clearanceZones;
     const sideDepths: Record<(typeof sideEntries)[number], number | undefined> = {
       front: zones.frontMm,
@@ -502,7 +506,7 @@ export function evaluateFloorClearances(
       }
 
       for (const other of items) {
-        if (other.id === item.id) continue;
+        if (other.id === item.id || other.noCollision) continue;
         if (other.category === 'plants' && side !== 'front') continue;
         if (item.recipe === 'desk' && side === 'front' && other.recipe === 'chair') continue;
         if (item.recipe === 'bed' && (side === 'left' || side === 'right') && other.category === 'bedroom') continue;
@@ -539,7 +543,11 @@ export function evaluateFloorClearances(
 
   // 5. Narrow Walkways (< 800 mm default)
   const walkwayObstructors = items.filter(
-    (item) => item.mountType === 'floor' && item.elevationMm < 500 && item.heightMm >= 350,
+    (item) =>
+      !item.noCollision &&
+      item.mountType === 'floor' &&
+      item.elevationMm < 500 &&
+      item.heightMm >= 350,
   );
 
   const buildCorridorQuad = (a: Point2DMm, b: Point2DMm, halfWidthMm = 140): Point2DMm[] => {

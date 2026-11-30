@@ -4,6 +4,7 @@ export * from './geometry/wallMath.js';
 export * from './geometry/roomSolver.js';
 export * from './geometry/stairMath.js';
 export * from './geometry/placementMath.js';
+export * from './geometry/motionMath.js';
 export * from './geometry/clearanceMath.js';
 export * from './geometry/assetMath.js';
 export * from './geometry/imageMath.js';

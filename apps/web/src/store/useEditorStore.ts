@@ -113,6 +113,7 @@ export type PlacedItemPatch = Partial<
     | 'notes'
     | 'lightOn'
     | 'lightLumensOverride'
+    | 'openAmount'
     | 'locked'
   >
 >;
@@ -2172,6 +2173,8 @@ export const useEditorStore = create<EditorState>((set, get) => ({
                     light: updated.light
                       ? { ...updated.light, offsetMm: { ...updated.light.offsetMm } }
                       : undefined,
+                    defaultOpenAmount: updated.defaultOpenAmount,
+                    noCollision: updated.noCollision,
                     modelAsset: updated.modelAsset,
                     photoTextureUrl: updated.photoTextureUrl,
                     faceTextures: updated.faceTextures,
@@ -2340,12 +2343,14 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   },
 
   updatePlacedItem(itemId, patch) {
-    const isLightOnlyPatch =
+    const isInteractiveOnlyPatch =
       Object.keys(patch).length > 0 &&
-      Object.keys(patch).every((k) => k === 'lightOn' || k === 'lightLumensOverride');
+      Object.keys(patch).every(
+        (k) => k === 'lightOn' || k === 'lightLumensOverride' || k === 'openAmount',
+      );
 
-    if (isLightOnlyPatch && get().readOnlyMode) {
-      // Allow interactive lamp switching/dimming during Mobile View-Only tours (mirrors door/window toggle)
+    if (isInteractiveOnlyPatch && get().readOnlyMode) {
+      // Allow interactive lamp switching/dimming and item open/close during Mobile View-Only tours
       set((s) => {
         if (!s.project) return s;
         return {
@@ -2366,7 +2371,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
         ...variant,
         items: variant.items.map((item) => {
           if (item.id !== itemId) return item;
-          if (item.locked && patch.locked === undefined && !isLightOnlyPatch) {
+          if (item.locked && patch.locked === undefined && !isInteractiveOnlyPatch) {
             blockedLocked = true;
             return item;
           }

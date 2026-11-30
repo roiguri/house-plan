@@ -33,12 +33,14 @@ import {
   DEFAULT_WINDOW_FRAME_THICKNESS_MM,
   computeOpeningWallSegment,
   detectRooms,
+  effectiveOpenAmount,
   ensureProjectVariants,
   formatArea,
   formatLength,
   formatPriceCents,
   getActiveVariant,
   getFloorPlacedItems,
+  itemHasMotion,
 } from '@house-plan/shared';
 import { StudioCanvas } from '../scene/components/StudioCanvas';
 import { apiClient } from '../api/client';
@@ -773,6 +775,22 @@ export function Mobile3DViewer({ projectId, onBack }: Mobile3DViewerProps) {
                     }`}
                   >
                     {selectedItem.lightOn !== false ? 'Turn off' : 'Turn on'}
+                  </button>
+                )}
+                {selectedItem && itemHasMotion(selectedItem) && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const isOpen = effectiveOpenAmount(selectedItem) >= 0.5;
+                      updatePlacedItem(selectedItem.id, { openAmount: isOpen ? 0 : 1 });
+                    }}
+                    className={`rounded-lg border px-2 py-1 text-[11px] font-semibold ${
+                      effectiveOpenAmount(selectedItem) >= 0.5
+                        ? 'border-[#2F5FD0]/40 bg-[#EDF2FA] text-[#2F5FD0]'
+                        : 'border-[#E5E2DC] bg-[#F7F6F3] text-[#18181B]'
+                    }`}
+                  >
+                    {effectiveOpenAmount(selectedItem) >= 0.5 ? 'Close' : 'Open'}
                   </button>
                 )}
                 {selectedItem && (

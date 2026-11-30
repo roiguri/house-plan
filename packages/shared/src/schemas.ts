@@ -485,6 +485,42 @@ export const CompoundTubePointSchema = z.object({
   z: z.number().min(-0.6).max(0.6),
 });
 
+export const CompoundPartHingeMotionSchema = z.object({
+  type: z.literal('hinge'),
+  axis: z.enum(['x', 'y', 'z']).default('y'),
+  pivotXFrac: z.number().min(-0.6).max(0.6),
+  pivotYFrac: z.number().min(0).max(1.1),
+  pivotZFrac: z.number().min(-0.6).max(0.6),
+  maxDeg: z.number().min(-180).max(180),
+  group: z.string().max(40).optional(),
+});
+
+export const CompoundPartSlideMotionSchema = z.object({
+  type: z.literal('slide'),
+  dxMm: IntMmSchema.default(0),
+  dyMm: IntMmSchema.default(0),
+  dzMm: IntMmSchema.default(0),
+  group: z.string().max(40).optional(),
+});
+
+export const CompoundPartScaleMotionSchema = z.object({
+  type: z.literal('scale'),
+  anchorXFrac: z.number().min(-0.6).max(0.6),
+  anchorYFrac: z.number().min(0).max(1.1),
+  anchorZFrac: z.number().min(-0.6).max(0.6),
+  sx: z.number().min(0.05).max(3).default(1),
+  sy: z.number().min(0.05).max(3).default(1),
+  sz: z.number().min(0.05).max(3).default(1),
+  group: z.string().max(40).optional(),
+});
+
+export const CompoundPartMotionSchema = z.discriminatedUnion('type', [
+  CompoundPartHingeMotionSchema,
+  CompoundPartSlideMotionSchema,
+  CompoundPartScaleMotionSchema,
+]);
+export type CompoundPartMotion = z.infer<typeof CompoundPartMotionSchema>;
+
 export const CompoundPartSchema = z.object({
   label: z.string().max(60).optional(),
   shape: CompoundPartShapeSchema,
@@ -510,6 +546,7 @@ export const CompoundPartSchema = z.object({
   metalness: z.number().min(0).max(1).default(0.05),
   opacity: z.number().min(0.05).max(1).optional(),
   role: CompoundPartRoleSchema.optional(),
+  motion: CompoundPartMotionSchema.optional(),
 });
 export type CompoundPart = z.infer<typeof CompoundPartSchema>;
 
@@ -599,8 +636,10 @@ function validateItemVerticalRules(
     stackSurfaces?: StackSurface[];
     light?: ItemLight;
     compoundParts?: CompoundPart[];
+    defaultOpenAmount?: number;
   },
   ctx: z.RefinementCtx,
+  options?: { enforceDefaultOpenMotion?: boolean },
 ): void {
   if (
     d.hangBelowMm !== undefined &&
@@ -664,6 +703,17 @@ function validateItemVerticalRules(
       }
     });
   }
+  if (
+    options?.enforceDefaultOpenMotion &&
+    d.defaultOpenAmount !== undefined &&
+    !(d.compoundParts?.some((p) => p.motion !== undefined))
+  ) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      message: 'defaultOpenAmount requires at least one compound part with motion',
+      path: ['defaultOpenAmount'],
+    });
+  }
 }
 
 export const CatalogItemSchema = z
@@ -678,6 +728,8 @@ export const CatalogItemSchema = z
     hangBelowMm: z.number().int().nonnegative().optional(),
     stackSurfaces: z.array(StackSurfaceSchema).max(24).optional(),
     light: ItemLightSchema.optional(),
+    defaultOpenAmount: z.number().min(0).max(1).optional(),
+    noCollision: z.boolean().optional(),
     mountType: MountTypeSchema,
     defaultElevationMm: z.number().int().nonnegative(),
     primaryColor: z.string().min(4).max(32),
@@ -702,7 +754,7 @@ export const CatalogItemSchema = z
     createdAt: z.string(),
     updatedAt: z.string(),
   })
-  .superRefine(validateItemVerticalRules);
+  .superRefine((d, ctx) => validateItemVerticalRules(d, ctx, { enforceDefaultOpenMotion: true }));
 export type CatalogItem = z.infer<typeof CatalogItemSchema>;
 
 const CreateCatalogItemInputBaseSchema = z.object({
@@ -715,6 +767,8 @@ const CreateCatalogItemInputBaseSchema = z.object({
   hangBelowMm: z.number().int().nonnegative().optional(),
   stackSurfaces: z.array(StackSurfaceSchema).max(24).optional(),
   light: ItemLightSchema.optional(),
+  defaultOpenAmount: z.number().min(0).max(1).optional(),
+  noCollision: z.boolean().optional(),
   mountType: MountTypeSchema.default('floor'),
   defaultElevationMm: z.number().int().nonnegative().default(0),
   primaryColor: z.string().min(4).max(32).default('#E4DDD2'),
@@ -738,7 +792,7 @@ const CreateCatalogItemInputBaseSchema = z.object({
 });
 
 export const CreateCatalogItemInputSchema = CreateCatalogItemInputBaseSchema.superRefine(
-  validateItemVerticalRules,
+  (d, ctx) => validateItemVerticalRules(d, ctx, { enforceDefaultOpenMotion: true }),
 );
 export type CreateCatalogItemInput = z.infer<typeof CreateCatalogItemInputSchema>;
 
@@ -773,6 +827,9 @@ export const PlacedItemSchema = z
     light: ItemLightSchema.optional(),
     lightOn: z.boolean().optional(),
     lightLumensOverride: z.number().int().min(50).max(15000).optional(),
+    defaultOpenAmount: z.number().min(0).max(1).optional(),
+    openAmount: z.number().min(0).max(1).optional(),
+    noCollision: z.boolean().optional(),
     hostItemId: z.string().min(1).optional(),
     hostSurfaceId: z.string().min(1).max(40).optional(),
     mountType: MountTypeSchema,

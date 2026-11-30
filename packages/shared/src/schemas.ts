@@ -408,6 +408,7 @@ export const CatalogCategorySchema = z.enum([
   'appliances',
   'lighting',
   'decor',
+  'plants',
   'fixtures',
 ]);
 export type CatalogCategory = z.infer<typeof CatalogCategorySchema>;

@@ -286,6 +286,9 @@ function isErgonomicAdjacentPair(
   fpA: ItemFootprint2D,
   fpB: ItemFootprint2D,
 ): boolean {
+  if (a.category === 'plants' || b.category === 'plants') {
+    return true;
+  }
   const recipes = new Set([a.recipe, b.recipe]);
   if (
     recipes.has('chair') &&
@@ -489,6 +492,7 @@ export function evaluateFloorClearances(
 
       for (const other of items) {
         if (other.id === item.id) continue;
+        if (other.category === 'plants' && side !== 'front') continue;
         if (item.recipe === 'desk' && side === 'front' && other.recipe === 'chair') continue;
         if (item.recipe === 'bed' && (side === 'left' || side === 'right') && other.category === 'bedroom') continue;
         if ((item.recipe === 'sofa' || item.recipe === 'armchair') && side === 'front' && other.recipe === 'coffee_table') continue;

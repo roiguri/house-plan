@@ -1,9 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import {
+  CatalogCategorySchema,
+  CatalogItemSchema,
   createPlacedItemFromCatalog,
   evaluateFloorClearances,
   STARTER_CATALOG_ITEMS,
   type Floor,
+  type PlacedItem,
 } from '../index.js';
 
 function getCatalog(id: string) {
@@ -254,5 +257,85 @@ describe('clearanceMath — overlaps, door swing conflicts, pull-out zones & nar
     );
     expect(aisleWarning).toBeDefined();
     expect(aisleWarning!.overlapOrGapMm).toBe(650);
+  });
+
+  it('supports the plants category with relaxed adjacency while preserving front-access and door-swing warnings', () => {
+    expect(CatalogCategorySchema.options).toContain('plants');
+    // Existing starter catalog fixtures remain valid
+    for (const starter of STARTER_CATALOG_ITEMS) {
+      expect(() => CatalogItemSchema.parse(starter)).not.toThrow();
+    }
+
+    const makePlant = (id: string, x: number, z: number): PlacedItem => ({
+      id,
+      floorId: 'f1',
+      catalogItemId: 'cat-olive-tree',
+      name: 'Olive Tree',
+      category: 'plants',
+      recipe: 'plant',
+      position: { x, z },
+      elevationMm: 0,
+      rotationDeg: 0,
+      widthMm: 600,
+      depthMm: 600,
+      heightMm: 1450,
+      mountType: 'floor',
+      primaryColor: '#6C845D',
+      accentColor: '#C4B7A3',
+      materialSpec: 'Terracotta pot Ø30 cm',
+      currency: 'EUR',
+      clearanceZones: {},
+      renderMode: 'parametric',
+    });
+
+    // 1. Plant standing 50 mm beside a sofa (sofa width=2200 -> x=1100..3300; plant x=3350..3950 -> gap = 50 mm)
+    const sofa = createPlacedItemFromCatalog(
+      getCatalog('cat-nordic-sofa-3s'),
+      'sofa-living',
+      'f1',
+      { x: 2200, z: 2600 },
+    );
+    const plantNextToSofa = makePlant('plant-sofa', 3650, 2600);
+    const sofaIssues = evaluateFloorClearances(baseFloor, [sofa, plantNextToSofa]);
+    expect(sofaIssues).toHaveLength(0);
+
+    // 2. Plant beside a wardrobe's side clearance zone -> no warning; plant in front of wardrobe doors -> warns
+    const wardrobe = createPlacedItemFromCatalog(
+      getCatalog('cat-wardrobe-180'),
+      'wardrobe-plant',
+      'f1',
+      { x: 3500, z: 450 },
+    );
+    wardrobe.clearanceZones = { frontMm: 600, leftMm: 500 };
+    const plantBesideWardrobe = makePlant('plant-side', 2250, 450); // inside leftMm=500 zone (x=2100..2600)
+    const plantInFrontWardrobe = makePlant('plant-front', 3500, 1100); // inside frontMm=600 zone (z=750..1350)
+
+    const wardrobeIssues = evaluateFloorClearances(baseFloor, [
+      wardrobe,
+      plantBesideWardrobe,
+      plantInFrontWardrobe,
+    ]);
+    expect(
+      wardrobeIssues.some(
+        (i) => i.kind === 'clearance_zone_blocked' && i.itemIds.includes('plant-side'),
+      ),
+    ).toBe(false);
+    expect(
+      wardrobeIssues.some(
+        (i) =>
+          i.kind === 'clearance_zone_blocked' &&
+          i.itemIds.includes('wardrobe-plant') &&
+          i.itemIds.includes('plant-front'),
+      ),
+    ).toBe(true);
+
+    // 3. Plant inside a door-swing wedge still triggers door_swing_conflict
+    const plantInDoor = makePlant('plant-door', 1150, 620);
+    const doorIssues = evaluateFloorClearances(baseFloor, [plantInDoor]);
+    expect(
+      doorIssues.some(
+        (i) => i.kind === 'door_swing_conflict' && i.itemIds.includes('plant-door'),
+      ),
+    ).toBe(true);
   });
 });

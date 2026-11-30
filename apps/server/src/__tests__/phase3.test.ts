@@ -441,4 +441,20 @@ describe('House Plan Phase 3 Server APIs — Assets, Vision AI, Async 3D Jobs, A
     expect(after.name).toBe(firstItem.name);
     expect(after.primaryColor).toBe(firstItem.primaryColor);
   });
+
+  it('round-trips the plants category through AI vision item extraction mock', async () => {
+    const res = await instance.app.inject({
+      method: 'POST',
+      url: '/api/ai/vision-item',
+      payload: {
+        hintText: 'Indoor Olive Tree plant in terracotta pot',
+        selectedLabel: 'Olive Tree',
+        preferredMode: 'shape_3d',
+      },
+    });
+    expect(res.statusCode).toBe(200);
+    const proposal = res.json() as { category: string; recipe: string };
+    expect(proposal.category).toBe('plants');
+    expect(proposal.recipe).toBe('plant');
+  });
 });

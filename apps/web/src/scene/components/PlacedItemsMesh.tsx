@@ -556,9 +556,9 @@ function SinglePlacedItemMesh({
 
   const handleClick = (e: ThreeEvent<MouseEvent>) => {
     if (ghost || preview || placingCatalogItemId) return;
-    if (isViewOnlyMode && hasLight && e.button === 0) {
+    if (isViewOnlyMode && hasLight) {
       e.stopPropagation();
-      if (e.delta <= 5) {
+      if ((e.delta ?? 0) <= 10) {
         toggleLamp();
         if (viewTooltipShownRef.current) {
           const nextOn = !(item.lightOn ?? true);

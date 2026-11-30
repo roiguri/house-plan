@@ -2340,15 +2340,32 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   },
 
   updatePlacedItem(itemId, patch) {
+    const isLightOnlyPatch =
+      Object.keys(patch).length > 0 &&
+      Object.keys(patch).every((k) => k === 'lightOn' || k === 'lightLumensOverride');
+
+    if (isLightOnlyPatch && get().readOnlyMode) {
+      // Allow interactive lamp switching/dimming during Mobile View-Only tours (mirrors door/window toggle)
+      set((s) => {
+        if (!s.project) return s;
+        return {
+          project: updateActiveVariantInProject(s.project, (variant) => ({
+            ...variant,
+            items: variant.items.map((item) =>
+              item.id === itemId ? { ...item, ...patch } : item,
+            ),
+          })),
+        };
+      });
+      return;
+    }
+
     let blockedLocked = false;
     get().mutateProject((p) =>
       updateActiveVariantInProject(p, (variant) => ({
         ...variant,
         items: variant.items.map((item) => {
           if (item.id !== itemId) return item;
-          const isLightOnlyPatch = Object.keys(patch).every(
-            (k) => k === 'lightOn' || k === 'lightLumensOverride',
-          );
           if (item.locked && patch.locked === undefined && !isLightOnlyPatch) {
             blockedLocked = true;
             return item;

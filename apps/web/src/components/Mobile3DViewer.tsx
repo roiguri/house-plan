@@ -21,6 +21,7 @@ import {
   Redo2,
   RotateCw,
   Search,
+  Sparkles,
   Trash2,
   Undo2,
   Unlock,
@@ -43,6 +44,7 @@ import { StudioCanvas } from '../scene/components/StudioCanvas';
 import { apiClient } from '../api/client';
 import { useEditorStore } from '../store/useEditorStore';
 import { CatalogThumbnail } from './CatalogThumbnail';
+import { EnhanceCatalogItemModal } from './EnhanceCatalogItemModal';
 
 interface Mobile3DViewerProps {
   projectId: string;
@@ -76,6 +78,7 @@ export function Mobile3DViewer({ projectId, onBack }: Mobile3DViewerProps) {
   const duplicatePlacedItem = useEditorStore((s) => s.duplicatePlacedItem);
   const deletePlacedItem = useEditorStore((s) => s.deletePlacedItem);
   const deleteCatalogItem = useEditorStore((s) => s.deleteCatalogItem);
+  const openEnhanceCatalogModal = useEditorStore((s) => s.openEnhanceCatalogModal);
   const updatePlacedItem = useEditorStore((s) => s.updatePlacedItem);
   const updateOpening = useEditorStore((s) => s.updateOpening);
   const doorPresets = useEditorStore((s) => s.doorPresets);
@@ -874,6 +877,15 @@ export function Mobile3DViewer({ projectId, onBack }: Mobile3DViewerProps) {
                         <Trash2 className="h-3 w-3" /> Del
                       </button>
                     </div>
+
+                    <button
+                      type="button"
+                      onClick={() => openEnhanceCatalogModal(selectedItem.catalogItemId)}
+                      className="flex w-full items-center justify-center gap-1.5 rounded-lg border border-[#2F5FD0]/30 bg-[#EDF2FA] py-1.5 text-[11.5px] font-semibold text-[#2F5FD0] hover:bg-[#DCE7FD]"
+                    >
+                      <Sparkles className="h-3.5 w-3.5" />
+                      Enhance with AI (Prompt / Photos)
+                    </button>
 
                     {!selectedItem.locked && (
                       <div className="grid grid-cols-3 gap-1.5 rounded-lg bg-[#F7F6F3] p-1.5">
@@ -1969,6 +1981,18 @@ export function Mobile3DViewer({ projectId, onBack }: Mobile3DViewerProps) {
                     key={item.id}
                     className="relative flex flex-col items-center rounded-xl border border-[#E5E2DC] bg-[#F7F6F3]/60 p-2 text-left hover:border-[#2F5FD0]"
                   >
+                    <button
+                      type="button"
+                      aria-label={`Enhance ${item.name} with AI`}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setConfirmDeleteCatalogId(null);
+                        openEnhanceCatalogModal(item.id);
+                      }}
+                      className="absolute top-1.5 left-1.5 z-10 inline-flex items-center gap-0.5 rounded-md border border-[#E5E2DC] bg-white/95 px-1.5 py-0.5 text-[10px] font-semibold text-[#2F5FD0] shadow-xs active:bg-[#EDF2FA]"
+                    >
+                      <Sparkles className="h-3 w-3" />
+                    </button>
                     {!item.isBuiltIn && (
                       <button
                         type="button"
@@ -2018,6 +2042,7 @@ export function Mobile3DViewer({ projectId, onBack }: Mobile3DViewerProps) {
           </div>
         )}
       </div>
+      <EnhanceCatalogItemModal />
     </div>
   );
 }

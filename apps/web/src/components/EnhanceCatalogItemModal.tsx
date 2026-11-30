@@ -200,7 +200,7 @@ export function EnhanceCatalogItemModal() {
         {/* Body */}
         <div className="flex-1 overflow-y-auto p-5 space-y-4">
           {/* Before vs After 3D Preview */}
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div className="rounded-xl border border-[#E5E2DC] bg-[#F7F6F3] p-3">
               <div className="mb-2 flex items-center justify-between">
                 <span className="text-[10.5px] font-semibold uppercase tracking-wide text-[#57534E]">

@@ -3139,31 +3139,64 @@ export function RightInspector() {
                     ))}
                   </div>
                 )}
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-[12px] font-medium text-[#57534E]">Rotation (°)</span>
-                  <div className="flex items-center gap-1">
-                    <input
-                      type="number"
-                      step="15"
-                      disabled={isLocked}
-                      value={Math.round(selectedItem.rotationDeg)}
-                      onChange={(e) =>
-                        updatePlacedItem(selectedItem.id, {
-                          rotationDeg: Number(e.target.value) || 0,
-                        })
-                      }
-                      className="font-mono-num w-[76px] rounded-md border border-[#E5E2DC] bg-[#F7F6F3] px-2 py-1 text-right text-[12.5px] font-medium text-[#18181B] disabled:cursor-not-allowed disabled:opacity-55"
-                    />
-                    <button
-                      type="button"
-                      disabled={isLocked}
-                      onClick={() => rotatePlacedItem(selectedItem.id, 90)}
-                      title="Rotate 90° (R)"
-                      aria-label="Rotate 90 degrees"
-                      className="rounded-md border border-[#E5E2DC] bg-[#F7F6F3] p-1.5 text-[#18181B] hover:bg-[#EFECE6] disabled:cursor-not-allowed disabled:opacity-55"
-                    >
-                      <RotateCw className="h-3.5 w-3.5" />
-                    </button>
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[12px] font-medium text-[#57534E]">Rotation (°)</span>
+                    <div className="flex items-center gap-1">
+                      <input
+                        type="number"
+                        step="1"
+                        disabled={isLocked}
+                        value={Math.round(((selectedItem.rotationDeg % 360) + 360) % 360)}
+                        onChange={(e) => {
+                          const v = Number(e.target.value);
+                          if (Number.isFinite(v)) {
+                            updatePlacedItem(selectedItem.id, {
+                              rotationDeg: ((v % 360) + 360) % 360,
+                            });
+                          }
+                        }}
+                        className="font-mono-num w-[70px] rounded-md border border-[#E5E2DC] bg-[#F7F6F3] px-2 py-1 text-right text-[12.5px] font-medium text-[#18181B] disabled:cursor-not-allowed disabled:opacity-55"
+                      />
+                      <button
+                        type="button"
+                        disabled={isLocked}
+                        onClick={() => rotatePlacedItem(selectedItem.id, 90)}
+                        title="Rotate 90° (R)"
+                        aria-label="Rotate 90 degrees"
+                        className="rounded-md border border-[#E5E2DC] bg-[#F7F6F3] p-1.5 text-[#18181B] hover:bg-[#EFECE6] disabled:cursor-not-allowed disabled:opacity-55"
+                      >
+                        <RotateCw className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                  <input
+                    type="range"
+                    min={0}
+                    max={359}
+                    step={1}
+                    disabled={isLocked}
+                    aria-label="Rotation angle slider"
+                    value={Math.round(((selectedItem.rotationDeg % 360) + 360) % 360)}
+                    onChange={(e) =>
+                      updatePlacedItem(selectedItem.id, {
+                        rotationDeg: Number(e.target.value),
+                      })
+                    }
+                    className="h-1.5 w-full cursor-pointer accent-[#2F5FD0] disabled:opacity-45"
+                  />
+                  <div className="grid grid-cols-6 gap-1">
+                    {[-45, -15, -5, 5, 15, 45].map((delta) => (
+                      <button
+                        key={delta}
+                        type="button"
+                        disabled={isLocked}
+                        onClick={() => rotatePlacedItem(selectedItem.id, delta)}
+                        className="rounded border border-[#E5E2DC] bg-[#F7F6F3] py-0.5 font-mono text-[10px] font-semibold tabular-nums text-[#57534E] hover:border-[#2F5FD0] hover:text-[#2F5FD0] disabled:opacity-45"
+                      >
+                        {delta > 0 ? `+${delta}°` : `${delta}°`}
+                      </button>
+                    ))}
                   </div>
                 </div>
               </div>

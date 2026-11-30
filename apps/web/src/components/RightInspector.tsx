@@ -2417,6 +2417,65 @@ export function RightInspector() {
                     </div>
                   </div>
 
+                  {/* Room Ceiling height + material */}
+                  <div className="space-y-2 border-t border-[#E5E2DC] pt-3">
+                    <div className="flex items-center justify-between">
+                      <span className="text-[11px] font-semibold tracking-[0.06em] text-[#57534E] uppercase">
+                        Ceiling
+                      </span>
+                      {ov?.ceilingHeightMm !== undefined && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setRoomFinish(selectedRoom.id, selectedRoom.centroid, {
+                              ceilingHeightMm: undefined,
+                            })
+                          }
+                          className="text-[10.5px] font-medium text-[#2F5FD0] hover:underline"
+                        >
+                          Use floor default ({formatLength(activeFloor.ceilingHeightMm, unit)})
+                        </button>
+                      )}
+                    </div>
+                    <LengthInput
+                      label={ov?.ceilingHeightMm !== undefined ? 'Ceiling Height' : 'Ceiling Height (floor default)'}
+                      valueMm={ov?.ceilingHeightMm ?? activeFloor.ceilingHeightMm}
+                      unitSystem={unit}
+                      minMm={1800}
+                      maxMm={6000}
+                      stepMm={10}
+                      onChangeMm={(mm) =>
+                        setRoomFinish(selectedRoom.id, selectedRoom.centroid, {
+                          ceilingHeightMm: mm === activeFloor.ceilingHeightMm ? undefined : Math.round(mm),
+                        })
+                      }
+                    />
+                    <div>
+                      <label className="mb-1 block text-[11.5px] font-medium text-[#57534E]">
+                        Ceiling Material
+                      </label>
+                      <select
+                        value={ov?.ceilingMaterialId ?? ''}
+                        onChange={(e) =>
+                          setRoomFinish(selectedRoom.id, selectedRoom.centroid, {
+                            ceilingMaterialId: e.target.value || undefined,
+                          })
+                        }
+                        className="w-full rounded-md border border-[#E5E2DC] bg-[#F7F6F3] px-2 py-1.5 text-[12px] text-[#18181B]"
+                      >
+                        <option value="">Default White Plaster</option>
+                        {materials.map((m) => (
+                          <option key={m.id} value={m.id}>
+                            {m.name}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <p className="text-[10.5px] leading-snug text-[#8C877E]">
+                      Ceilings show in Walk mode (Display → Ceilings). Paint them directly with the Materials brush.
+                    </p>
+                  </div>
+
                   {/* Per-Room Wall & Pillar Tile / Finish Zone */}
                   {(() => {
                     const roomWallZones = activeFloor.walls.flatMap((w) =>
@@ -3100,13 +3159,19 @@ export function RightInspector() {
                   onChangeMm={(mm) => updatePlacedItem(selectedItem.id, { heightMm: mm })}
                 />
                 <LengthInput
-                  label={selectedItem.mountType === 'wall' ? 'Height from Floor' : 'Elevation'}
+                  label={
+                    selectedItem.mountType === 'wall'
+                      ? 'Height from Floor'
+                      : selectedItem.mountType === 'ceiling'
+                        ? 'Bottom Height (hangs from ceiling)'
+                        : 'Elevation'
+                  }
                   valueMm={selectedItem.elevationMm}
                   unitSystem={unit}
                   minMm={0}
                   maxMm={Math.max(2700, activeFloor.ceilingHeightMm - selectedItem.heightMm)}
                   stepMm={10}
-                  disabled={isLocked}
+                  disabled={isLocked || selectedItem.mountType === 'ceiling'}
                   onChangeMm={(mm) => updatePlacedItem(selectedItem.id, { elevationMm: mm })}
                 />
                 {selectedItem.mountType === 'wall' && !isLocked && (

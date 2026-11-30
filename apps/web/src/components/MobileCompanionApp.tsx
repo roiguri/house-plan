@@ -48,7 +48,7 @@ export function MobileCompanionApp() {
   const [detectedItems, setDetectedItems] = useState<DetectedSceneItem[]>([]);
   const [selectedBoxIndex, setSelectedBoxIndex] = useState(0);
   const [proposal, setProposal] = useState<VisionItemProposal | null>(null);
-  const [mountTypeOverride, setMountTypeOverride] = useState<'floor' | 'wall' | 'surface'>('floor');
+  const [mountTypeOverride, setMountTypeOverride] = useState<'floor' | 'wall' | 'surface' | 'ceiling'>('floor');
   const [previewMapperTab, setPreviewMapperTab] = useState<'none' | 'surface' | 'faces'>('none');
   const [customPhotoTextureUrl, setCustomPhotoTextureUrl] = useState<string | undefined>(undefined);
   const [faceTextures, setFaceTextures] = useState<FaceTextures>({});

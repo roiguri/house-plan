@@ -2,6 +2,7 @@ import { useMemo } from 'react';
 import { Line } from '@react-three/drei';
 import {
   computeSunDirection,
+  createCeilingHeightResolver,
   evaluateMepWetClearance,
   kelvinToHexColor,
   type Floor,
@@ -266,6 +267,13 @@ export function Phase4LightingAndMepMesh({ floor, elevationMm }: Phase4LightingA
 
   const lights = floor.lights ?? [];
   const mepPoints = useMemo(() => floor.mepPoints ?? [], [floor.mepPoints]);
+  const ceilingAt = useMemo(
+    () =>
+      (floor.lights ?? []).length > 0
+        ? createCeilingHeightResolver(floor)
+        : () => floor.ceilingHeightMm,
+    [floor],
+  );
 
   const wetConflicts = useMemo(() => {
     if (!showMepLayer || mepPoints.length === 0) return new Set<string>();
@@ -288,7 +296,7 @@ export function Phase4LightingAndMepMesh({ floor, elevationMm }: Phase4LightingA
         <IndoorLightNode
           key={light.id}
           light={light}
-          ceilingHeightMm={floor.ceilingHeightMm}
+          ceilingHeightMm={ceilingAt(light.position)}
           selected={selection?.kind === 'light' && selection.id === light.id}
           onSelect={() => setSelection({ kind: 'light', id: light.id })}
         />

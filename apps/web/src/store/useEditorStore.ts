@@ -9,6 +9,8 @@ import {
   getActiveVariant,
   getFloorPlacedItems,
   normalizeAngleDeg,
+  roomCeilingHeightAt,
+  syncCeilingItemElevations,
   validateAndClampOpening,
   wallAngleDeg,
   wallDirection,
@@ -146,6 +148,7 @@ export interface CalibrationSession {
 }
 
 export type WallVisibilityMode = 'solid' | 'fade' | 'cut';
+export type CeilingVisibilityMode = 'auto' | 'on' | 'off';
 
 export interface DisplaySettings {
   ghostFloorBelow: boolean;
@@ -158,6 +161,10 @@ export interface DisplaySettings {
   showMepLayer: boolean;
   wallVisibility: WallVisibilityMode;
   showSunShadows: boolean;
+  /** auto = visible in Walk mode only; on = always (still one-sided); off = never */
+  ceilingVisibility: CeilingVisibilityMode;
+  /** Horizontal section ("peel") height above the active floor in mm; null = off */
+  sectionHeightMm: number | null;
 }
 
 const DISPLAY_SETTINGS_STORAGE_KEY = 'house-plan:display-settings:v1';
@@ -173,6 +180,8 @@ const DEFAULT_DISPLAY_SETTINGS: DisplaySettings = {
   showMepLayer: false,
   wallVisibility: 'fade',
   showSunShadows: true,
+  ceilingVisibility: 'auto',
+  sectionHeightMm: null,
 };
 
 function loadSavedDisplaySettings(): DisplaySettings {
@@ -225,6 +234,16 @@ function loadSavedDisplaySettings(): DisplaySettings {
         typeof parsed.showSunShadows === 'boolean'
           ? parsed.showSunShadows
           : DEFAULT_DISPLAY_SETTINGS.showSunShadows,
+      ceilingVisibility:
+        parsed.ceilingVisibility === 'auto' ||
+        parsed.ceilingVisibility === 'on' ||
+        parsed.ceilingVisibility === 'off'
+          ? parsed.ceilingVisibility
+          : DEFAULT_DISPLAY_SETTINGS.ceilingVisibility,
+      sectionHeightMm:
+        typeof parsed.sectionHeightMm === 'number' && parsed.sectionHeightMm > 0
+          ? Math.round(parsed.sectionHeightMm)
+          : null,
     };
   } catch {
     return { ...DEFAULT_DISPLAY_SETTINGS };
@@ -640,7 +659,7 @@ export interface EditorState {
   setRoomFinish: (
     roomId: string,
     anchor: Point2DMm,
-    patch: Partial<Pick<RoomOverride, 'floorMaterialId' | 'ceilingMaterialId' | 'baseboardMaterialId' | 'baseboardHeightMm'>>,
+    patch: Partial<Pick<RoomOverride, 'floorMaterialId' | 'ceilingMaterialId' | 'ceilingHeightMm' | 'baseboardMaterialId' | 'baseboardHeightMm'>>,
   ) => void;
   addStructuralColumn: (position?: Point2DMm) => StructuralColumn | null;
   updateStructuralColumn: (columnId: string, patch: Partial<Omit<StructuralColumn, 'id'>>) => void;
@@ -921,8 +940,9 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     const pushHistory = options?.pushHistory ?? true;
     const current = get().project;
     if (!current) return;
-    const next = updater(current);
-    if (!next) return;
+    const updated = updater(current);
+    if (!updated) return;
+    const next = syncCeilingItemElevations(updated);
 
     if (pushHistory) {
       const nextPast = [...get().past, current].slice(-MAX_HISTORY_STEPS);
@@ -3409,29 +3429,31 @@ export const useEditorStore = create<EditorState>((set, get) => ({
             : kind === 'led_strip'
               ? 'Cove LED Strip'
               : 'Floor Lamp';
-    const defaultElev =
-      kind === 'pendant'
-        ? Math.max(1900, floor.ceilingHeightMm - 600)
-        : kind === 'recessed_spot'
-          ? floor.ceilingHeightMm - 20
-          : kind === 'wall_sconce'
-            ? 1750
-            : kind === 'led_strip'
-              ? floor.ceilingHeightMm - 80
-              : 1550;
     const center = floor.walls.length > 0
       ? {
           x: Math.round(floor.walls.reduce((s, w) => s + (w.start.x + w.end.x) * 0.5, 0) / floor.walls.length),
           z: Math.round(floor.walls.reduce((s, w) => s + (w.start.z + w.end.z) * 0.5, 0) / floor.walls.length),
         }
       : { x: 0, z: 0 };
+    const lightPos = position
+      ? { x: Math.round(position.x), z: Math.round(position.z) }
+      : center;
+    const ceilMm = roomCeilingHeightAt(floor, lightPos);
+    const defaultElev =
+      kind === 'pendant'
+        ? Math.max(1900, ceilMm - 600)
+        : kind === 'recessed_spot'
+          ? ceilMm - 20
+          : kind === 'wall_sconce'
+            ? 1750
+            : kind === 'led_strip'
+              ? ceilMm - 80
+              : 1550;
     const light: LightFixture = {
       id: makeId('light'),
       kind,
       name: defaultName,
-      position: position
-        ? { x: Math.round(position.x), z: Math.round(position.z) }
-        : center,
+      position: lightPos,
       elevationMm: defaultElev,
       lumens: kind === 'pendant' ? 1200 : kind === 'recessed_spot' ? 900 : 650,
       kelvin: kind === 'pendant' ? 2700 : kind === 'recessed_spot' ? 3000 : 2700,

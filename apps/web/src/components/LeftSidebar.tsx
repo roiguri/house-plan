@@ -42,6 +42,7 @@ import {
   formatLength,
   formatPriceCents,
   getFloorPlacedItems,
+  maxFloorCeilingHeightMm,
   type CatalogCategory,
   type MepPointKind,
 } from '@house-plan/shared';
@@ -1299,6 +1300,100 @@ export function LeftSidebar() {
               </button>
             ))}
           </div>
+        </div>
+
+        {/* Ceilings visibility + horizontal section ("peel") height */}
+        <div className="mt-1.5 space-y-1.5">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[10.5px] font-medium text-[#57534E]" title="Shortcut: E">
+              Ceilings
+            </span>
+            <div className="grid grid-cols-3 gap-0.5 rounded-md bg-[#EFECE6] p-0.5">
+              {(
+                [
+                  ['auto', 'Auto'],
+                  ['on', 'On'],
+                  ['off', 'Off'],
+                ] as const
+              ).map(([mode, label]) => (
+                <button
+                  key={mode}
+                  type="button"
+                  data-testid={`ceiling-visibility-${mode}`}
+                  title={mode === 'auto' ? 'Visible in Walk mode only' : undefined}
+                  onClick={() => setDisplayOption('ceilingVisibility', mode)}
+                  className={`rounded px-1.5 py-0.5 text-[10px] font-medium transition-colors ${
+                    display.ceilingVisibility === mode
+                      ? 'bg-[#FFFFFF] text-[#18181B] shadow-xs'
+                      : 'text-[#57534E] hover:text-[#18181B]'
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          </div>
+          {(() => {
+            const maxSectionMm = maxFloorCeilingHeightMm(activeFloor) + activeFloor.slabThicknessMm;
+            const sectionMm = display.sectionHeightMm;
+            return (
+              <div className="space-y-1">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[10.5px] font-medium text-[#57534E]" title="Shortcut: P">
+                    Section
+                  </span>
+                  <div className="grid grid-cols-3 gap-0.5 rounded-md bg-[#EFECE6] p-0.5">
+                    {(
+                      [
+                        [1200, 'Plan'],
+                        [2000, 'Furn.'],
+                        [null, 'Full'],
+                      ] as const
+                    ).map(([mm, label]) => (
+                      <button
+                        key={label}
+                        type="button"
+                        data-testid={`section-preset-${label}`}
+                        title={
+                          mm === 1200
+                            ? 'Plan cut at 120 cm'
+                            : mm === 2000
+                              ? 'Cut above furniture at 200 cm'
+                              : 'Whole house (no cut)'
+                        }
+                        onClick={() => setDisplayOption('sectionHeightMm', mm)}
+                        className={`rounded px-1.5 py-0.5 text-[10px] font-medium transition-colors ${
+                          sectionMm === mm
+                            ? 'bg-[#FFFFFF] text-[#18181B] shadow-xs'
+                            : 'text-[#57534E] hover:text-[#18181B]'
+                        }`}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                <div className="flex items-center gap-2">
+                  <input
+                    type="range"
+                    min={0}
+                    max={maxSectionMm}
+                    step={50}
+                    aria-label="Section height"
+                    value={sectionMm ?? maxSectionMm}
+                    onChange={(e) => {
+                      const v = Number(e.target.value);
+                      setDisplayOption('sectionHeightMm', v >= maxSectionMm ? null : Math.max(50, v));
+                    }}
+                    className="h-1.5 flex-1 cursor-pointer accent-[#2F5FD0]"
+                  />
+                  <span className="font-mono-num w-[46px] text-right text-[10px] text-[#57534E]">
+                    {sectionMm === null ? 'Full' : `${Math.round(sectionMm / 10)} cm`}
+                  </span>
+                </div>
+              </div>
+            );
+          })()}
         </div>
 
         {displayExpanded && (

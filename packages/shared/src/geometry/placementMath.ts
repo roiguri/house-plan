@@ -49,6 +49,8 @@ export interface ItemSnapOptions {
   columns?: StructuralColumn[];
   /** Index into sorted stack surface options (highest-first, wraps modulo length). */
   stackSurfaceIndex?: number;
+  /** Ceiling height (mm) at a plan point — used to hang ceiling-mounted items. */
+  resolveCeilingHeightMm?: (point: Point2DMm) => number;
 }
 
 /**
@@ -196,6 +198,9 @@ export function resolveStackSurfaces(
   >,
 ): StackSurface[] {
   if (item.noCollision) {
+    return [];
+  }
+  if (item.mountType === 'ceiling' && item.stackSurfaces === undefined) {
     return [];
   }
   if (item.stackSurfaces !== undefined) {
@@ -624,12 +629,79 @@ export function snapItemOnHostWall(
   };
 }
 
+function snapCeilingItem(
+  candidate: ItemSnapCandidate,
+  otherItems: PlacedItem[],
+  options: ItemSnapOptions,
+): ItemSnapResult {
+  let posX = Math.round(candidate.position.x);
+  let posZ = Math.round(candidate.position.z);
+  const rotationDeg = normalizeAngleDeg(candidate.rotationDeg);
+  const guides: SnapGuideSegment[] = [];
+  let snappedTo: ItemSnapResult['snappedTo'] = 'none';
+
+  if (!options.freeMove) {
+    // Align only to other ceiling-mounted items (no wall snapping, no stacking)
+    const alignRadius = options.alignRadiusMm ?? 140;
+    let bestDx = 0;
+    let bestDxAbs = alignRadius;
+    let alignX: PlacedItem | null = null;
+    let bestDz = 0;
+    let bestDzAbs = alignRadius;
+    let alignZ: PlacedItem | null = null;
+    for (const other of otherItems) {
+      if (other.id === candidate.id || other.mountType !== 'ceiling') continue;
+      const dx = other.position.x - posX;
+      const dz = other.position.z - posZ;
+      if (Math.abs(dx) <= bestDxAbs) {
+        bestDxAbs = Math.abs(dx);
+        bestDx = dx;
+        alignX = other;
+      }
+      if (Math.abs(dz) <= bestDzAbs) {
+        bestDzAbs = Math.abs(dz);
+        bestDz = dz;
+        alignZ = other;
+      }
+    }
+    if (alignX) {
+      posX = Math.round(posX + bestDx);
+      guides.push({ from: { x: posX, z: posZ }, to: { x: posX, z: alignX.position.z }, kind: 'align' });
+    } else if (options.gridStepMm > 0) {
+      posX = Math.round(posX / options.gridStepMm) * options.gridStepMm;
+    }
+    if (alignZ) {
+      posZ = Math.round(posZ + bestDz);
+      guides.push({ from: { x: posX, z: posZ }, to: { x: alignZ.position.x, z: posZ }, kind: 'align' });
+    } else if (options.gridStepMm > 0) {
+      posZ = Math.round(posZ / options.gridStepMm) * options.gridStepMm;
+    }
+    snappedTo = alignX || alignZ ? 'align' : options.gridStepMm > 0 ? 'grid' : 'none';
+  }
+
+  const ceilMm =
+    options.resolveCeilingHeightMm?.({ x: posX, z: posZ }) ?? options.ceilingHeightMm ?? 2700;
+  const elevationMm = Math.max(0, Math.round(ceilMm - candidate.heightMm));
+
+  return {
+    position: { x: posX, z: posZ },
+    elevationMm,
+    rotationDeg,
+    snappedTo,
+    snapLabel: `CEILING MOUNT · ${Math.round(ceilMm / 10)} cm${snappedTo === 'align' ? ' · ALIGN' : ''}`,
+    guides,
+  };
+}
+
 export function snapPlacedItem(
   candidate: ItemSnapCandidate,
   walls: Wall[],
   otherItems: PlacedItem[],
   options: ItemSnapOptions,
 ): ItemSnapResult {
+  if (candidate.mountType === 'ceiling') {
+    return snapCeilingItem(candidate, otherItems, options);
+  }
   const ceilingHeightMm = options.ceilingHeightMm ?? 2700;
   let posX = Math.round(candidate.position.x);
   let posZ = Math.round(candidate.position.z);

@@ -1719,7 +1719,9 @@ export function CreateCatalogItemModal() {
                           ? 'Floor'
                           : m === 'surface'
                             ? 'Tabletop / Surface'
-                            : 'Wall-Mounted'}
+                            : m === 'ceiling'
+                              ? 'Ceiling-Mounted'
+                              : 'Wall-Mounted'}
                       </option>
                     ))}
                   </select>

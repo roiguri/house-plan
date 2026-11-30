@@ -18,6 +18,7 @@ import { OpeningsMesh } from './OpeningsMesh';
 import { StairsMesh } from './StairsMesh';
 import { PlacedItemsMesh } from './PlacedItemsMesh';
 import { Phase4ArchitectureMesh } from './Phase4ArchitectureMesh';
+import { CeilingsMesh, SectionCapsMesh, SectionClippingController } from './CeilingsMesh';
 import { Phase4LightingAndMepMesh, PhysicalSunRig } from './Phase4LightingAndMepMesh';
 import { CadOverlays3D } from './CadOverlays3D';
 import { InteractionLayer } from './InteractionLayer';
@@ -192,6 +193,21 @@ export function StudioCanvas() {
         <OpeningsMesh floor={effectiveFloor} elevationMm={activeElevationMm} />
         <StairsMesh floor={effectiveFloor} elevationMm={activeElevationMm} />
         <Phase4ArchitectureMesh floor={effectiveFloor} elevationMm={activeElevationMm} />
+        <CeilingsMesh floor={effectiveFloor} elevationMm={activeElevationMm} />
+        {display.sectionHeightMm !== null && (
+          <SectionCapsMesh
+            floor={effectiveFloor}
+            elevationMm={activeElevationMm}
+            sectionHeightMm={display.sectionHeightMm}
+          />
+        )}
+        <SectionClippingController
+          planeYM={
+            display.sectionHeightMm !== null
+              ? (activeElevationMm + display.sectionHeightMm) * MM_TO_M
+              : null
+          }
+        />
         <Phase4LightingAndMepMesh floor={effectiveFloor} elevationMm={activeElevationMm} />
         <PlacedItemsMesh
           floor={effectiveFloor}

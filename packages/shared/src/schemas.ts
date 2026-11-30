@@ -222,6 +222,7 @@ export const RoomOverrideSchema = z.object({
   anchor: Point2DMmSchema,
   floorMaterialId: z.string().min(1).optional(),
   ceilingMaterialId: z.string().min(1).optional(),
+  ceilingHeightMm: PositiveIntMmSchema.optional(),
   baseboardMaterialId: z.string().min(1).optional(),
   baseboardHeightMm: z.number().int().min(0).max(300).optional(),
 });
@@ -571,7 +572,7 @@ export const ModelAssetConfigSchema = z.object({
 });
 export type ModelAssetConfig = z.infer<typeof ModelAssetConfigSchema>;
 
-export const MountTypeSchema = z.enum(['floor', 'surface', 'wall']);
+export const MountTypeSchema = z.enum(['floor', 'surface', 'wall', 'ceiling']);
 export type MountType = z.infer<typeof MountTypeSchema>;
 
 export const CurrencyCodeSchema = z.enum(['EUR', 'USD', 'GBP', 'ILS']);
@@ -638,10 +639,18 @@ function validateItemVerticalRules(
     light?: ItemLight;
     compoundParts?: CompoundPart[];
     defaultOpenAmount?: number;
+    mountType?: MountType;
   },
   ctx: z.RefinementCtx,
   options?: { enforceDefaultOpenMotion?: boolean },
 ): void {
+  if (d.mountType === 'ceiling' && d.stackSurfaces && d.stackSurfaces.length > 0) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      message: 'Ceiling-mounted items cannot declare stack surfaces',
+      path: ['stackSurfaces'],
+    });
+  }
   if (
     d.hangBelowMm !== undefined &&
     d.heightMm !== undefined &&

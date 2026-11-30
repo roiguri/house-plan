@@ -3,6 +3,7 @@ import type { ThreeEvent } from '@react-three/fiber';
 import { Line } from '@react-three/drei';
 import {
   computeBaseboardInsetMm,
+  createCeilingHeightResolver,
   constrainWallAngle,
   formatArea,
   formatLength,
@@ -162,6 +163,7 @@ export function InteractionLayer({ floor, elevationMm }: InteractionLayerProps) 
   } | null>(null);
 
   const gridStep = display.gridSnapEnabled ? display.gridStepMm : 0;
+  const ceilingAt = useMemo(() => createCeilingHeightResolver(floor), [floor]);
   const yM = elevationMm * MM_TO_M;
 
   useEffect(() => {
@@ -337,6 +339,7 @@ export function InteractionLayer({ floor, elevationMm }: InteractionLayerProps) 
             baseboardDepthMm: computeBaseboardInsetMm(floor, rawMm, catItem.defaultElevationMm),
             columns: floor.columns,
             stackSurfaceIndex: stackIdx,
+            resolveCeilingHeightMm: ceilingAt,
           },
         );
         if (snapped.snappedTo === 'stack' && snapped.stackOptions && snapped.stackOptions.length > 0) {
@@ -465,6 +468,7 @@ export function InteractionLayer({ floor, elevationMm }: InteractionLayerProps) 
             baseboardDepthMm: computeBaseboardInsetMm(floor, rawMm, catItem.defaultElevationMm),
             columns: floor.columns,
             stackSurfaceIndex: stackIdx,
+            resolveCeilingHeightMm: ceilingAt,
           },
         );
         placeCatalogItem(placingCatalogItemId, snapped.position, {

@@ -6,6 +6,7 @@ import {
   MAX_ACTIVE_ITEM_LIGHTS,
   computeBaseboardInsetMm,
   computeMotionTransform,
+  createCeilingHeightResolver,
   effectiveOpenAmount,
   getFloorPlacedItems,
   getItemFootprint2D,
@@ -1039,12 +1040,14 @@ export function PlacedItemsMesh({
     active: boolean;
   } | null>(null);
 
+  const ceilingAt = useMemo(() => createCeilingHeightResolver(floor), [floor]);
   const stateRef = useRef({
     project,
     floor,
     items,
     gridStep: display.gridSnapEnabled ? display.gridStepMm : 0,
     elevationMm,
+    ceilingAt,
   });
   stateRef.current = {
     project,
@@ -1052,6 +1055,7 @@ export function PlacedItemsMesh({
     items,
     gridStep: display.gridSnapEnabled ? display.gridStepMm : 0,
     elevationMm,
+    ceilingAt,
   };
 
   useEffect(() => {
@@ -1186,6 +1190,7 @@ export function PlacedItemsMesh({
           baseboardDepthMm: computeBaseboardInsetMm(curFloor, rawPos, activeItem.elevationMm),
           columns: curFloor.columns,
           stackSurfaceIndex: stackIdx,
+          resolveCeilingHeightMm: stateRef.current.ceilingAt,
         },
       );
 
@@ -1294,6 +1299,7 @@ export function PlacedItemsMesh({
         baseboardDepthMm: computeBaseboardInsetMm(curFloor, rawPos, activeItem.elevationMm),
         columns: curFloor.columns,
         stackSurfaceIndex: activeStackSurfaceIndex,
+        resolveCeilingHeightMm: stateRef.current.ceilingAt,
       },
     );
     if (snapped.snappedTo === 'stack' && snapped.stackOptions && snapped.stackOptions.length > 0) {

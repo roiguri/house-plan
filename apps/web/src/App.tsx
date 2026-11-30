@@ -232,6 +232,22 @@ function StudioWorkspace() {
         case 'f':
           store.triggerFitCamera();
           break;
+        case 'e': {
+          const order = ['auto', 'on', 'off'] as const;
+          const cur = order.indexOf(store.display.ceilingVisibility);
+          const next = order[(cur + 1) % order.length]!;
+          store.setDisplayOption('ceilingVisibility', next);
+          store.pushToast('info', `Ceilings: ${next === 'auto' ? 'Auto (Walk mode)' : next === 'on' ? 'On' : 'Off'}`);
+          break;
+        }
+        case 'p': {
+          const presets: Array<number | null> = [null, 2000, 1200];
+          const cur = presets.indexOf(store.display.sectionHeightMm);
+          const next = presets[(cur + 1) % presets.length] ?? null;
+          store.setDisplayOption('sectionHeightMm', next);
+          store.pushToast('info', next === null ? 'Section: Full' : `Section cut at ${next / 10} cm`);
+          break;
+        }
       }
     };
 

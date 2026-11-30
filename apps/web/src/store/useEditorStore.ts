@@ -44,6 +44,7 @@ import {
   type RoomOverride,
   type SlabCutout,
   type SnapGuideSegment,
+  type StackOption,
   type Stair,
   type StructuralColumn,
   type SunSettings,
@@ -350,6 +351,10 @@ export interface EditorState {
   measureEnd: Point3DMm | null;
   measureHover: Point3DMm | null;
   activeSnapGuides: SnapGuideSegment[];
+  activeStackSurfaceIndex: number;
+  activeStackOptions: StackOption[];
+  activeStackHostId: string | null;
+  activeStackSelectedSurfaceId: string | null;
 
   aiStatus: AiProvidersStatus | null;
   assetJobs: AssetJob[];
@@ -533,10 +538,30 @@ export interface EditorState {
   rotatePlacingItem: (deltaDeg?: number) => void;
   setPlacingPreview: (preview: PlacingPreviewState | null) => void;
   setActiveSnapGuides: (guides: SnapGuideSegment[]) => void;
+  stepStackSurfaceIndex: (delta: number) => void;
+  setActiveStackState: (
+    state: {
+      hostId: string | null;
+      selectedSurfaceId: string | null;
+      options: StackOption[];
+    } | null,
+  ) => void;
   placeCatalogItem: (
     catalogItemId: string,
     position: Point2DMm,
-    overrides?: Partial<Pick<PlacedItem, 'rotationDeg' | 'elevationMm' | 'widthMm' | 'depthMm' | 'heightMm' | 'locked'>>,
+    overrides?: Partial<
+      Pick<
+        PlacedItem,
+        | 'rotationDeg'
+        | 'elevationMm'
+        | 'widthMm'
+        | 'depthMm'
+        | 'heightMm'
+        | 'locked'
+        | 'hostItemId'
+        | 'hostSurfaceId'
+      >
+    >,
   ) => PlacedItem | null;
   updatePlacedItem: (itemId: string, patch: PlacedItemPatch) => void;
   movePlacedItem: (
@@ -545,6 +570,7 @@ export interface EditorState {
     elevationMm: number,
     rotationDeg: number,
     pushHistory?: boolean,
+    hostInfo?: { hostItemId?: string; hostSurfaceId?: string },
   ) => void;
   rotatePlacedItem: (itemId: string, deltaDeg?: number) => void;
   duplicatePlacedItem: (itemId: string) => void;
@@ -722,6 +748,10 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   measureEnd: null,
   measureHover: null,
   activeSnapGuides: [],
+  activeStackSurfaceIndex: 0,
+  activeStackOptions: [],
+  activeStackHostId: null,
+  activeStackSelectedSurfaceId: null,
 
   aiStatus: null,
   assetJobs: [],
@@ -765,6 +795,10 @@ export const useEditorStore = create<EditorState>((set, get) => ({
         placingCatalogItemId: null,
         placingPreview: null,
         activeSnapGuides: [],
+  activeStackSurfaceIndex: 0,
+  activeStackOptions: [],
+  activeStackHostId: null,
+  activeStackSelectedSurfaceId: null,
         bomDrawerOpen: false,
         createCatalogModalOpen: false,
         editingCatalogItemId: null,
@@ -813,6 +847,10 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       placingCatalogItemId: null,
       placingPreview: null,
       activeSnapGuides: [],
+  activeStackSurfaceIndex: 0,
+  activeStackOptions: [],
+  activeStackHostId: null,
+  activeStackSelectedSurfaceId: null,
       bomDrawerOpen: false,
       createCatalogModalOpen: false,
       editingCatalogItemId: null,
@@ -860,6 +898,10 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       placingCatalogItemId: null,
       placingPreview: null,
       activeSnapGuides: [],
+  activeStackSurfaceIndex: 0,
+  activeStackOptions: [],
+  activeStackHostId: null,
+  activeStackSelectedSurfaceId: null,
       bomDrawerOpen: false,
       createCatalogModalOpen: false,
       editingCatalogItemId: null,
@@ -935,6 +977,10 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       placingDoorPresetId: tool === 'door' ? s.placingDoorPresetId : null,
       placingWindowPresetId: tool === 'window' ? s.placingWindowPresetId : null,
       activeSnapGuides: [],
+  activeStackSurfaceIndex: 0,
+  activeStackOptions: [],
+  activeStackHostId: null,
+  activeStackSelectedSurfaceId: null,
       measureStart: tool === 'measure' ? s.measureStart : null,
       measureEnd: tool === 'measure' ? s.measureEnd : null,
       measureHover: tool === 'measure' ? s.measureHover : null,
@@ -1007,6 +1053,10 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       selection: roomId !== s.focusedRoomId ? null : s.selection,
       hoveringSelectedObject: false,
       activeSnapGuides: [],
+  activeStackSurfaceIndex: 0,
+  activeStackOptions: [],
+  activeStackHostId: null,
+  activeStackSelectedSurfaceId: null,
     }));
   },
 
@@ -2116,6 +2166,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
                     materialSpec: updated.materialSpec,
                     compoundParts: updated.compoundParts,
                     hangBelowMm: updated.hangBelowMm,
+                    stackSurfaces: updated.stackSurfaces,
                     modelAsset: updated.modelAsset,
                     photoTextureUrl: updated.photoTextureUrl,
                     faceTextures: updated.faceTextures,
@@ -2164,6 +2215,10 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       selection: null,
       bomDrawerOpen: false,
       activeSnapGuides: [],
+  activeStackSurfaceIndex: 0,
+  activeStackOptions: [],
+  activeStackHostId: null,
+  activeStackSelectedSurfaceId: null,
     });
   },
 
@@ -2172,6 +2227,10 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       placingCatalogItemId: null,
       placingPreview: null,
       activeSnapGuides: [],
+  activeStackSurfaceIndex: 0,
+  activeStackOptions: [],
+  activeStackHostId: null,
+  activeStackSelectedSurfaceId: null,
     });
   },
 
@@ -2193,6 +2252,44 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     set({ activeSnapGuides });
   },
 
+  stepStackSurfaceIndex(delta) {
+    set((s) => {
+      const len = s.activeStackOptions.length;
+      if (len <= 1) return s;
+      const next = (((s.activeStackSurfaceIndex + delta) % len) + len) % len;
+      return { activeStackSurfaceIndex: next };
+    });
+  },
+
+  setActiveStackState(state) {
+    if (!state || state.options.length === 0) {
+      const cur = get();
+      if (
+        cur.activeStackOptions.length === 0 &&
+        cur.activeStackHostId === null &&
+        cur.activeStackSurfaceIndex === 0
+      ) {
+        return;
+      }
+      set({
+        activeStackSurfaceIndex: 0,
+        activeStackOptions: [],
+        activeStackHostId: null,
+        activeStackSelectedSurfaceId: null,
+      });
+      return;
+    }
+    set((s) => {
+      const hostChanged = s.activeStackHostId !== state.hostId;
+      return {
+        activeStackSurfaceIndex: hostChanged ? 0 : s.activeStackSurfaceIndex,
+        activeStackOptions: state.options,
+        activeStackHostId: state.hostId,
+        activeStackSelectedSurfaceId: state.selectedSurfaceId,
+      };
+    });
+  },
+
   placeCatalogItem(catalogItemId, position, overrides = {}) {
     const { project, catalogItems, placingRotationDeg } = get();
     if (!project) return null;
@@ -2212,6 +2309,8 @@ export const useEditorStore = create<EditorState>((set, get) => ({
         depthMm: overrides.depthMm,
         heightMm: overrides.heightMm,
         locked: overrides.locked,
+        hostItemId: overrides.hostItemId,
+        hostSurfaceId: overrides.hostSurfaceId,
       },
     );
 
@@ -2225,6 +2324,10 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       placingCatalogItemId: null,
       placingPreview: null,
       activeSnapGuides: [],
+  activeStackSurfaceIndex: 0,
+  activeStackOptions: [],
+  activeStackHostId: null,
+  activeStackSelectedSurfaceId: null,
       selection: { kind: 'item', id: placed.id },
       bomDrawerOpen: false,
     });
@@ -2274,7 +2377,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     }
   },
 
-  movePlacedItem(itemId, position, elevationMm, rotationDeg, pushHistory = false) {
+  movePlacedItem(itemId, position, elevationMm, rotationDeg, pushHistory = false, hostInfo) {
     get().mutateProject(
       (p) =>
         updateActiveVariantInProject(p, (variant) => ({
@@ -2286,6 +2389,12 @@ export const useEditorStore = create<EditorState>((set, get) => ({
               position: { x: Math.round(position.x), z: Math.round(position.z) },
               elevationMm: Math.max(0, Math.round(elevationMm)),
               rotationDeg: normalizeAngleDeg(rotationDeg),
+              ...(hostInfo !== undefined
+                ? {
+                    hostItemId: hostInfo.hostItemId,
+                    hostSurfaceId: hostInfo.hostSurfaceId,
+                  }
+                : {}),
             };
           }),
         })),
@@ -2367,6 +2476,10 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     }));
     set((s) => ({
       activeSnapGuides: [],
+  activeStackSurfaceIndex: 0,
+  activeStackOptions: [],
+  activeStackHostId: null,
+  activeStackSelectedSurfaceId: null,
       selection: s.selection?.kind === 'item' ? null : s.selection,
     }));
   },
@@ -2400,6 +2513,10 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     });
     set((s) => ({
       activeSnapGuides: [],
+  activeStackSurfaceIndex: 0,
+  activeStackOptions: [],
+  activeStackHostId: null,
+  activeStackSelectedSurfaceId: null,
       selection: s.selection?.kind === 'item' ? null : s.selection,
     }));
     get().pushToast('success', `Switched to "${trimmed}".`);
@@ -2440,6 +2557,10 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     });
     set((s) => ({
       activeSnapGuides: [],
+  activeStackSurfaceIndex: 0,
+  activeStackOptions: [],
+  activeStackHostId: null,
+  activeStackSelectedSurfaceId: null,
       selection: s.selection?.kind === 'item' ? null : s.selection,
     }));
   },

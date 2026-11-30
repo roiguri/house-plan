@@ -118,6 +118,8 @@ export function InteractionLayer({ floor, elevationMm }: InteractionLayerProps) 
   const typedLengthBuffer = useEditorStore((s) => s.typedLengthBuffer);
   const placingCatalogItemId = useEditorStore((s) => s.placingCatalogItemId);
   const catalogItems = useEditorStore((s) => s.catalogItems);
+  const stepStackSurfaceIndex = useEditorStore((s) => s.stepStackSurfaceIndex);
+  const setActiveStackState = useEditorStore((s) => s.setActiveStackState);
   const placingRotationDeg = useEditorStore((s) => s.placingRotationDeg);
   const autoTracePreview = useEditorStore((s) => s.autoTracePreview);
 
@@ -165,6 +167,17 @@ export function InteractionLayer({ floor, elevationMm }: InteractionLayerProps) 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Shift') setShiftHeld(true);
+      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
+      const s = useEditorStore.getState();
+      if ((s.isDraggingHandle || s.placingCatalogItemId) && s.activeStackOptions.length > 1) {
+        if (e.key === '[' || e.key === 'PageDown') {
+          e.preventDefault();
+          stepStackSurfaceIndex(1);
+        } else if (e.key === ']' || e.key === 'PageUp') {
+          e.preventDefault();
+          stepStackSurfaceIndex(-1);
+        }
+      }
     };
     const onKeyUp = (e: KeyboardEvent) => {
       if (e.key === 'Shift') setShiftHeld(false);
@@ -185,7 +198,7 @@ export function InteractionLayer({ floor, elevationMm }: InteractionLayerProps) 
       window.removeEventListener('pointerup', onPointerUp);
       setDraggingHandle(false);
     };
-  }, [setDraggingHandle]);
+  }, [setDraggingHandle, stepStackSurfaceIndex]);
 
   // Type-while-drawing Enter key handler for exact numeric wall placement
   useEffect(() => {
@@ -303,6 +316,7 @@ export function InteractionLayer({ floor, elevationMm }: InteractionLayerProps) 
       const catItem = catalogItems.find((c) => c.id === placingCatalogItemId);
       if (catItem) {
         const rawMm = { x: Math.round(e.point.x / MM_TO_M), z: Math.round(e.point.z / MM_TO_M) };
+        const stackIdx = useEditorStore.getState().activeStackSurfaceIndex;
         const snapped = snapPlacedItem(
           {
             position: rawMm,
@@ -311,6 +325,7 @@ export function InteractionLayer({ floor, elevationMm }: InteractionLayerProps) 
             widthMm: catItem.widthMm,
             depthMm: catItem.depthMm,
             heightMm: catItem.heightMm,
+            hangBelowMm: catItem.hangBelowMm,
             mountType: catItem.mountType,
           },
           floor.walls,
@@ -321,8 +336,18 @@ export function InteractionLayer({ floor, elevationMm }: InteractionLayerProps) 
             ceilingHeightMm: floor.ceilingHeightMm,
             baseboardDepthMm: computeBaseboardInsetMm(floor, rawMm, catItem.defaultElevationMm),
             columns: floor.columns,
+            stackSurfaceIndex: stackIdx,
           },
         );
+        if (snapped.snappedTo === 'stack' && snapped.stackOptions && snapped.stackOptions.length > 0) {
+          setActiveStackState({
+            hostId: snapped.hostItemId ?? null,
+            selectedSurfaceId: snapped.hostSurfaceId ?? null,
+            options: snapped.stackOptions,
+          });
+        } else {
+          setActiveStackState(null);
+        }
         setPlacingPreview({
           position: snapped.position,
           elevationMm: snapped.elevationMm,
@@ -334,7 +359,7 @@ export function InteractionLayer({ floor, elevationMm }: InteractionLayerProps) 
           publishLiveDrawBadge({
             worldPos: [
               snapped.position.x * MM_TO_M,
-              (elevationMm + snapped.elevationMm + catItem.heightMm + 160) * MM_TO_M,
+              (elevationMm + snapped.elevationMm - (catItem.hangBelowMm ?? 0) + catItem.heightMm + 160) * MM_TO_M,
               snapped.position.z * MM_TO_M,
             ],
             text: snapped.snapLabel,
@@ -419,6 +444,7 @@ export function InteractionLayer({ floor, elevationMm }: InteractionLayerProps) 
       const catItem = catalogItems.find((c) => c.id === placingCatalogItemId);
       if (catItem) {
         const rawMm = { x: Math.round(e.point.x / MM_TO_M), z: Math.round(e.point.z / MM_TO_M) };
+        const stackIdx = useEditorStore.getState().activeStackSurfaceIndex;
         const snapped = snapPlacedItem(
           {
             position: rawMm,
@@ -427,6 +453,7 @@ export function InteractionLayer({ floor, elevationMm }: InteractionLayerProps) 
             widthMm: catItem.widthMm,
             depthMm: catItem.depthMm,
             heightMm: catItem.heightMm,
+            hangBelowMm: catItem.hangBelowMm,
             mountType: catItem.mountType,
           },
           floor.walls,
@@ -437,11 +464,14 @@ export function InteractionLayer({ floor, elevationMm }: InteractionLayerProps) 
             ceilingHeightMm: floor.ceilingHeightMm,
             baseboardDepthMm: computeBaseboardInsetMm(floor, rawMm, catItem.defaultElevationMm),
             columns: floor.columns,
+            stackSurfaceIndex: stackIdx,
           },
         );
         placeCatalogItem(placingCatalogItemId, snapped.position, {
           elevationMm: snapped.elevationMm,
           rotationDeg: snapped.rotationDeg,
+          hostItemId: snapped.hostItemId,
+          hostSurfaceId: snapped.hostSurfaceId,
         });
         publishLiveDrawBadge(null);
       }

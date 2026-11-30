@@ -542,6 +542,7 @@ export const STARTER_CATALOG_ITEMS: CatalogItem[] = [
     widthMm: 920,
     depthMm: 230,
     heightMm: 310,
+    stackSurfaces: [],
     mountType: 'wall',
     defaultElevationMm: 2200,
     primaryColor: '#F6F6F4',
@@ -570,6 +571,7 @@ export const STARTER_CATALOG_ITEMS: CatalogItem[] = [
     widthMm: 1450,
     depthMm: 60,
     heightMm: 830,
+    stackSurfaces: [],
     mountType: 'wall',
     defaultElevationMm: 1050,
     primaryColor: '#1A1A1D',
@@ -598,6 +600,7 @@ export const STARTER_CATALOG_ITEMS: CatalogItem[] = [
     widthMm: 900,
     depthMm: 500,
     heightMm: 750,
+    stackSurfaces: [],
     mountType: 'wall',
     defaultElevationMm: 1550,
     primaryColor: '#C5C8CC',
@@ -626,6 +629,14 @@ export const STARTER_CATALOG_ITEMS: CatalogItem[] = [
     widthMm: 1200,
     depthMm: 240,
     heightMm: 45,
+    stackSurfaces: [
+      {
+        id: 'board',
+        label: 'Board',
+        heightMm: 45,
+        rect: { cxMm: 0, czMm: 0, widthMm: 1200, depthMm: 240 },
+      },
+    ],
     mountType: 'wall',
     defaultElevationMm: 1500,
     primaryColor: '#C7A27C',
@@ -652,6 +663,7 @@ export const STARTER_CATALOG_ITEMS: CatalogItem[] = [
     widthMm: 1200,
     depthMm: 30,
     heightMm: 2400,
+    stackSurfaces: [],
     mountType: 'floor',
     defaultElevationMm: 0,
     primaryColor: '#C29A70',
@@ -686,6 +698,7 @@ export const STARTER_CATALOG_ITEMS: CatalogItem[] = [
     widthMm: 2000,
     depthMm: 140,
     heightMm: 2450,
+    stackSurfaces: [],
     mountType: 'wall',
     defaultElevationMm: 50,
     primaryColor: '#EFECE6',
@@ -1016,7 +1029,14 @@ export function createPlacedItemFromCatalog(
   overrides: Partial<
     Pick<
       PlacedItem,
-      'rotationDeg' | 'elevationMm' | 'widthMm' | 'depthMm' | 'heightMm' | 'locked'
+      | 'rotationDeg'
+      | 'elevationMm'
+      | 'widthMm'
+      | 'depthMm'
+      | 'heightMm'
+      | 'locked'
+      | 'hostItemId'
+      | 'hostSurfaceId'
     >
   > = {},
 ): PlacedItem {
@@ -1037,6 +1057,16 @@ export function createPlacedItemFromCatalog(
     depthMm: overrides.depthMm ?? catalogItem.depthMm,
     heightMm: overrides.heightMm ?? catalogItem.heightMm,
     ...(catalogItem.hangBelowMm !== undefined ? { hangBelowMm: catalogItem.hangBelowMm } : {}),
+    ...(catalogItem.stackSurfaces !== undefined
+      ? {
+          stackSurfaces: catalogItem.stackSurfaces.map((s) => ({
+            ...s,
+            rect: { ...s.rect },
+          })),
+        }
+      : {}),
+    ...(overrides.hostItemId !== undefined ? { hostItemId: overrides.hostItemId } : {}),
+    ...(overrides.hostSurfaceId !== undefined ? { hostSurfaceId: overrides.hostSurfaceId } : {}),
     mountType: catalogItem.mountType,
     primaryColor: catalogItem.primaryColor,
     accentColor: catalogItem.accentColor,

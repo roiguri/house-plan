@@ -79,6 +79,9 @@ export function Mobile3DViewer({ projectId, onBack }: Mobile3DViewerProps) {
   const deletePlacedItem = useEditorStore((s) => s.deletePlacedItem);
   const deleteCatalogItem = useEditorStore((s) => s.deleteCatalogItem);
   const openEnhanceCatalogModal = useEditorStore((s) => s.openEnhanceCatalogModal);
+  const activeStackOptions = useEditorStore((s) => s.activeStackOptions);
+  const activeStackSurfaceIndex = useEditorStore((s) => s.activeStackSurfaceIndex);
+  const stepStackSurfaceIndex = useEditorStore((s) => s.stepStackSurfaceIndex);
   const updatePlacedItem = useEditorStore((s) => s.updatePlacedItem);
   const updateOpening = useEditorStore((s) => s.updateOpening);
   const doorPresets = useEditorStore((s) => s.doorPresets);
@@ -688,6 +691,33 @@ export function Mobile3DViewer({ projectId, onBack }: Mobile3DViewerProps) {
             >
               <Zap className="h-3.5 w-3.5" />
               MEP
+            </button>
+          </div>
+        )}
+
+        {/* Mobile Stack Surface Stepper ("Shelf ▲▼") when multiple surfaces fit under drag/place */}
+        {activeStackOptions.length > 1 && (
+          <div className="pointer-events-auto absolute top-14 left-1/2 z-30 flex -translate-x-1/2 items-center gap-1 rounded-full border border-[#1E7F5C]/40 bg-[#FFFFFF]/95 px-2.5 py-1 shadow-md backdrop-blur-xs">
+            <span className="text-[11px] font-semibold text-[#1E7F5C]">
+              Shelf:{' '}
+              {activeStackOptions[activeStackSurfaceIndex % activeStackOptions.length]?.label ||
+                `${(activeStackSurfaceIndex % activeStackOptions.length) + 1}/${activeStackOptions.length}`}
+            </span>
+            <button
+              type="button"
+              aria-label="Higher shelf"
+              onClick={() => stepStackSurfaceIndex(-1)}
+              className="rounded-full border border-[#E5E2DC] bg-[#F7F6F3] px-1.5 py-0.5 text-[10px] font-bold text-[#18181B] active:bg-[#EDF2FA]"
+            >
+              ▲
+            </button>
+            <button
+              type="button"
+              aria-label="Lower shelf"
+              onClick={() => stepStackSurfaceIndex(1)}
+              className="rounded-full border border-[#E5E2DC] bg-[#F7F6F3] px-1.5 py-0.5 text-[10px] font-bold text-[#18181B] active:bg-[#EDF2FA]"
+            >
+              ▼
             </button>
           </div>
         )}

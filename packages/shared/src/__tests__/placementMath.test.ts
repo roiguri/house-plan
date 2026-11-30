@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
+  CatalogItemSchema,
+  CreateCatalogItemInputSchema,
   applyDistanceCalloutEdit,
   compute3DMeasure,
   computeItemDistanceCallouts,
@@ -9,6 +11,7 @@ import {
   snapItemOnHostWall,
   snapPlacedItem,
   STARTER_CATALOG_ITEMS,
+  type PlacedItem,
   type Wall,
 } from '../index.js';
 
@@ -424,5 +427,242 @@ describe('placementMath — rotation, wall snap, stacking, distance callouts & 3
     expect(highestSnap.snappedTo).toBe('stack');
     expect(highestSnap.elevationMm).toBe(1540);
     expect(highestSnap.hostItemId).toBe('shelf-1');
+  });
+
+  it('resolves multi-level stackSurfaces with headroom filtering, index cycling, 90deg rotation, empty [], and hangBelowMm', () => {
+    // 1. Schema validation: rejects duplicate surface ids and heightMm > item.heightMm
+    const validCartInput = {
+      name: 'Kitchen Cart',
+      category: 'kitchen' as const,
+      recipe: 'sideboard' as const,
+      widthMm: 800,
+      depthMm: 450,
+      heightMm: 900,
+      mountType: 'floor' as const,
+      defaultElevationMm: 0,
+      primaryColor: '#D8CFC1',
+      accentColor: '#4A4640',
+      stackSurfaces: [
+        { id: 'top', label: 'Top', heightMm: 900, rect: { cxMm: 0, czMm: 0, widthMm: 800, depthMm: 450 } },
+        { id: 'middle', label: 'Middle shelf', heightMm: 600, rect: { cxMm: 0, czMm: 0, widthMm: 760, depthMm: 420 } },
+        { id: 'bottom', label: 'Bottom shelf', heightMm: 300, rect: { cxMm: 0, czMm: 0, widthMm: 760, depthMm: 420 } },
+      ],
+    };
+    expect(CreateCatalogItemInputSchema.safeParse(validCartInput).success).toBe(true);
+    expect(
+      CreateCatalogItemInputSchema.safeParse({
+        ...validCartInput,
+        stackSurfaces: [
+          validCartInput.stackSurfaces[0]!,
+          { ...validCartInput.stackSurfaces[1]!, id: 'top' }, // duplicate id
+        ],
+      }).success,
+    ).toBe(false);
+    expect(
+      CreateCatalogItemInputSchema.safeParse({
+        ...validCartInput,
+        stackSurfaces: [
+          { ...validCartInput.stackSurfaces[0]!, heightMm: 950 }, // > item.heightMm (900)
+        ],
+      }).success,
+    ).toBe(false);
+
+    // Starter catalog fixtures all parse cleanly with new stackSurfaces defaults/overrides
+    for (const starter of STARTER_CATALOG_ITEMS) {
+      expect(() => CatalogItemSchema.parse(starter)).not.toThrow();
+    }
+
+    // 2. Cart with surfaces top 900 / middle 600 / bottom 300 (30 cm apart):
+    //    - 35 cm item can only go on top (headroom on middle/bottom = 300 mm < 350 mm)
+    //    - 20 cm item lists top -> middle -> bottom, and index 1 picks middle with label "STACK ON KITCHEN CART · MIDDLE SHELF"
+    const cart: PlacedItem = {
+      ...createPlacedItemFromCatalog(getCatalog('cat-tv-console'), 'cart-1', 'f1', {
+        x: 2000,
+        z: 1500,
+      }),
+      name: 'Kitchen Cart',
+      widthMm: 800,
+      depthMm: 450,
+      heightMm: 900,
+      elevationMm: 0,
+      stackSurfaces: validCartInput.stackSurfaces,
+    };
+
+    const tallSnap = snapPlacedItem(
+      {
+        position: { x: 2000, z: 1500 },
+        elevationMm: 0,
+        rotationDeg: 0,
+        widthMm: 220,
+        depthMm: 220,
+        heightMm: 350,
+        mountType: 'surface',
+      },
+      [northWall, westWall],
+      [cart],
+      { gridStepMm: 50, ceilingHeightMm: 2700 },
+    );
+    expect(tallSnap.snappedTo).toBe('stack');
+    expect(tallSnap.elevationMm).toBe(900);
+    expect(tallSnap.hostSurfaceId).toBe('top');
+    expect(tallSnap.stackOptions?.map((o) => o.surfaceId)).toEqual(['top']);
+
+    const shortSnap0 = snapPlacedItem(
+      {
+        position: { x: 2000, z: 1500 },
+        elevationMm: 0,
+        rotationDeg: 0,
+        widthMm: 200,
+        depthMm: 200,
+        heightMm: 200,
+        mountType: 'surface',
+      },
+      [northWall, westWall],
+      [cart],
+      { gridStepMm: 50, ceilingHeightMm: 2700, stackSurfaceIndex: 0 },
+    );
+    expect(shortSnap0.stackOptions?.map((o) => o.surfaceId)).toEqual(['top', 'middle', 'bottom']);
+    expect(shortSnap0.elevationMm).toBe(900);
+
+    const shortSnap1 = snapPlacedItem(
+      {
+        position: { x: 2000, z: 1500 },
+        elevationMm: 0,
+        rotationDeg: 0,
+        widthMm: 200,
+        depthMm: 200,
+        heightMm: 200,
+        mountType: 'surface',
+      },
+      [northWall, westWall],
+      [cart],
+      { gridStepMm: 50, ceilingHeightMm: 2700, stackSurfaceIndex: 1 },
+    );
+    expect(shortSnap1.elevationMm).toBe(600);
+    expect(shortSnap1.hostItemId).toBe('cart-1');
+    expect(shortSnap1.hostSurfaceId).toBe('middle');
+    expect(shortSnap1.snapLabel).toBe('STACK ON KITCHEN CART · MIDDLE SHELF');
+
+    // 3. Rotated host (90 deg): an offset surface rect (cxMm = +250, czMm = 0) rotates to world (x=2000, z=1500+250)
+    const rotatedHost: PlacedItem = {
+      ...cart,
+      id: 'rot-host',
+      rotationDeg: 90,
+      stackSurfaces: [
+        {
+          id: 'side-ledge',
+          label: 'Side Ledge',
+          heightMm: 750,
+          rect: { cxMm: 250, czMm: 0, widthMm: 200, depthMm: 300 },
+        },
+      ],
+    };
+    const rotHit = snapPlacedItem(
+      {
+        position: { x: 2000, z: 1750 }, // +250 along rotated local +X = +Z in world
+        elevationMm: 0,
+        rotationDeg: 0,
+        widthMm: 150,
+        depthMm: 150,
+        heightMm: 150,
+        mountType: 'surface',
+      },
+      [northWall, westWall],
+      [rotatedHost],
+      { gridStepMm: 50, ceilingHeightMm: 2700 },
+    );
+    expect(rotHit.snappedTo).toBe('stack');
+    expect(rotHit.elevationMm).toBe(750);
+    expect(rotHit.hostSurfaceId).toBe('side-ledge');
+
+    const rotMiss = snapPlacedItem(
+      {
+        position: { x: 2250, z: 1500 }, // unrotated +X is outside the 90deg rotated ledge
+        elevationMm: 0,
+        rotationDeg: 0,
+        widthMm: 150,
+        depthMm: 150,
+        heightMm: 150,
+        mountType: 'surface',
+      },
+      [northWall, westWall],
+      [rotatedHost],
+      { gridStepMm: 50, ceilingHeightMm: 2700 },
+    );
+    expect(rotMiss.snappedTo).not.toBe('stack');
+
+    // 4. Empty [] host blocks stacking; wall item without stackSurfaces and non-shelf recipe also blocks stacking
+    const emptyHost: PlacedItem = { ...cart, id: 'empty-host', stackSurfaces: [] };
+    const wallNonShelf: PlacedItem = {
+      ...createPlacedItemFromCatalog(getCatalog('cat-towel-radiator'), 'rad-1', 'f1', {
+        x: 3500,
+        z: 200,
+      }),
+      stackSurfaces: undefined,
+    };
+    const emptyRes = snapPlacedItem(
+      {
+        position: { x: 2000, z: 1500 },
+        elevationMm: 0,
+        rotationDeg: 0,
+        widthMm: 200,
+        depthMm: 200,
+        heightMm: 200,
+        mountType: 'surface',
+      },
+      [northWall, westWall],
+      [emptyHost],
+      { gridStepMm: 50, ceilingHeightMm: 2700 },
+    );
+    expect(emptyRes.snappedTo).not.toBe('stack');
+
+    const wallRes = snapPlacedItem(
+      {
+        position: { x: 3500, z: 200 },
+        elevationMm: 0,
+        rotationDeg: 0,
+        widthMm: 200,
+        depthMm: 200,
+        heightMm: 200,
+        mountType: 'surface',
+      },
+      [northWall, westWall],
+      [wallNonShelf],
+      { gridStepMm: 50, ceilingHeightMm: 2700 },
+    );
+    expect(wallRes.snappedTo).not.toBe('stack');
+
+    // 5. hangBelowMm on both host and candidate:
+    //    Host at elevation 1000 with hangBelowMm 100, middle surface heightMm 400 -> worldH = 1300; top surface heightMm 650 -> worldH = 1550 (headroom = 250 mm).
+    //    Candidate with heightMm 350 and hangBelowMm 150 needs only 350 - 150 = 200 mm above contact -> FITS on middle shelf!
+    const hangingHost: PlacedItem = {
+      ...cart,
+      id: 'hang-host',
+      elevationMm: 1000,
+      heightMm: 650,
+      hangBelowMm: 100,
+      stackSurfaces: [
+        { id: 'top', label: 'Top', heightMm: 650, rect: { cxMm: 0, czMm: 0, widthMm: 800, depthMm: 450 } },
+        { id: 'mid', label: 'Mid', heightMm: 400, rect: { cxMm: 0, czMm: 0, widthMm: 800, depthMm: 450 } },
+      ],
+    };
+    const hangCandSnap = snapPlacedItem(
+      {
+        position: { x: 2000, z: 1500 },
+        elevationMm: 0,
+        rotationDeg: 0,
+        widthMm: 200,
+        depthMm: 200,
+        heightMm: 350,
+        hangBelowMm: 150,
+        mountType: 'surface',
+      },
+      [northWall, westWall],
+      [hangingHost],
+      { gridStepMm: 50, ceilingHeightMm: 2700, stackSurfaceIndex: 1 },
+    );
+    expect(hangCandSnap.snappedTo).toBe('stack');
+    expect(hangCandSnap.hostSurfaceId).toBe('mid');
+    expect(hangCandSnap.elevationMm).toBe(1300);
   });
 });

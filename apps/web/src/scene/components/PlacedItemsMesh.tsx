@@ -5,6 +5,7 @@ import * as THREE from 'three';
 import {
   computeBaseboardInsetMm,
   getFloorPlacedItems,
+  getItemFootprint2D,
   isPlacedItemInRoom,
   snapItemOnHostWall,
   snapPlacedItem,
@@ -708,8 +709,14 @@ export function PlacedItemsMesh({
   const pushUndoSnapshot = useEditorStore((s) => s.pushUndoSnapshot);
   const setDraggingHandle = useEditorStore((s) => s.setDraggingHandle);
   const setActiveSnapGuides = useEditorStore((s) => s.setActiveSnapGuides);
+  const activeStackSurfaceIndex = useEditorStore((s) => s.activeStackSurfaceIndex);
+  const activeStackOptions = useEditorStore((s) => s.activeStackOptions);
+  const activeStackHostId = useEditorStore((s) => s.activeStackHostId);
+  const activeStackSelectedSurfaceId = useEditorStore((s) => s.activeStackSelectedSurfaceId);
+  const setActiveStackState = useEditorStore((s) => s.setActiveStackState);
   const recordMeasurePoint = useEditorStore((s) => s.recordMeasurePoint);
   const setMeasureHover = useEditorStore((s) => s.setMeasureHover);
+  const lastDragRawPosRef = useRef<Point2DMm | null>(null);
 
   const { camera, gl } = useThree();
 
@@ -855,7 +862,9 @@ export function PlacedItemsMesh({
         x: Math.round(hitPoint.x / MM_TO_M) + session.grabOffsetMm.x,
         z: Math.round(hitPoint.z / MM_TO_M) + session.grabOffsetMm.z,
       };
+      lastDragRawPosRef.current = rawPos;
 
+      const stackIdx = useEditorStore.getState().activeStackSurfaceIndex;
       const snapped = snapPlacedItem(
         {
           id: activeItem.id,
@@ -865,6 +874,7 @@ export function PlacedItemsMesh({
           widthMm: activeItem.widthMm,
           depthMm: activeItem.depthMm,
           heightMm: activeItem.heightMm,
+          hangBelowMm: activeItem.hangBelowMm,
           mountType: activeItem.mountType,
         },
         curFloor.walls,
@@ -875,8 +885,19 @@ export function PlacedItemsMesh({
           ceilingHeightMm: curFloor.ceilingHeightMm,
           baseboardDepthMm: computeBaseboardInsetMm(curFloor, rawPos, activeItem.elevationMm),
           columns: curFloor.columns,
+          stackSurfaceIndex: stackIdx,
         },
       );
+
+      if (snapped.snappedTo === 'stack' && snapped.stackOptions && snapped.stackOptions.length > 0) {
+        setActiveStackState({
+          hostId: snapped.hostItemId ?? null,
+          selectedSurfaceId: snapped.hostSurfaceId ?? null,
+          options: snapped.stackOptions,
+        });
+      } else {
+        setActiveStackState(null);
+      }
 
       if (activeItem.mountType === 'wall') {
         const nextHost = findHostWallForItem(
@@ -898,6 +919,10 @@ export function PlacedItemsMesh({
         snapped.elevationMm,
         snapped.rotationDeg,
         false,
+        {
+          hostItemId: snapped.hostItemId,
+          hostSurfaceId: snapped.hostSurfaceId,
+        },
       );
       setActiveSnapGuides(snapped.guides);
       if (snapped.snapLabel) {
@@ -920,9 +945,11 @@ export function PlacedItemsMesh({
         document.body.style.cursor = '';
       }
       dragSessionRef.current = null;
+      lastDragRawPosRef.current = null;
       setDraggingId(null);
       setDraggingHandle(false);
       setActiveSnapGuides([]);
+      setActiveStackState(null);
       publishLiveDrawBadge(null);
     };
 
@@ -935,7 +962,67 @@ export function PlacedItemsMesh({
       window.removeEventListener('pointermove', onPointerMove);
       window.removeEventListener('pointerup', finishDrag);
     };
-  }, [draggingId, camera, gl.domElement, movePlacedItem, pushUndoSnapshot, setDraggingHandle, setActiveSnapGuides]);
+  }, [draggingId, camera, gl.domElement, movePlacedItem, pushUndoSnapshot, setDraggingHandle, setActiveSnapGuides, setActiveStackState]);
+
+  // Immediately re-snap when cycling stack surfaces ([ / ] / PgUp / PgDn / Mobile Shelf chip) during drag
+  useEffect(() => {
+    const session = dragSessionRef.current;
+    const rawPos = lastDragRawPosRef.current;
+    if (!draggingId || !session?.active || !rawPos) return;
+    const { floor: curFloor, items: curItems, gridStep, elevationMm: curElevMm } = stateRef.current;
+    const activeItem = curItems.find((i) => i.id === session.itemId);
+    if (!activeItem) return;
+
+    const snapped = snapPlacedItem(
+      {
+        id: activeItem.id,
+        position: rawPos,
+        elevationMm: activeItem.elevationMm,
+        rotationDeg: session.initialRotationDeg,
+        widthMm: activeItem.widthMm,
+        depthMm: activeItem.depthMm,
+        heightMm: activeItem.heightMm,
+        hangBelowMm: activeItem.hangBelowMm,
+        mountType: activeItem.mountType,
+      },
+      curFloor.walls,
+      curItems,
+      {
+        gridStepMm: gridStep,
+        freeMove: false,
+        ceilingHeightMm: curFloor.ceilingHeightMm,
+        baseboardDepthMm: computeBaseboardInsetMm(curFloor, rawPos, activeItem.elevationMm),
+        columns: curFloor.columns,
+        stackSurfaceIndex: activeStackSurfaceIndex,
+      },
+    );
+    if (snapped.snappedTo === 'stack' && snapped.stackOptions && snapped.stackOptions.length > 0) {
+      setActiveStackState({
+        hostId: snapped.hostItemId ?? null,
+        selectedSurfaceId: snapped.hostSurfaceId ?? null,
+        options: snapped.stackOptions,
+      });
+    }
+    movePlacedItem(
+      activeItem.id,
+      snapped.position,
+      snapped.elevationMm,
+      snapped.rotationDeg,
+      false,
+      { hostItemId: snapped.hostItemId, hostSurfaceId: snapped.hostSurfaceId },
+    );
+    if (snapped.snapLabel) {
+      publishLiveDrawBadge({
+        worldPos: [
+          snapped.position.x * MM_TO_M,
+          (curElevMm + snapped.elevationMm - (activeItem.hangBelowMm ?? 0) + activeItem.heightMm + 160) * MM_TO_M,
+          snapped.position.z * MM_TO_M,
+        ],
+        text: snapped.snapLabel,
+        accentText: snapped.snapLabel,
+      });
+    }
+  }, [activeStackSurfaceIndex, draggingId, movePlacedItem, setActiveStackState]);
 
   const placingPreviewItem = useMemo<PlacedItem | null>(() => {
     if (ghost || !placingCatalogItemId || !placingPreview) return null;
@@ -1045,6 +1132,39 @@ export function PlacedItemsMesh({
           onMeasureHover={() => {}}
         />
       )}
+
+      {/* Fitting stack surface outlines while dragging or placing over a host */}
+      {!ghost &&
+        activeStackOptions.map((opt) => {
+          const host = items.find((i) => i.id === opt.hostItemId);
+          if (!host) return null;
+          const fp = getItemFootprint2D(host);
+          const hw = opt.rect.widthMm / 2;
+          const hd = opt.rect.depthMm / 2;
+          const ySurf = (opt.heightMm + 3) * MM_TO_M;
+          const toWorldPt = (lx: number, lz: number): [number, number, number] => [
+            (fp.center.x + lx * fp.axisX.x + lz * fp.axisZ.x) * MM_TO_M,
+            ySurf,
+            (fp.center.z + lx * fp.axisX.z + lz * fp.axisZ.z) * MM_TO_M,
+          ];
+          const p0 = toWorldPt(opt.rect.cxMm - hw, opt.rect.czMm - hd);
+          const p1 = toWorldPt(opt.rect.cxMm + hw, opt.rect.czMm - hd);
+          const p2 = toWorldPt(opt.rect.cxMm + hw, opt.rect.czMm + hd);
+          const p3 = toWorldPt(opt.rect.cxMm - hw, opt.rect.czMm + hd);
+          const isChosen =
+            opt.hostItemId === activeStackHostId &&
+            opt.surfaceId === activeStackSelectedSurfaceId;
+          return (
+            <Line
+              key={`stack-surf-${opt.hostItemId}-${opt.surfaceId}`}
+              points={[p0, p1, p2, p3, p0]}
+              color={isChosen ? '#1E7F5C' : '#2F5FD0'}
+              lineWidth={isChosen ? 2.4 : 1.1}
+              transparent={!isChosen}
+              opacity={isChosen ? 1 : 0.4}
+            />
+          );
+        })}
     </group>
   );
 }

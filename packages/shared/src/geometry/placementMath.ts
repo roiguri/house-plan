@@ -1,4 +1,13 @@
-import type { Floor, MountType, PlacedItem, Point2DMm, StructuralColumn, Wall } from '../schemas.js';
+import type {
+  Floor,
+  MountType,
+  PlacedItem,
+  Point2DMm,
+  StackSurface,
+  StackSurfaceRect,
+  StructuralColumn,
+  Wall,
+} from '../schemas.js';
 import { detectRooms, isPointInRoom } from './roomSolver.js';
 import {
   computeWallFootprints,
@@ -38,6 +47,8 @@ export interface ItemSnapOptions {
   baseboardDepthMm?: number;
   /** Structural pillars/columns on the active floor for flush snapping & anti-collision. */
   columns?: StructuralColumn[];
+  /** Index into sorted stack surface options (highest-first, wraps modulo length). */
+  stackSurfaceIndex?: number;
 }
 
 /**
@@ -75,7 +86,16 @@ export interface ItemSnapCandidate {
   widthMm: number;
   depthMm: number;
   heightMm: number;
+  hangBelowMm?: number;
   mountType: MountType;
+}
+
+export interface StackOption {
+  hostItemId: string;
+  surfaceId: string;
+  label: string | null;
+  heightMm: number;
+  rect: StackSurfaceRect;
 }
 
 export interface ItemSnapResult {
@@ -86,6 +106,8 @@ export interface ItemSnapResult {
   snapLabel: string | null;
   guides: SnapGuideSegment[];
   hostItemId?: string;
+  hostSurfaceId?: string;
+  stackOptions?: StackOption[];
   snappedWallId?: string;
 }
 
@@ -165,12 +187,48 @@ export function getItemFootprint2D(
   };
 }
 
-function isPointInsideItemFootprint(pt: Point2DMm, fp: ItemFootprint2D): boolean {
+const WALL_HOST_RECIPES = new Set(['bookshelf', 'kitchen_wall_cabinet']);
+
+export function resolveStackSurfaces(
+  item: Pick<
+    PlacedItem,
+    'widthMm' | 'depthMm' | 'heightMm' | 'mountType' | 'recipe' | 'stackSurfaces'
+  >,
+): StackSurface[] {
+  if (item.stackSurfaces !== undefined) {
+    return item.stackSurfaces;
+  }
+  if (item.mountType === 'wall' && !WALL_HOST_RECIPES.has(item.recipe)) {
+    return [];
+  }
+  return [
+    {
+      id: 'top',
+      heightMm: item.heightMm,
+      rect: {
+        cxMm: 0,
+        czMm: 0,
+        widthMm: item.widthMm,
+        depthMm: item.depthMm,
+      },
+    },
+  ];
+}
+
+function toLocalInFootprint(pt: Point2DMm, fp: ItemFootprint2D): Point2DFloat {
   const dx = pt.x - fp.center.x;
   const dz = pt.z - fp.center.z;
-  const localX = dx * fp.axisX.x + dz * fp.axisX.z;
-  const localZ = dx * fp.axisZ.x + dz * fp.axisZ.z;
-  return Math.abs(localX) <= fp.halfW && Math.abs(localZ) <= fp.halfD;
+  return {
+    x: dx * fp.axisX.x + dz * fp.axisX.z,
+    z: dx * fp.axisZ.x + dz * fp.axisZ.z,
+  };
+}
+
+function isLocalInsideRect(local: Point2DFloat, rect: StackSurfaceRect): boolean {
+  return (
+    Math.abs(local.x - rect.cxMm) <= rect.widthMm / 2 &&
+    Math.abs(local.z - rect.czMm) <= rect.depthMm / 2
+  );
 }
 
 function snapAlongHostWall(
@@ -595,29 +653,68 @@ export function snapPlacedItem(
       candidate.heightMm <= 900);
 
   if (allowSurfaceStack) {
-    const WALL_HOST_RECIPES = new Set(['bookshelf', 'kitchen_wall_cabinet']);
-    let bestHost: PlacedItem | null = null;
-    let bestTopMm = 0;
+    const candidatesHere: Array<{
+      host: PlacedItem;
+      surface: StackSurface;
+      worldH: number;
+    }> = [];
+    const needMm = candidate.heightMm - (candidate.hangBelowMm ?? 0);
 
     for (const other of otherItems) {
       if (other.id === candidate.id) continue;
-      if (other.mountType === 'wall' && !WALL_HOST_RECIPES.has(other.recipe)) continue;
-      const topMm = other.elevationMm - (other.hangBelowMm ?? 0) + other.heightMm;
-      if (topMm <= 0 || topMm + candidate.heightMm > ceilingHeightMm) continue;
       const otherFp = getItemFootprint2D(other);
-      if (isPointInsideItemFootprint({ x: posX, z: posZ }, otherFp) && topMm > bestTopMm) {
-        bestTopMm = topMm;
-        bestHost = other;
+      const local = toLocalInFootprint({ x: posX, z: posZ }, otherFp);
+      const surfaces = resolveStackSurfaces(other);
+      if (surfaces.length === 0) continue;
+
+      const containing = surfaces
+        .filter((s) => isLocalInsideRect(local, s.rect))
+        .sort((a, b) => a.heightMm - b.heightMm);
+
+      const otherBaseMm = other.elevationMm - (other.hangBelowMm ?? 0);
+
+      for (let idx = 0; idx < containing.length; idx++) {
+        const s = containing[idx]!;
+        const worldH = otherBaseMm + s.heightMm;
+        if (worldH <= 0) continue;
+
+        let nextAboveWorldH = ceilingHeightMm;
+        for (let nextIdx = idx + 1; nextIdx < containing.length; nextIdx++) {
+          const above = containing[nextIdx]!;
+          if (above.heightMm > s.heightMm) {
+            nextAboveWorldH = otherBaseMm + above.heightMm;
+            break;
+          }
+        }
+        const headroom = nextAboveWorldH - worldH;
+        if (needMm > headroom) continue;
+
+        candidatesHere.push({ host: other, surface: s, worldH });
       }
     }
 
-    if (bestHost) {
+    if (candidatesHere.length > 0) {
+      candidatesHere.sort((a, b) => b.worldH - a.worldH);
+      const rawIdx = options.stackSurfaceIndex ?? 0;
+      const pickedIdx = ((rawIdx % candidatesHere.length) + candidatesHere.length) % candidatesHere.length;
+      const pick = candidatesHere[pickedIdx]!;
+      const surfaceSuffix = pick.surface.label
+        ? ` · ${pick.surface.label.toUpperCase()}`
+        : '';
+      const stackOptions: StackOption[] = candidatesHere.map((c) => ({
+        hostItemId: c.host.id,
+        surfaceId: c.surface.id,
+        label: c.surface.label ?? null,
+        heightMm: Math.round(c.worldH),
+        rect: c.surface.rect,
+      }));
+
       return {
         position: { x: posX, z: posZ },
-        elevationMm: Math.round(bestTopMm),
+        elevationMm: Math.round(pick.worldH),
         rotationDeg,
         snappedTo: 'stack',
-        snapLabel: `STACK ON ${bestHost.name.toUpperCase()}`,
+        snapLabel: `STACK ON ${pick.host.name.toUpperCase()}${surfaceSuffix}`,
         guides: [
           {
             from: { x: posX - 180, z: posZ },
@@ -630,7 +727,9 @@ export function snapPlacedItem(
             kind: 'stack',
           },
         ],
-        hostItemId: bestHost.id,
+        hostItemId: pick.host.id,
+        hostSurfaceId: pick.surface.id,
+        stackOptions,
       };
     }
 

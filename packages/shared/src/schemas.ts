@@ -556,6 +556,59 @@ export const FaceTexturesSchema = z.object({
 });
 export type FaceTextures = z.infer<typeof FaceTexturesSchema>;
 
+export const StackSurfaceRectSchema = z.object({
+  cxMm: IntMmSchema,
+  czMm: IntMmSchema,
+  widthMm: PositiveIntMmSchema,
+  depthMm: PositiveIntMmSchema,
+});
+export type StackSurfaceRect = z.infer<typeof StackSurfaceRectSchema>;
+
+export const StackSurfaceSchema = z.object({
+  id: z.string().min(1).max(40),
+  label: z.string().max(60).optional(),
+  heightMm: z.number().int().nonnegative(),
+  rect: StackSurfaceRectSchema,
+});
+export type StackSurface = z.infer<typeof StackSurfaceSchema>;
+
+function validateItemVerticalRules(
+  d: { heightMm?: number; hangBelowMm?: number; stackSurfaces?: StackSurface[] },
+  ctx: z.RefinementCtx,
+): void {
+  if (
+    d.hangBelowMm !== undefined &&
+    d.heightMm !== undefined &&
+    d.hangBelowMm >= d.heightMm
+  ) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      message: 'hangBelowMm must be less than heightMm',
+      path: ['hangBelowMm'],
+    });
+  }
+  if (d.stackSurfaces) {
+    const seen = new Set<string>();
+    d.stackSurfaces.forEach((s, idx) => {
+      if (seen.has(s.id)) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: `Duplicate stack surface id "${s.id}"`,
+          path: ['stackSurfaces', idx, 'id'],
+        });
+      }
+      seen.add(s.id);
+      if (d.heightMm !== undefined && s.heightMm > d.heightMm) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: 'Stack surface heightMm must be <= item heightMm',
+          path: ['stackSurfaces', idx, 'heightMm'],
+        });
+      }
+    });
+  }
+}
+
 export const CatalogItemSchema = z
   .object({
     id: z.string().min(1),
@@ -566,6 +619,7 @@ export const CatalogItemSchema = z
     depthMm: PositiveIntMmSchema,
     heightMm: PositiveIntMmSchema,
     hangBelowMm: z.number().int().nonnegative().optional(),
+    stackSurfaces: z.array(StackSurfaceSchema).max(24).optional(),
     mountType: MountTypeSchema,
     defaultElevationMm: z.number().int().nonnegative(),
     primaryColor: z.string().min(4).max(32),
@@ -590,10 +644,7 @@ export const CatalogItemSchema = z
     createdAt: z.string(),
     updatedAt: z.string(),
   })
-  .refine((d) => d.hangBelowMm === undefined || d.hangBelowMm < d.heightMm, {
-    message: 'hangBelowMm must be less than heightMm',
-    path: ['hangBelowMm'],
-  });
+  .superRefine(validateItemVerticalRules);
 export type CatalogItem = z.infer<typeof CatalogItemSchema>;
 
 const CreateCatalogItemInputBaseSchema = z.object({
@@ -604,6 +655,7 @@ const CreateCatalogItemInputBaseSchema = z.object({
   depthMm: PositiveIntMmSchema,
   heightMm: PositiveIntMmSchema,
   hangBelowMm: z.number().int().nonnegative().optional(),
+  stackSurfaces: z.array(StackSurfaceSchema).max(24).optional(),
   mountType: MountTypeSchema.default('floor'),
   defaultElevationMm: z.number().int().nonnegative().default(0),
   primaryColor: z.string().min(4).max(32).default('#E4DDD2'),
@@ -626,24 +678,13 @@ const CreateCatalogItemInputBaseSchema = z.object({
   pendingMeshJobId: z.string().min(1).optional(),
 });
 
-export const CreateCatalogItemInputSchema = CreateCatalogItemInputBaseSchema.refine(
-  (d) => d.hangBelowMm === undefined || d.hangBelowMm < d.heightMm,
-  {
-    message: 'hangBelowMm must be less than heightMm',
-    path: ['hangBelowMm'],
-  },
+export const CreateCatalogItemInputSchema = CreateCatalogItemInputBaseSchema.superRefine(
+  validateItemVerticalRules,
 );
 export type CreateCatalogItemInput = z.infer<typeof CreateCatalogItemInputSchema>;
 
-export const UpdateCatalogItemInputSchema = CreateCatalogItemInputBaseSchema.partial().refine(
-  (d) =>
-    d.hangBelowMm === undefined ||
-    d.heightMm === undefined ||
-    d.hangBelowMm < d.heightMm,
-  {
-    message: 'hangBelowMm must be less than heightMm',
-    path: ['hangBelowMm'],
-  },
+export const UpdateCatalogItemInputSchema = CreateCatalogItemInputBaseSchema.partial().superRefine(
+  validateItemVerticalRules,
 );
 export type UpdateCatalogItemInput = z.infer<typeof UpdateCatalogItemInputSchema>;
 
@@ -662,6 +703,9 @@ export const PlacedItemSchema = z
     depthMm: PositiveIntMmSchema,
     heightMm: PositiveIntMmSchema,
     hangBelowMm: z.number().int().nonnegative().optional(),
+    stackSurfaces: z.array(StackSurfaceSchema).max(24).optional(),
+    hostItemId: z.string().min(1).optional(),
+    hostSurfaceId: z.string().min(1).max(40).optional(),
     mountType: MountTypeSchema,
     primaryColor: z.string(),
     accentColor: z.string(),
@@ -682,10 +726,7 @@ export const PlacedItemSchema = z
     pendingMeshJobId: z.string().min(1).optional(),
     locked: z.boolean().optional(),
   })
-  .refine((d) => d.hangBelowMm === undefined || d.hangBelowMm < d.heightMm, {
-    message: 'hangBelowMm must be less than heightMm',
-    path: ['hangBelowMm'],
-  });
+  .superRefine(validateItemVerticalRules);
 export type PlacedItem = z.infer<typeof PlacedItemSchema>;
 
 export const LayoutVariantSchema = z.object({

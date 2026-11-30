@@ -2092,6 +2092,41 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       set((s) => ({
         catalogItems: s.catalogItems.map((c) => (c.id === id ? updated : c)),
       }));
+      // Sync visual/geometry updates to any already-placed instances of this catalog item
+      const currentProject = get().project;
+      if (
+        currentProject?.variants?.some((v) =>
+          v.items.some((it) => it.catalogItemId === id),
+        )
+      ) {
+        get().mutateProject((p) => ({
+          ...p,
+          variants: (p.variants ?? []).map((v) => ({
+            ...v,
+            items: v.items.map((it) =>
+              it.catalogItemId !== id
+                ? it
+                : {
+                    ...it,
+                    name: updated.name,
+                    recipe: updated.recipe,
+                    renderMode: updated.renderMode,
+                    primaryColor: updated.primaryColor,
+                    accentColor: updated.accentColor,
+                    materialSpec: updated.materialSpec,
+                    compoundParts: updated.compoundParts,
+                    modelAsset: updated.modelAsset,
+                    photoTextureUrl: updated.photoTextureUrl,
+                    faceTextures: updated.faceTextures,
+                    sourcePhotoUrl: updated.sourcePhotoUrl,
+                    ...(patch.widthMm !== undefined ? { widthMm: updated.widthMm } : {}),
+                    ...(patch.depthMm !== undefined ? { depthMm: updated.depthMm } : {}),
+                    ...(patch.heightMm !== undefined ? { heightMm: updated.heightMm } : {}),
+                  },
+            ),
+          })),
+        }));
+      }
       get().pushToast('success', `Updated "${updated.name}".`);
       return updated;
     } catch (err) {

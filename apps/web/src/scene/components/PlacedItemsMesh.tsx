@@ -218,7 +218,8 @@ function SinglePlacedItemMesh({
   const lockedAttemptCleanupRef = useRef<(() => void) | null>(null);
   const isLockedSelection = selected && Boolean(item.locked) && !ghost && !preview;
   const isGlbModel = item.renderMode === 'mesh_glb' && Boolean(item.modelAsset);
-  const isMultiFaceBox = !isGlbModel && hasAnyFaceTexture(item.faceTextures);
+  const isMultiFaceBox =
+    !isGlbModel && item.renderMode !== 'compound' && hasAnyFaceTexture(item.faceTextures);
 
   const [photoTexture, setPhotoTexture] = useState<THREE.Texture | null>(null);
   useEffect(() => {

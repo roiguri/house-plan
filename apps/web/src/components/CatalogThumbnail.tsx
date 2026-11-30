@@ -48,7 +48,10 @@ export function CatalogThumbnail({
     const syncThumb = renderCatalogThumbnail(item);
     setSrc(syncThumb);
 
-    if ((item.renderMode === 'photo_mapped' && item.photoTextureUrl) || hasFaces) {
+    if (
+      (item.renderMode === 'photo_mapped' && item.photoTextureUrl) ||
+      (item.renderMode !== 'compound' && hasFaces)
+    ) {
       void renderPhotoMappedThumbnailAsync(item).then((photoThumb) => {
         if (!cancelled && photoThumb) {
           setSrc(photoThumb);

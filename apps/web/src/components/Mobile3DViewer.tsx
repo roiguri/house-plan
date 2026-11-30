@@ -5,7 +5,9 @@ import {
   ArrowRight,
   ArrowUp,
   Camera,
+  ChevronDown,
   ChevronLeft,
+  ChevronUp,
   Copy,
   Eye,
   ExternalLink,
@@ -93,6 +95,7 @@ export function Mobile3DViewer({ projectId, onBack }: Mobile3DViewerProps) {
   const [catalogOpen, setCatalogOpen] = useState(false);
   const [catalogQuery, setCatalogQuery] = useState('');
   const [catalogScope, setCatalogScope] = useState<'all' | 'mine' | 'general'>('mine');
+  const [detailsExpanded, setDetailsExpanded] = useState(false);
   const [confirmDeleteCatalogId, setConfirmDeleteCatalogId] = useState<string | null>(null);
   const [matchingDoorPhoto, setMatchingDoorPhoto] = useState(false);
   const [doorAiHint, setDoorAiHint] = useState('');
@@ -165,6 +168,10 @@ export function Mobile3DViewer({ projectId, onBack }: Mobile3DViewerProps) {
 
   const selectedRoom =
     selection?.kind === 'room' ? rooms.find((r) => r.id === selection.id) ?? null : null;
+  useEffect(() => {
+    setDetailsExpanded(false);
+  }, [selection?.kind, selection?.id]);
+
   const selectedItem =
     project && activeFloor && selection?.kind === 'item'
       ? getFloorPlacedItems(project, activeFloor.id).find((i) => i.id === selection.id) ?? null
@@ -682,38 +689,101 @@ export function Mobile3DViewer({ projectId, onBack }: Mobile3DViewerProps) {
           </div>
         )}
 
-        {/* Mobile Selection Bottom Sheet (View Info + Edit Controls when in Edit Mode) */}
+        {/* Mobile Selection Bottom Sheet (Collapsed by default so dragging objects stays unobstructed) */}
         {(selectedRoom || selectedItem || selectedOpening || selectedMep) && !catalogOpen && !placingItem && (
-          <div className="pointer-events-auto absolute right-3 bottom-16 left-3 z-30 rounded-2xl border border-[#E5E2DC] bg-[#FFFFFF]/97 p-3.5 shadow-lg backdrop-blur-xs">
-            <div className="flex items-start justify-between gap-2">
-              <div className="min-w-0">
-                <div className="text-[10px] font-semibold uppercase tracking-wider text-[#8C877E]">
-                  {selectedRoom
-                    ? 'Room Info'
-                    : selectedItem
-                      ? 'Item Details'
-                      : selectedOpening
-                        ? `${selectedOpening.kind} Details`
-                        : 'MEP Point'}
-                </div>
-                <div className="truncate text-[14px] font-semibold capitalize text-[#18181B]">
-                  {selectedRoom?.name ??
-                    selectedItem?.name ??
-                    (selectedOpening
-                      ? `${selectedOpening.doorStyle ?? 'single'} ${selectedOpening.kind}`
-                      : selectedMep?.label)}
-                </div>
-              </div>
+          <div
+            className={`pointer-events-auto absolute right-3 bottom-16 left-3 z-30 rounded-2xl border border-[#E5E2DC] bg-[#FFFFFF]/97 shadow-lg backdrop-blur-xs ${
+              detailsExpanded ? 'p-3.5' : 'px-3 py-2'
+            }`}
+          >
+            <div className="flex items-center justify-between gap-2">
               <button
                 type="button"
-                onClick={() => setSelection(null)}
-                className="rounded-md p-1 text-[#57534E] hover:bg-[#F7F6F3]"
-                aria-label="Close details"
+                onClick={() => setDetailsExpanded((v) => !v)}
+                className="flex min-w-0 flex-1 items-center gap-2 text-left"
               >
-                <X className="h-4 w-4" />
+                <div className="min-w-0 flex-1">
+                  {detailsExpanded && (
+                    <div className="text-[10px] font-semibold uppercase tracking-wider text-[#8C877E]">
+                      {selectedRoom
+                        ? 'Room Info'
+                        : selectedItem
+                          ? 'Item Details'
+                          : selectedOpening
+                            ? `${selectedOpening.kind} Details`
+                            : 'MEP Point'}
+                    </div>
+                  )}
+                  <div className="truncate text-[13.5px] font-semibold capitalize text-[#18181B]">
+                    {selectedRoom?.name ??
+                      selectedItem?.name ??
+                      (selectedOpening
+                        ? `${selectedOpening.doorStyle ?? 'single'} ${selectedOpening.kind}`
+                        : selectedMep?.label)}
+                  </div>
+                </div>
               </button>
+
+              <div className="flex shrink-0 items-center gap-1">
+                {selectedItem && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      updatePlacedItem(selectedItem.id, { locked: !selectedItem.locked })
+                    }
+                    className={`inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[11px] font-semibold ${
+                      selectedItem.locked
+                        ? 'border-[#B45309]/40 bg-[#FEF3C7] text-[#B45309]'
+                        : 'border-[#E5E2DC] bg-[#F7F6F3] text-[#18181B]'
+                    }`}
+                    aria-label={selectedItem.locked ? 'Unlock item' : 'Lock item'}
+                  >
+                    {selectedItem.locked ? <Lock className="h-3 w-3" /> : <Unlock className="h-3 w-3" />}
+                    {selectedItem.locked ? 'Locked' : 'Unlocked'}
+                  </button>
+                )}
+                {selectedOpening && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      updateOpening(selectedOpening.id, { locked: !selectedOpening.locked })
+                    }
+                    className={`inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[11px] font-semibold ${
+                      selectedOpening.locked
+                        ? 'border-[#B45309]/40 bg-[#FEF3C7] text-[#B45309]'
+                        : 'border-[#E5E2DC] bg-[#F7F6F3] text-[#18181B]'
+                    }`}
+                    aria-label={selectedOpening.locked ? 'Unlock opening' : 'Lock opening'}
+                  >
+                    {selectedOpening.locked ? <Lock className="h-3 w-3" /> : <Unlock className="h-3 w-3" />}
+                    {selectedOpening.locked ? 'Locked' : 'Unlocked'}
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setDetailsExpanded((v) => !v)}
+                  className="rounded-md p-1 text-[#57534E] hover:bg-[#F7F6F3]"
+                  aria-label={detailsExpanded ? 'Collapse edit panel' : 'Expand edit panel'}
+                >
+                  {detailsExpanded ? (
+                    <ChevronDown className="h-4 w-4" />
+                  ) : (
+                    <ChevronUp className="h-4 w-4" />
+                  )}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSelection(null)}
+                  className="rounded-md p-1 text-[#57534E] hover:bg-[#F7F6F3]"
+                  aria-label="Close details"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
             </div>
 
+            {detailsExpanded && (
+              <div className="max-h-[60vh] overflow-y-auto">
             {selectedRoom && (
               <div className="mt-2 space-y-2">
                 <div className="flex items-center gap-4 font-mono text-[12px] tabular-nums text-[#57534E]">
@@ -1825,6 +1895,8 @@ export function Mobile3DViewer({ projectId, onBack }: Mobile3DViewerProps) {
                 <span>Height: <strong className="text-[#18181B]">+{formatLength(selectedMep.elevationMm, unit)}</strong></span>
                 {selectedMep.circuit && <span>Circuit: <strong className="text-[#18181B]">{selectedMep.circuit}</strong></span>}
                 {selectedMep.spec && <span>{selectedMep.spec}</span>}
+              </div>
+            )}
               </div>
             )}
           </div>

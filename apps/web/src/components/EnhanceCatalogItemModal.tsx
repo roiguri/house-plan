@@ -48,8 +48,11 @@ export function EnhanceCatalogItemModal() {
     setKeepDimensions(true);
     setPhotos([]);
     setProposal(null);
-    setSaveName(item ? `${item.name} (Enhanced)` : '');
-  }, [item]);
+    const current = useEditorStore
+      .getState()
+      .catalogItems.find((c) => c.id === enhancingCatalogItemId);
+    setSaveName(current ? `${current.name} (Enhanced)` : '');
+  }, [enhancingCatalogItemId]);
 
   if (!enhancingCatalogItemId || !item) return null;
 

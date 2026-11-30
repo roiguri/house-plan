@@ -758,6 +758,23 @@ export function Mobile3DViewer({ projectId, onBack }: Mobile3DViewerProps) {
               </button>
 
               <div className="flex shrink-0 items-center gap-1">
+                {selectedItem?.light && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      updatePlacedItem(selectedItem.id, {
+                        lightOn: !(selectedItem.lightOn ?? true),
+                      })
+                    }
+                    className={`rounded-lg border px-2 py-1 text-[11px] font-semibold ${
+                      selectedItem.lightOn !== false
+                        ? 'border-[#B45309]/40 bg-[#FEF3C7] text-[#B45309]'
+                        : 'border-[#E5E2DC] bg-[#F7F6F3] text-[#18181B]'
+                    }`}
+                  >
+                    {selectedItem.lightOn !== false ? 'Turn off' : 'Turn on'}
+                  </button>
+                )}
                 {selectedItem && (
                   <button
                     type="button"

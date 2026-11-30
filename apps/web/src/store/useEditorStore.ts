@@ -2346,7 +2346,10 @@ export const useEditorStore = create<EditorState>((set, get) => ({
         ...variant,
         items: variant.items.map((item) => {
           if (item.id !== itemId) return item;
-          if (item.locked && patch.locked === undefined) {
+          const isLightOnlyPatch = Object.keys(patch).every(
+            (k) => k === 'lightOn' || k === 'lightLumensOverride',
+          );
+          if (item.locked && patch.locked === undefined && !isLightOnlyPatch) {
             blockedLocked = true;
             return item;
           }

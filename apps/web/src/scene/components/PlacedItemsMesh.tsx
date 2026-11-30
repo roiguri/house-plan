@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { type ThreeEvent, useThree } from '@react-three/fiber';
+import { type ThreeEvent, useFrame, useThree } from '@react-three/fiber';
 import { Line } from '@react-three/drei';
 import * as THREE from 'three';
 import {
@@ -459,6 +459,40 @@ function SinglePlacedItemMesh({
 
   const readOnlyMode = useEditorStore((s) => s.readOnlyMode);
   const placingCatalogItemId = useEditorStore((s) => s.placingCatalogItemId);
+  const updatePlacedItem = useEditorStore((s) => s.updatePlacedItem);
+  const isViewOnlyMode = activeTool === 'view' || readOnlyMode;
+  const hasLight = Boolean(item.light);
+
+  const pointLightRef = useRef<THREE.PointLight>(null);
+  const lampFadeRef = useRef(isLampOn ? 1 : 0);
+  const viewTooltipShownRef = useRef(false);
+
+  useFrame((_, delta) => {
+    if (!hasLight || ghost || preview) return;
+    const target = isLampOn ? 1 : 0;
+    const prev = lampFadeRef.current;
+    if (Math.abs(target - prev) > 0.002) {
+      const step = Math.min(1, delta / 0.15);
+      const next = prev + (target - prev) * Math.min(1, step * 2.5);
+      lampFadeRef.current = Math.abs(target - next) < 0.005 ? target : next;
+      const f = lampFadeRef.current;
+      if (pointLightRef.current) {
+        pointLightRef.current.intensity = lightIntensity * f;
+      }
+      if (!selected) {
+        for (let i = 0; i < parts.length; i++) {
+          if (parts[i]?.isGlow && materials[i]) {
+            materials[i]!.emissiveIntensity = glowEmissiveIntensity * f;
+          }
+        }
+      }
+    }
+  });
+
+  const toggleLamp = () => {
+    if (!hasLight) return;
+    updatePlacedItem(item.id, { lightOn: !(item.lightOn ?? true) });
+  };
   const handlePointerDown = (e: ThreeEvent<PointerEvent>) => {
     if (ghost || preview || readOnlyMode || placingCatalogItemId) return;
     if (activeTool === 'measure') {
@@ -522,10 +556,37 @@ function SinglePlacedItemMesh({
 
   const handleClick = (e: ThreeEvent<MouseEvent>) => {
     if (ghost || preview || placingCatalogItemId) return;
+    if (isViewOnlyMode && hasLight && e.button === 0) {
+      e.stopPropagation();
+      if (e.delta <= 5) {
+        toggleLamp();
+        if (viewTooltipShownRef.current) {
+          const nextOn = !(item.lightOn ?? true);
+          publishLiveDrawBadge({
+            worldPos: [
+              item.position.x * MM_TO_M,
+              (item.elevationMm - (item.hangBelowMm ?? 0) + item.heightMm + 160) * MM_TO_M,
+              item.position.z * MM_TO_M,
+            ],
+            text: `${item.name} — click to turn ${nextOn ? 'off' : 'on'}`,
+          });
+        }
+      }
+      return;
+    }
     if (activeTool !== 'select' || e.button !== 0) return;
     e.stopPropagation();
     if (e.delta <= 5) {
       onSelect();
+    }
+  };
+
+  const handleDoubleClick = (e: ThreeEvent<MouseEvent>) => {
+    if (ghost || preview || placingCatalogItemId || isViewOnlyMode || !hasLight) return;
+    if (activeTool !== 'select' || e.button !== 0) return;
+    e.stopPropagation();
+    if (e.delta <= 5) {
+      toggleLamp();
     }
   };
 
@@ -549,7 +610,23 @@ function SinglePlacedItemMesh({
   }, [selected, item.locked, activeTool, ghost, preview, setHoveringSelectedObject]);
 
   const handlePointerOver = (e: ThreeEvent<PointerEvent>) => {
-    if (ghost || preview || activeTool !== 'select') return;
+    if (ghost || preview) return;
+    if (isViewOnlyMode && hasLight) {
+      e.stopPropagation();
+      hoveredRef.current = true;
+      document.body.style.cursor = 'pointer';
+      viewTooltipShownRef.current = true;
+      publishLiveDrawBadge({
+        worldPos: [
+          item.position.x * MM_TO_M,
+          (item.elevationMm - (item.hangBelowMm ?? 0) + item.heightMm + 160) * MM_TO_M,
+          item.position.z * MM_TO_M,
+        ],
+        text: `${item.name} — click to turn ${isLampOn ? 'off' : 'on'}`,
+      });
+      return;
+    }
+    if (activeTool !== 'select') return;
     e.stopPropagation();
     hoveredRef.current = true;
     if (selected) {
@@ -563,6 +640,10 @@ function SinglePlacedItemMesh({
 
   const handlePointerOut = (e: ThreeEvent<PointerEvent>) => {
     hoveredRef.current = false;
+    if (viewTooltipShownRef.current) {
+      viewTooltipShownRef.current = false;
+      publishLiveDrawBadge(null);
+    }
     if (ownsHoverLockRef.current && !(e.buttons & 1)) {
       ownsHoverLockRef.current = false;
       setHoveringSelectedObject(false);
@@ -582,6 +663,10 @@ function SinglePlacedItemMesh({
       lockedAttemptCleanupRef.current?.();
       lockedAttemptCleanupRef.current = null;
       hoveredRef.current = false;
+      if (viewTooltipShownRef.current) {
+        viewTooltipShownRef.current = false;
+        publishLiveDrawBadge(null);
+      }
       if (ownsHoverLockRef.current) {
         ownsHoverLockRef.current = false;
         setHoveringSelectedObject(false);
@@ -606,6 +691,7 @@ function SinglePlacedItemMesh({
         item.position.z * MM_TO_M,
       ]}
       rotation={[0, rotY, 0]}
+      onDoubleClick={handleDoubleClick}
     >
       {isGlbModel && item.modelAsset ? (
         <NormalizedGlbModel
@@ -667,13 +753,14 @@ function SinglePlacedItemMesh({
           />
         ) : (
           <pointLight
+            ref={pointLightRef}
             position={[
               item.light.offsetMm.x * MM_TO_M,
               item.light.offsetMm.y * MM_TO_M,
               item.light.offsetMm.z * MM_TO_M,
             ]}
             color={lightColorHex}
-            intensity={lightIntensity}
+            intensity={lightIntensity * lampFadeRef.current}
             distance={6}
             decay={2}
             castShadow={false}

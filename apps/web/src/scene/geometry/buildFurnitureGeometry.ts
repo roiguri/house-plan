@@ -12,6 +12,7 @@ export interface FurniturePart {
   opacity?: number;
   transparent?: boolean;
   isPhotoSurface?: boolean;
+  isGlow?: boolean;
 }
 
 export type FurnitureGeometryInput = Pick<
@@ -418,6 +419,7 @@ export function buildCompoundFurnitureParts(
       opacity: spec.opacity,
       transparent: spec.opacity !== undefined && spec.opacity < 1,
       isPhotoSurface: spec.role === 'photo_surface',
+      isGlow: spec.role === 'glow',
     };
   });
 

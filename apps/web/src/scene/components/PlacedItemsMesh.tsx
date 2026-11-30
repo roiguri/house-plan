@@ -3,16 +3,19 @@ import { type ThreeEvent, useThree } from '@react-three/fiber';
 import { Line } from '@react-three/drei';
 import * as THREE from 'three';
 import {
+  MAX_ACTIVE_ITEM_LIGHTS,
   computeBaseboardInsetMm,
   getFloorPlacedItems,
   getItemFootprint2D,
   isPlacedItemInRoom,
+  kelvinToHexColor,
   snapItemOnHostWall,
   snapPlacedItem,
   wallLeftNormal,
   type DetectedRoom,
   type FaceTextures,
   type Floor,
+  type ItemLight,
   type PlacedItem,
   type Point2DMm,
   type Wall,
@@ -24,11 +27,55 @@ import { publishLiveDrawBadge } from './SceneHtmlOverlay';
 
 const MM_TO_M = 0.001;
 
+interface ItemSpotLightProps {
+  light: ItemLight;
+  colorHex: string;
+  intensity: number;
+}
+
+function ItemSpotLight({ light, colorHex, intensity }: ItemSpotLightProps) {
+  const spotRef = useRef<THREE.SpotLight>(null);
+  const targetRef = useRef<THREE.Object3D>(null);
+
+  const lx = light.offsetMm.x * MM_TO_M;
+  const ly = light.offsetMm.y * MM_TO_M;
+  const lz = light.offsetMm.z * MM_TO_M;
+  const pitchRad = ((light.aimPitchDeg ?? -90) * Math.PI) / 180;
+  const tx = lx;
+  const ty = ly + Math.sin(pitchRad);
+  const tz = lz + Math.cos(pitchRad);
+  const halfAngleRad = ((light.beamAngleDeg ?? 60) * Math.PI) / 360;
+
+  useEffect(() => {
+    if (spotRef.current && targetRef.current) {
+      spotRef.current.target = targetRef.current;
+    }
+  }, [tx, ty, tz]);
+
+  return (
+    <>
+      <object3D ref={targetRef} position={[tx, ty, tz]} />
+      <spotLight
+        ref={spotRef}
+        position={[lx, ly, lz]}
+        color={colorHex}
+        intensity={intensity}
+        angle={halfAngleRad}
+        penumbra={0.35}
+        distance={6}
+        decay={2}
+        castShadow={false}
+      />
+    </>
+  );
+}
+
 interface SinglePlacedItemMeshProps {
   item: PlacedItem;
   selected: boolean;
   ghost: boolean;
   preview?: boolean;
+  emitLightNode?: boolean;
   onSelect: () => void;
   onPrepareDrag: (
     item: PlacedItem,
@@ -206,6 +253,7 @@ function SinglePlacedItemMesh({
   selected,
   ghost,
   preview = false,
+  emitLightNode = false,
   onSelect,
   onPrepareDrag,
   onLockedDragAttempt,
@@ -290,6 +338,14 @@ function SinglePlacedItemMesh({
     };
   }, [parts]);
 
+  const isLampOn = Boolean(!ghost && !preview && item.light && item.lightOn !== false);
+  const effectiveLumens = item.lightLumensOverride ?? item.light?.lumens ?? 400;
+  const lightColorHex = item.light ? kelvinToHexColor(item.light.kelvin) : '#FFE4B5';
+  const lightIntensity = isLampOn ? Math.min(8, (effectiveLumens / 350) * 1.4) : 0;
+  const glowEmissiveIntensity = isLampOn
+    ? Math.max(0.35, Math.min(2.2, effectiveLumens / 400))
+    : 0;
+
   const materials = useMemo(() => {
     const selectionTint = new THREE.Color(isLockedSelection ? '#FEF3C7' : '#DCE7FD');
     const selectionEmissive = isLockedSelection ? '#B45309' : '#2F5FD0';
@@ -319,11 +375,18 @@ function SinglePlacedItemMesh({
       if (selected) {
         baseColor.lerp(selectionTint, isLockedSelection ? 0.24 : 0.26);
       }
+      const useGlow = Boolean(p.isGlow && isLampOn);
       return new THREE.MeshStandardMaterial({
         color: baseColor,
         map: usePhoto ? photoTexture : null,
-        emissive: selected ? selectionEmissive : '#000000',
-        emissiveIntensity: selected ? (isLockedSelection ? 0.1 : 0.14) : 0,
+        emissive: selected ? selectionEmissive : useGlow ? lightColorHex : '#000000',
+        emissiveIntensity: selected
+          ? isLockedSelection
+            ? 0.1
+            : 0.14
+          : useGlow
+            ? glowEmissiveIntensity
+            : 0,
         roughness: p.roughness,
         metalness: p.metalness,
         transparent: isTransparent,
@@ -334,7 +397,17 @@ function SinglePlacedItemMesh({
         polygonOffsetUnits: usePhoto ? -1 : 0,
       });
     });
-  }, [parts, ghost, preview, selected, isLockedSelection, photoTexture]);
+  }, [
+    parts,
+    ghost,
+    preview,
+    selected,
+    isLockedSelection,
+    photoTexture,
+    isLampOn,
+    lightColorHex,
+    glowEmissiveIntensity,
+  ]);
 
   useEffect(() => {
     return () => {
@@ -583,6 +656,29 @@ function SinglePlacedItemMesh({
             onPointerOut={handlePointerOut}
           />
         ))
+      )}
+
+      {isLampOn && emitLightNode && item.light && (
+        item.light.kind === 'spot' ? (
+          <ItemSpotLight
+            light={item.light}
+            colorHex={lightColorHex}
+            intensity={lightIntensity}
+          />
+        ) : (
+          <pointLight
+            position={[
+              item.light.offsetMm.x * MM_TO_M,
+              item.light.offsetMm.y * MM_TO_M,
+              item.light.offsetMm.z * MM_TO_M,
+            ]}
+            color={lightColorHex}
+            intensity={lightIntensity}
+            distance={6}
+            decay={2}
+            castShadow={false}
+          />
+        )
       )}
 
       {(selected || preview) && !ghost && (
@@ -1056,6 +1152,18 @@ export function PlacedItemsMesh({
     };
   }, [ghost, placingCatalogItemId, placingPreview, catalogItems, floor.id]);
 
+  const activeLightItemIds = useMemo(() => {
+    const ids = new Set<string>();
+    if (ghost) return ids;
+    for (const it of items) {
+      if (it.light && it.lightOn !== false) {
+        if (ids.size >= MAX_ACTIVE_ITEM_LIGHTS) break;
+        ids.add(it.id);
+      }
+    }
+    return ids;
+  }, [ghost, items]);
+
   return (
     <group position={[0, elevationMm * MM_TO_M, 0]}>
       {items.map((item) => (
@@ -1064,6 +1172,7 @@ export function PlacedItemsMesh({
           item={item}
           selected={!ghost && selection?.kind === 'item' && selection.id === item.id}
           ghost={ghost}
+          emitLightNode={activeLightItemIds.has(item.id)}
           onSelect={() => setSelection({ kind: 'item', id: item.id })}
           onPrepareDrag={(target, grabOffsetMm, hitWorldYMm, startClientX, startClientY) => {
             if (!project) return;

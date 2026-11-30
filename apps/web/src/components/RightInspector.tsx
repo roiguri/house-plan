@@ -3201,6 +3201,65 @@ export function RightInspector() {
                 </div>
               </div>
 
+              {selectedItem.light && (
+                <div className="space-y-2 rounded-xl border border-[#E5E2DC] bg-[#F7F6F3]/75 p-3">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[10.5px] font-semibold tracking-[0.06em] text-[#57534E] uppercase">
+                      Lamp Light
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        updatePlacedItem(selectedItem.id, {
+                          lightOn: selectedItem.lightOn === false,
+                        })
+                      }
+                      className={`rounded-md px-2 py-0.5 text-[11px] font-semibold ${
+                        selectedItem.lightOn !== false
+                          ? 'bg-[#FEF3C7] text-[#B45309]'
+                          : 'bg-[#EFECE6] text-[#8C877E]'
+                      }`}
+                    >
+                      {selectedItem.lightOn !== false ? 'On' : 'Off'}
+                    </button>
+                  </div>
+                  <div className="flex items-center justify-between font-mono text-[11px] tabular-nums text-[#57534E]">
+                    <span>{selectedItem.light.kelvin}K · {selectedItem.light.kind}</span>
+                    <span className="font-semibold text-[#18181B]">
+                      {selectedItem.lightLumensOverride ?? selectedItem.light.lumens} lm
+                    </span>
+                  </div>
+                  <input
+                    type="range"
+                    min={50}
+                    max={2500}
+                    step={25}
+                    aria-label="Lamp brightness lumens"
+                    value={Math.min(
+                      2500,
+                      selectedItem.lightLumensOverride ?? selectedItem.light.lumens,
+                    )}
+                    onChange={(e) =>
+                      updatePlacedItem(selectedItem.id, {
+                        lightLumensOverride: Number(e.target.value),
+                      })
+                    }
+                    className="h-1.5 w-full cursor-pointer accent-[#2F5FD0]"
+                  />
+                  {selectedItem.lightLumensOverride !== undefined && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        updatePlacedItem(selectedItem.id, { lightLumensOverride: undefined })
+                      }
+                      className="text-[11px] font-medium text-[#2F5FD0] hover:underline"
+                    >
+                      Reset to catalog ({selectedItem.light.lumens} lm)
+                    </button>
+                  )}
+                </div>
+              )}
+
               <div className="space-y-2 rounded-xl border border-[#E5E2DC] bg-[#F7F6F3]/75 p-3">
                 <div className="flex items-center justify-between">
                   <span className="text-[10.5px] font-semibold tracking-[0.06em] text-[#57534E] uppercase">

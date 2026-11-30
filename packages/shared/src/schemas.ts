@@ -465,6 +465,7 @@ export const CompoundPartRoleSchema = z.enum([
   'metal',
   'glass',
   'photo_surface',
+  'glow',
 ]);
 export type CompoundPartRole = z.infer<typeof CompoundPartRoleSchema>;
 
@@ -572,8 +573,33 @@ export const StackSurfaceSchema = z.object({
 });
 export type StackSurface = z.infer<typeof StackSurfaceSchema>;
 
+export const MAX_ACTIVE_ITEM_LIGHTS = 8;
+
+export const ItemLightSchema = z.object({
+  kind: z.enum(['point', 'spot']).default('point'),
+  offsetMm: z.object({
+    x: IntMmSchema,
+    y: IntMmSchema,
+    z: IntMmSchema,
+  }),
+  lumens: z.number().int().min(50).max(15000).default(400),
+  kelvin: z.number().int().min(1800).max(6500).default(2700),
+  beamAngleDeg: z.number().min(15).max(180).default(60),
+  aimPitchDeg: z.number().min(-90).max(90).default(-90),
+});
+export type ItemLight = z.infer<typeof ItemLightSchema>;
+
 function validateItemVerticalRules(
-  d: { heightMm?: number; hangBelowMm?: number; stackSurfaces?: StackSurface[] },
+  d: {
+    category?: CatalogCategory;
+    widthMm?: number;
+    depthMm?: number;
+    heightMm?: number;
+    hangBelowMm?: number;
+    stackSurfaces?: StackSurface[];
+    light?: ItemLight;
+    compoundParts?: CompoundPart[];
+  },
   ctx: z.RefinementCtx,
 ): void {
   if (
@@ -607,6 +633,37 @@ function validateItemVerticalRules(
       }
     });
   }
+  if (d.light !== undefined) {
+    if (d.category !== undefined && d.category !== 'lighting') {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: 'Only lighting items can emit light',
+        path: ['light'],
+      });
+    }
+    const { x, y, z: zOff } = d.light.offsetMm;
+    const outX = d.widthMm !== undefined && Math.abs(x) > d.widthMm / 2;
+    const outY = y < 0 || (d.heightMm !== undefined && y > d.heightMm);
+    const outZ = d.depthMm !== undefined && Math.abs(zOff) > d.depthMm / 2;
+    if (outX || outY || outZ) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: 'Light offsetMm must be within the item bounding box',
+        path: ['light', 'offsetMm'],
+      });
+    }
+  }
+  if (d.compoundParts && d.category !== undefined && d.category !== 'lighting') {
+    d.compoundParts.forEach((part, idx) => {
+      if (part.role === 'glow') {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: 'Only lighting items can use glow parts',
+          path: ['compoundParts', idx, 'role'],
+        });
+      }
+    });
+  }
 }
 
 export const CatalogItemSchema = z
@@ -620,6 +677,7 @@ export const CatalogItemSchema = z
     heightMm: PositiveIntMmSchema,
     hangBelowMm: z.number().int().nonnegative().optional(),
     stackSurfaces: z.array(StackSurfaceSchema).max(24).optional(),
+    light: ItemLightSchema.optional(),
     mountType: MountTypeSchema,
     defaultElevationMm: z.number().int().nonnegative(),
     primaryColor: z.string().min(4).max(32),
@@ -656,6 +714,7 @@ const CreateCatalogItemInputBaseSchema = z.object({
   heightMm: PositiveIntMmSchema,
   hangBelowMm: z.number().int().nonnegative().optional(),
   stackSurfaces: z.array(StackSurfaceSchema).max(24).optional(),
+  light: ItemLightSchema.optional(),
   mountType: MountTypeSchema.default('floor'),
   defaultElevationMm: z.number().int().nonnegative().default(0),
   primaryColor: z.string().min(4).max(32).default('#E4DDD2'),
@@ -683,9 +742,16 @@ export const CreateCatalogItemInputSchema = CreateCatalogItemInputBaseSchema.sup
 );
 export type CreateCatalogItemInput = z.infer<typeof CreateCatalogItemInputSchema>;
 
-export const UpdateCatalogItemInputSchema = CreateCatalogItemInputBaseSchema.partial().superRefine(
-  validateItemVerticalRules,
-);
+export const UpdateCatalogItemInputSchema = CreateCatalogItemInputBaseSchema.partial()
+  .extend({
+    light: ItemLightSchema.nullable().optional(),
+  })
+  .superRefine((d, ctx) =>
+    validateItemVerticalRules(
+      { ...d, light: d.light ?? undefined },
+      ctx,
+    ),
+  );
 export type UpdateCatalogItemInput = z.infer<typeof UpdateCatalogItemInputSchema>;
 
 export const PlacedItemSchema = z
@@ -704,6 +770,9 @@ export const PlacedItemSchema = z
     heightMm: PositiveIntMmSchema,
     hangBelowMm: z.number().int().nonnegative().optional(),
     stackSurfaces: z.array(StackSurfaceSchema).max(24).optional(),
+    light: ItemLightSchema.optional(),
+    lightOn: z.boolean().optional(),
+    lightLumensOverride: z.number().int().min(50).max(15000).optional(),
     hostItemId: z.string().min(1).optional(),
     hostSurfaceId: z.string().min(1).max(40).optional(),
     mountType: MountTypeSchema,

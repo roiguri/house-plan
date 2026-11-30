@@ -1,5 +1,11 @@
 import { Compass, Footprints, Plus, Sun, Trash2, X } from 'lucide-react';
-import { kelvinToHexColor, type LightFixtureKind, type SunSettings } from '@house-plan/shared';
+import {
+  MAX_ACTIVE_ITEM_LIGHTS,
+  getFloorPlacedItems,
+  kelvinToHexColor,
+  type LightFixtureKind,
+  type SunSettings,
+} from '@house-plan/shared';
 import { useEditorStore, useActiveFloor } from '../store/useEditorStore';
 
 function formatHours(hours: number): string {
@@ -25,6 +31,7 @@ export function LightingStudyPanel() {
   const addLightFixture = useEditorStore((s) => s.addLightFixture);
   const updateLightFixture = useEditorStore((s) => s.updateLightFixture);
   const deleteLightFixture = useEditorStore((s) => s.deleteLightFixture);
+  const updatePlacedItem = useEditorStore((s) => s.updatePlacedItem);
   const setSelection = useEditorStore((s) => s.setSelection);
   const selection = useEditorStore((s) => s.selection);
 
@@ -37,6 +44,11 @@ export function LightingStudyPanel() {
     shadowsEnabled: true,
   };
   const lights = activeFloor.lights ?? [];
+  const lampItems = getFloorPlacedItems(project, activeFloor.id).filter(
+    (item) => item.light !== undefined,
+  );
+  const activeLampCount = lampItems.filter((item) => item.lightOn !== false).length;
+  const cappedLampCount = Math.max(0, activeLampCount - MAX_ACTIVE_ITEM_LIGHTS);
 
   return (
     <aside
@@ -252,6 +264,109 @@ export function LightingStudyPanel() {
                       <span>{light.kelvin}K</span>
                       <span>{light.lumens} lm</span>
                       <span>+{(light.elevationMm / 10).toFixed(0)} cm</span>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+
+        {/* Placed Lighting-Category Lamps */}
+        <div className="space-y-2 border-t border-[#E5E2DC] pt-3">
+          <div className="flex items-center justify-between">
+            <span className="text-[11px] font-semibold uppercase tracking-wide text-[#57534E]">
+              Lamps ({lampItems.length})
+            </span>
+          </div>
+
+          {cappedLampCount > 0 && (
+            <div className="rounded-md border border-[#B45309]/30 bg-[#FEF3C7]/70 px-2 py-1.5 text-[10.5px] text-[#92400E]">
+              {cappedLampCount} {cappedLampCount === 1 ? 'lamp' : 'lamps'} glowing without light — cap{' '}
+              {MAX_ACTIVE_ITEM_LIGHTS}
+            </div>
+          )}
+
+          {lampItems.length === 0 ? (
+            <div className="rounded-lg border border-dashed border-[#D4D0C7] p-3 text-center text-[11px] text-[#8C877E]">
+              Placed lamps with a light source will appear here for per-lamp switching and dimming.
+            </div>
+          ) : (
+            <div className="space-y-1.5">
+              {lampItems.map((lamp) => {
+                const light = lamp.light!;
+                const isSelected = selection?.kind === 'item' && selection.id === lamp.id;
+                const isOn = lamp.lightOn !== false;
+                const effectiveLumens = lamp.lightLumensOverride ?? light.lumens;
+                const swatch = kelvinToHexColor(light.kelvin);
+                return (
+                  <div
+                    key={lamp.id}
+                    onClick={() => setSelection({ kind: 'item', id: lamp.id })}
+                    className={`rounded-lg border p-2 cursor-pointer transition space-y-1.5 ${
+                      isSelected
+                        ? 'border-[#2F5FD0] bg-[#EDF2FA]/50'
+                        : 'border-[#E5E2DC] bg-white hover:border-[#D4D0C7]'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-1.5 min-w-0">
+                        <span
+                          className="h-3 w-3 shrink-0 rounded-full border border-black/15"
+                          style={{ backgroundColor: isOn ? swatch : '#D4D0C7' }}
+                        />
+                        <span className="truncate text-[11.5px] font-medium text-[#18181B]">
+                          {lamp.name}
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          updatePlacedItem(lamp.id, { lightOn: !isOn });
+                        }}
+                        className={`shrink-0 rounded px-1.5 py-0.5 text-[10px] font-medium ${
+                          isOn
+                            ? 'bg-[#FEF3C7] text-[#B45309]'
+                            : 'bg-[#EFECE6] text-[#8C877E]'
+                        }`}
+                      >
+                        {isOn ? 'On' : 'Off'}
+                      </button>
+                    </div>
+                    <div
+                      className="space-y-1"
+                      onClick={(e) => e.stopPropagation()}
+                    >
+                      <div className="flex items-center justify-between font-mono text-[10px] tabular-nums text-[#57534E]">
+                        <span>{light.kelvin}K</span>
+                        <span>{effectiveLumens} lm</span>
+                        {lamp.lightLumensOverride !== undefined && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              updatePlacedItem(lamp.id, { lightLumensOverride: undefined })
+                            }
+                            className="font-sans text-[10px] font-medium text-[#2F5FD0] hover:underline"
+                          >
+                            Reset
+                          </button>
+                        )}
+                      </div>
+                      <input
+                        type="range"
+                        min={50}
+                        max={2500}
+                        step={25}
+                        aria-label={`${lamp.name} lumens`}
+                        value={Math.min(2500, effectiveLumens)}
+                        onChange={(e) =>
+                          updatePlacedItem(lamp.id, {
+                            lightLumensOverride: Number(e.target.value),
+                          })
+                        }
+                        className="h-1.5 w-full cursor-pointer accent-[#2F5FD0]"
+                      />
                     </div>
                   </div>
                 );

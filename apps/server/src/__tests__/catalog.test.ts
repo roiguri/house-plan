@@ -211,4 +211,67 @@ describe('House Plan Catalog API, Migration v2 & Demo Layout Variants', () => {
     });
     expect(putRes.statusCode).toBe(200);
   });
+
+  it('rejects light on non-lighting items via POST and PUT while allowing light on lighting items', async () => {
+    const sofaWithLight = await instance.app.inject({
+      method: 'POST',
+      url: '/api/catalog',
+      payload: {
+        name: 'Sofa With Light',
+        category: 'seating',
+        recipe: 'sofa',
+        widthMm: 2000,
+        depthMm: 900,
+        heightMm: 800,
+        light: {
+          kind: 'point',
+          offsetMm: { x: 0, y: 400, z: 0 },
+          lumens: 300,
+          kelvin: 2700,
+        },
+      },
+    });
+    expect(sofaWithLight.statusCode).toBe(400);
+    expect(JSON.stringify(sofaWithLight.json())).toContain('Only lighting items can emit light');
+
+    // Partial PUT adding light to an existing seating item is rejected on merged validation
+    const putSofaLight = await instance.app.inject({
+      method: 'PUT',
+      url: '/api/catalog/cat-nordic-sofa-3s',
+      payload: {
+        light: {
+          kind: 'point',
+          offsetMm: { x: 0, y: 400, z: 0 },
+          lumens: 300,
+          kelvin: 2700,
+        },
+      },
+    });
+    expect(putSofaLight.statusCode).toBe(400);
+
+    // Partial PUT adding light to an existing lighting item succeeds, and light: null removes it
+    const putLampLight = await instance.app.inject({
+      method: 'PUT',
+      url: '/api/catalog/cat-table-lamp',
+      payload: {
+        light: {
+          kind: 'point',
+          offsetMm: { x: 0, y: 240, z: 0 },
+          lumens: 350,
+          kelvin: 2700,
+        },
+      },
+    });
+    expect(putLampLight.statusCode).toBe(200);
+    const updatedLamp = putLampLight.json() as CatalogItem;
+    expect(updatedLamp.light?.lumens).toBe(350);
+
+    const removeLampLight = await instance.app.inject({
+      method: 'PUT',
+      url: '/api/catalog/cat-table-lamp',
+      payload: { light: null },
+    });
+    expect(removeLampLight.statusCode).toBe(200);
+    expect((removeLampLight.json() as CatalogItem).light).toBeUndefined();
+  });
 });

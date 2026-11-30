@@ -180,6 +180,12 @@ export function registerCatalogRoutes(app: FastifyInstance, db: Database.Databas
     const candidate = {
       ...existingItem,
       ...parsedPatch.data,
+      light:
+        parsedPatch.data.light === null
+          ? undefined
+          : parsedPatch.data.light !== undefined
+            ? parsedPatch.data.light
+            : existingItem.light,
       id: existingItem.id,
       isBuiltIn: existingItem.isBuiltIn,
       createdAt: existingItem.createdAt,

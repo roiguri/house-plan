@@ -111,6 +111,8 @@ export type PlacedItemPatch = Partial<
     | 'store'
     | 'productUrl'
     | 'notes'
+    | 'lightOn'
+    | 'lightLumensOverride'
     | 'locked'
   >
 >;
@@ -2167,6 +2169,9 @@ export const useEditorStore = create<EditorState>((set, get) => ({
                     compoundParts: updated.compoundParts,
                     hangBelowMm: updated.hangBelowMm,
                     stackSurfaces: updated.stackSurfaces,
+                    light: updated.light
+                      ? { ...updated.light, offsetMm: { ...updated.light.offsetMm } }
+                      : undefined,
                     modelAsset: updated.modelAsset,
                     photoTextureUrl: updated.photoTextureUrl,
                     faceTextures: updated.faceTextures,

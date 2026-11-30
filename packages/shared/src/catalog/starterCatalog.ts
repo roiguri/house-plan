@@ -1065,6 +1065,14 @@ export function createPlacedItemFromCatalog(
           })),
         }
       : {}),
+    ...(catalogItem.light !== undefined
+      ? {
+          light: {
+            ...catalogItem.light,
+            offsetMm: { ...catalogItem.light.offsetMm },
+          },
+        }
+      : {}),
     ...(overrides.hostItemId !== undefined ? { hostItemId: overrides.hostItemId } : {}),
     ...(overrides.hostSurfaceId !== undefined ? { hostSurfaceId: overrides.hostSurfaceId } : {}),
     mountType: catalogItem.mountType,

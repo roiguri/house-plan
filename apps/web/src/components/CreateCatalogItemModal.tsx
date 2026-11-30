@@ -29,6 +29,7 @@ import {
   type CurrencyCode,
   type DetectedSceneItem,
   type FaceTextures,
+  type ItemLight,
   type MeshBounds3D,
   type MeshScaleMode,
   type ModelAssetConfig,
@@ -176,6 +177,7 @@ export function CreateCatalogItemModal() {
   const [faceTextures, setFaceTextures] = useState<FaceTextures>({});
   const [showFaceMapper, setShowFaceMapper] = useState(false);
   const [compoundParts, setCompoundParts] = useState<CompoundPart[] | undefined>(undefined);
+  const [itemLight, setItemLight] = useState<ItemLight | undefined>(undefined);
   const [hintText, setHintText] = useState('');
   const [proposalMeta, setProposalMeta] = useState<Pick<
     VisionItemProposal,
@@ -328,6 +330,11 @@ export function CreateCatalogItemModal() {
         ),
       );
       setCompoundParts(editingItem.compoundParts);
+      setItemLight(
+        editingItem.light
+          ? { ...editingItem.light, offsetMm: { ...editingItem.light.offsetMm } }
+          : undefined,
+      );
       setModelAsset(editingItem.modelAsset);
       setRawMeshBounds(null);
       setProposalMeta(null);
@@ -885,10 +892,16 @@ export function CreateCatalogItemModal() {
       };
 
       if (editingItem) {
-        const updated = await updateCatalogItem(editingItem.id, payload);
+        const updated = await updateCatalogItem(editingItem.id, {
+          ...payload,
+          light: category === 'lighting' ? itemLight ?? null : null,
+        });
         if (updated) closeCreateCatalogModal();
       } else {
-        const created = await createCatalogItem(payload);
+        const created = await createCatalogItem({
+          ...payload,
+          light: category === 'lighting' ? itemLight : undefined,
+        });
         if (created) {
           if (prefill?.inboxId) {
             await apiClient.updateMobileInboxStatus(prefill.inboxId, 'imported').catch(() => {});
@@ -1425,7 +1438,25 @@ export function CreateCatalogItemModal() {
                   </label>
                   <select
                     value={category}
-                    onChange={(e) => setCategory(e.target.value as CatalogCategory)}
+                    onChange={(e) => {
+                      const nextCat = e.target.value as CatalogCategory;
+                      const hasGlow = Boolean(compoundParts?.some((p) => p.role === 'glow'));
+                      if (nextCat !== 'lighting' && (itemLight || hasGlow)) {
+                        const ok = window.confirm(
+                          'Changing category away from lighting will remove this item’s light source and glow parts. Continue?',
+                        );
+                        if (!ok) return;
+                        setItemLight(undefined);
+                        if (hasGlow && compoundParts) {
+                          setCompoundParts(
+                            compoundParts.map((p) =>
+                              p.role === 'glow' ? { ...p, role: undefined } : p,
+                            ),
+                          );
+                        }
+                      }
+                      setCategory(nextCat);
+                    }}
                     className="w-full rounded-lg border border-[#E5E2DC] bg-[#F7F6F3] px-2.5 py-1.5 text-[12.5px] font-medium capitalize text-[#18181B]"
                   >
                     {CatalogCategorySchema.options.map((c) => (
@@ -1435,6 +1466,187 @@ export function CreateCatalogItemModal() {
                     ))}
                   </select>
                 </div>
+
+                {category === 'lighting' && (
+                  <div className="col-span-2 space-y-2 rounded-lg border border-[#E5E2DC] bg-[#F7F6F3]/80 p-2.5">
+                    <div className="flex items-center justify-between">
+                      <span className="text-[11px] font-semibold uppercase tracking-wide text-[#57534E]">
+                        Light Source
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (itemLight) {
+                            setItemLight(undefined);
+                          } else {
+                            setItemLight({
+                              kind: 'point',
+                              offsetMm: { x: 0, y: Math.round(heightMm * 0.65), z: 0 },
+                              lumens: 400,
+                              kelvin: 2700,
+                              beamAngleDeg: 60,
+                              aimPitchDeg: -90,
+                            });
+                          }
+                        }}
+                        className={`rounded-md px-2 py-0.5 text-[11px] font-semibold ${
+                          itemLight
+                            ? 'border border-[#C83232]/25 bg-[#C83232]/8 text-[#C83232]'
+                            : 'bg-[#1C1917] text-white'
+                        }`}
+                      >
+                        {itemLight ? 'Remove Light' : '+ Add Light'}
+                      </button>
+                    </div>
+                    {itemLight && (
+                      <div className="grid grid-cols-3 gap-2 text-[11px]">
+                        <label className="flex flex-col gap-0.5">
+                          <span className="text-[#57534E]">Kind</span>
+                          <select
+                            value={itemLight.kind}
+                            onChange={(e) =>
+                              setItemLight({
+                                ...itemLight,
+                                kind: e.target.value as 'point' | 'spot',
+                              })
+                            }
+                            className="rounded border border-[#E5E2DC] bg-white px-1.5 py-1 text-[11.5px] text-[#18181B]"
+                          >
+                            <option value="point">Point</option>
+                            <option value="spot">Spot</option>
+                          </select>
+                        </label>
+                        <label className="flex flex-col gap-0.5">
+                          <span className="text-[#57534E]">Lumens</span>
+                          <input
+                            type="number"
+                            min={50}
+                            max={15000}
+                            step={50}
+                            value={itemLight.lumens}
+                            onChange={(e) =>
+                              setItemLight({
+                                ...itemLight,
+                                lumens: Math.max(50, Math.min(15000, Math.round(Number(e.target.value) || 400))),
+                              })
+                            }
+                            className="rounded border border-[#E5E2DC] bg-white px-1.5 py-1 font-mono text-[11.5px] tabular-nums text-[#18181B]"
+                          />
+                        </label>
+                        <label className="flex flex-col gap-0.5">
+                          <span className="text-[#57534E]">Kelvin (K)</span>
+                          <input
+                            type="number"
+                            min={1800}
+                            max={6500}
+                            step={100}
+                            value={itemLight.kelvin}
+                            onChange={(e) =>
+                              setItemLight({
+                                ...itemLight,
+                                kelvin: Math.max(1800, Math.min(6500, Math.round(Number(e.target.value) || 2700))),
+                              })
+                            }
+                            className="rounded border border-[#E5E2DC] bg-white px-1.5 py-1 font-mono text-[11.5px] tabular-nums text-[#18181B]"
+                          />
+                        </label>
+                        <label className="flex flex-col gap-0.5">
+                          <span className="text-[#57534E]">Offset X (mm)</span>
+                          <input
+                            type="number"
+                            min={-Math.floor(widthMm / 2)}
+                            max={Math.floor(widthMm / 2)}
+                            value={itemLight.offsetMm.x}
+                            onChange={(e) =>
+                              setItemLight({
+                                ...itemLight,
+                                offsetMm: {
+                                  ...itemLight.offsetMm,
+                                  x: Math.round(Number(e.target.value) || 0),
+                                },
+                              })
+                            }
+                            className="rounded border border-[#E5E2DC] bg-white px-1.5 py-1 font-mono text-[11.5px] tabular-nums text-[#18181B]"
+                          />
+                        </label>
+                        <label className="flex flex-col gap-0.5">
+                          <span className="text-[#57534E]">Offset Y (mm)</span>
+                          <input
+                            type="number"
+                            min={0}
+                            max={heightMm}
+                            value={itemLight.offsetMm.y}
+                            onChange={(e) =>
+                              setItemLight({
+                                ...itemLight,
+                                offsetMm: {
+                                  ...itemLight.offsetMm,
+                                  y: Math.round(Number(e.target.value) || 0),
+                                },
+                              })
+                            }
+                            className="rounded border border-[#E5E2DC] bg-white px-1.5 py-1 font-mono text-[11.5px] tabular-nums text-[#18181B]"
+                          />
+                        </label>
+                        <label className="flex flex-col gap-0.5">
+                          <span className="text-[#57534E]">Offset Z (mm)</span>
+                          <input
+                            type="number"
+                            min={-Math.floor(depthMm / 2)}
+                            max={Math.floor(depthMm / 2)}
+                            value={itemLight.offsetMm.z}
+                            onChange={(e) =>
+                              setItemLight({
+                                ...itemLight,
+                                offsetMm: {
+                                  ...itemLight.offsetMm,
+                                  z: Math.round(Number(e.target.value) || 0),
+                                },
+                              })
+                            }
+                            className="rounded border border-[#E5E2DC] bg-white px-1.5 py-1 font-mono text-[11.5px] tabular-nums text-[#18181B]"
+                          />
+                        </label>
+                        {itemLight.kind === 'spot' && (
+                          <>
+                            <label className="flex flex-col gap-0.5">
+                              <span className="text-[#57534E]">Beam (°)</span>
+                              <input
+                                type="number"
+                                min={15}
+                                max={180}
+                                value={itemLight.beamAngleDeg}
+                                onChange={(e) =>
+                                  setItemLight({
+                                    ...itemLight,
+                                    beamAngleDeg: Math.max(15, Math.min(180, Number(e.target.value) || 60)),
+                                  })
+                                }
+                                className="rounded border border-[#E5E2DC] bg-white px-1.5 py-1 font-mono text-[11.5px] tabular-nums text-[#18181B]"
+                              />
+                            </label>
+                            <label className="flex flex-col gap-0.5">
+                              <span className="text-[#57534E]">Aim Pitch (°)</span>
+                              <input
+                                type="number"
+                                min={-90}
+                                max={90}
+                                value={itemLight.aimPitchDeg}
+                                onChange={(e) =>
+                                  setItemLight({
+                                    ...itemLight,
+                                    aimPitchDeg: Math.max(-90, Math.min(90, Number(e.target.value) || -90)),
+                                  })
+                                }
+                                className="rounded border border-[#E5E2DC] bg-white px-1.5 py-1 font-mono text-[11.5px] tabular-nums text-[#18181B]"
+                              />
+                            </label>
+                          </>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                )}
 
                 <div>
                   <label className="mb-1 block text-[11.5px] font-medium text-[#57534E]">

@@ -526,7 +526,11 @@ function SinglePlacedItemMesh({
 
   return (
     <group
-      position={[item.position.x * MM_TO_M, item.elevationMm * MM_TO_M, item.position.z * MM_TO_M]}
+      position={[
+        item.position.x * MM_TO_M,
+        (item.elevationMm - (item.hangBelowMm ?? 0)) * MM_TO_M,
+        item.position.z * MM_TO_M,
+      ]}
       rotation={[0, rotY, 0]}
     >
       {isGlbModel && item.modelAsset ? (
@@ -900,7 +904,7 @@ export function PlacedItemsMesh({
         publishLiveDrawBadge({
           worldPos: [
             snapped.position.x * MM_TO_M,
-            (curElevMm + snapped.elevationMm + activeItem.heightMm + 160) * MM_TO_M,
+            (curElevMm + snapped.elevationMm - (activeItem.hangBelowMm ?? 0) + activeItem.heightMm + 160) * MM_TO_M,
             snapped.position.z * MM_TO_M,
           ],
           text: snapped.snapLabel,
@@ -950,6 +954,7 @@ export function PlacedItemsMesh({
       widthMm: cat.widthMm,
       depthMm: cat.depthMm,
       heightMm: cat.heightMm,
+      ...(cat.hangBelowMm !== undefined ? { hangBelowMm: cat.hangBelowMm } : {}),
       mountType: cat.mountType,
       primaryColor: cat.primaryColor,
       accentColor: cat.accentColor,

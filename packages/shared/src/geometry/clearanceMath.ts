@@ -329,6 +329,10 @@ function isErgonomicAdjacentPair(
   return false;
 }
 
+function itemBottomMm(item: Pick<PlacedItem, 'elevationMm' | 'hangBelowMm'>): number {
+  return item.elevationMm - (item.hangBelowMm ?? 0);
+}
+
 function makePairKey(idA: string, idB: string): string {
   return idA < idB ? `${idA}::${idB}` : `${idB}::${idA}`;
 }
@@ -383,7 +387,14 @@ export function evaluateFloorClearances(
     const polyA = footprints.get(a.id)!.corners;
     for (let j = i + 1; j < items.length; j++) {
       const b = items[j]!;
-      if (!verticalIntervalsOverlap(a.elevationMm, a.heightMm, b.elevationMm, b.heightMm)) {
+      if (
+        !verticalIntervalsOverlap(
+          itemBottomMm(a),
+          a.heightMm,
+          itemBottomMm(b),
+          b.heightMm,
+        )
+      ) {
         continue;
       }
       const polyB = footprints.get(b.id)!.corners;
@@ -421,7 +432,7 @@ export function evaluateFloorClearances(
     for (const item of items) {
       if (
         !verticalIntervalsOverlap(
-          item.elevationMm,
+          itemBottomMm(item),
           item.heightMm,
           opening.sillHeightMm,
           opening.heightMm,
@@ -493,7 +504,12 @@ export function evaluateFloorClearances(
         if (item.recipe === 'bed' && (side === 'left' || side === 'right') && other.category === 'bedroom') continue;
         if ((item.recipe === 'sofa' || item.recipe === 'armchair') && side === 'front' && other.recipe === 'coffee_table') continue;
         if (
-          !verticalIntervalsOverlap(item.elevationMm, item.heightMm, other.elevationMm, other.heightMm)
+          !verticalIntervalsOverlap(
+            itemBottomMm(item),
+            item.heightMm,
+            itemBottomMm(other),
+            other.heightMm,
+          )
         ) {
           continue;
         }

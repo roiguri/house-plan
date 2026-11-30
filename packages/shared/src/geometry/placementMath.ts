@@ -595,12 +595,14 @@ export function snapPlacedItem(
       candidate.heightMm <= 900);
 
   if (allowSurfaceStack) {
+    const WALL_HOST_RECIPES = new Set(['bookshelf', 'kitchen_wall_cabinet']);
     let bestHost: PlacedItem | null = null;
     let bestTopMm = 0;
 
     for (const other of otherItems) {
-      if (other.id === candidate.id || other.mountType === 'wall') continue;
-      const topMm = other.elevationMm + other.heightMm;
+      if (other.id === candidate.id) continue;
+      if (other.mountType === 'wall' && !WALL_HOST_RECIPES.has(other.recipe)) continue;
+      const topMm = other.elevationMm - (other.hangBelowMm ?? 0) + other.heightMm;
       if (topMm <= 0 || topMm + candidate.heightMm > ceilingHeightMm) continue;
       const otherFp = getItemFootprint2D(other);
       if (isPointInsideItemFootprint({ x: posX, z: posZ }, otherFp) && topMm > bestTopMm) {

@@ -919,7 +919,7 @@ Return strictly valid JSON matching this schema:
   "items": [
     {
       "name": string,
-      "category": "seating" | "tables" | "bedroom" | "storage" | "kitchen" | "bathroom" | "appliances" | "lighting" | "decor" | "plants" | "fixtures",
+      "category": "seating" | "tables" | "bedroom" | "storage" | "kitchen" | "bathroom" | "appliances" | "electronics" | "lighting" | "decor" | "plants" | "fixtures",
       "recommendedMode": "parametric" | "compound" | "photo_mapped",
       "recipe": "sofa" | "armchair" | "bed" | "dining_table" | "coffee_table" | "desk" | "chair" | "wardrobe" | "bookshelf" | "tv_console" | "kitchen_base_cabinet" | "kitchen_wall_cabinet" | "kitchen_tall_cabinet" | "kitchen_island" | "fridge" | "oven_range" | "dishwasher" | "washer_dryer" | "toilet" | "vanity_sink" | "bathtub" | "shower_enclosure" | "lamp" | "rug" | "wall_art" | "mirror" | "plant" | "sideboard" | "generic_box",
       "mountType": "floor" | "surface" | "wall",
@@ -1231,7 +1231,7 @@ Return strictly valid JSON:
   "items": [
     {
       "label": string (short concise item title),
-      "category": "seating" | "tables" | "bedroom" | "storage" | "kitchen" | "bathroom" | "appliances" | "lighting" | "decor" | "plants" | "fixtures",
+      "category": "seating" | "tables" | "bedroom" | "storage" | "kitchen" | "bathroom" | "appliances" | "electronics" | "lighting" | "decor" | "plants" | "fixtures",
       "recipe": "sofa" | "armchair" | "bed" | "dining_table" | "coffee_table" | "desk" | "chair" | "wardrobe" | "bookshelf" | "tv_console" | "kitchen_base_cabinet" | "kitchen_wall_cabinet" | "kitchen_tall_cabinet" | "kitchen_island" | "fridge" | "oven_range" | "dishwasher" | "washer_dryer" | "toilet" | "vanity_sink" | "bathtub" | "shower_enclosure" | "lamp" | "rug" | "wall_art" | "mirror" | "plant" | "sideboard" | "generic_box",
       "mountType": "floor" | "surface" | "wall",
       "box_2d": [ymin, xmin, ymax, xmax] (integers 0..1000 tightly bounding ONLY this item),
@@ -1402,7 +1402,7 @@ export async function extractFurnitureFromPhoto(input: {
 Ignore everything outside box_2d. Return strictly valid JSON matching this schema:
 {
   "name": string,
-  "category": "seating" | "tables" | "bedroom" | "storage" | "kitchen" | "bathroom" | "appliances" | "lighting" | "decor" | "plants" | "fixtures",
+  "category": "seating" | "tables" | "bedroom" | "storage" | "kitchen" | "bathroom" | "appliances" | "electronics" | "lighting" | "decor" | "plants" | "fixtures",
   "recommendedMode": "parametric" | "compound" | "photo_mapped",
   "recipe": "sofa" | "armchair" | "bed" | "dining_table" | "coffee_table" | "desk" | "chair" | "wardrobe" | "bookshelf" | "tv_console" | "kitchen_base_cabinet" | "kitchen_wall_cabinet" | "kitchen_tall_cabinet" | "kitchen_island" | "fridge" | "oven_range" | "dishwasher" | "washer_dryer" | "toilet" | "vanity_sink" | "bathtub" | "shower_enclosure" | "lamp" | "rug" | "wall_art" | "mirror" | "plant" | "sideboard" | "generic_box",
   "mountType": "floor" | "surface" | "wall",

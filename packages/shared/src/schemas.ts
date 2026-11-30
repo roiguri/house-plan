@@ -406,6 +406,7 @@ export const CatalogCategorySchema = z.enum([
   'kitchen',
   'bathroom',
   'appliances',
+  'electronics',
   'lighting',
   'decor',
   'plants',

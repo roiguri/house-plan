@@ -118,6 +118,8 @@ function StudioWorkspace() {
           store.setPhoneSyncOpen(false);
         } else if (store.createCatalogModalOpen) {
           store.closeCreateCatalogModal();
+        } else if (store.placingWalkPin) {
+          store.setPlacingWalkPin(null);
         } else if (store.cameraMode === 'walk') {
           store.setCameraMode('orbit');
         } else if (store.activePaintMaterialId) {

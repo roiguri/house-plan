@@ -7,6 +7,7 @@ import {
   computeFloorElevationsMm,
   computeWalkthroughStep,
   detectRooms,
+  pointInPolygon,
   type DetectedRoom,
   type Floor,
 } from '@house-plan/shared';
@@ -86,6 +87,7 @@ export function SceneCameraRig() {
   const hoveringSelectedObject = useEditorStore((s) => s.hoveringSelectedObject);
   const walkthroughEyeHeightMm = useEditorStore((s) => s.walkthroughEyeHeightMm);
   const walkthroughFovDeg = useEditorStore((s) => s.walkthroughFovDeg);
+  const walkSpawnPoint = useEditorStore((s) => s.walkSpawnPoint);
 
   const controlsRef = useRef<OrbitControlsImpl | null>(null);
   const perspRef = useRef<THREE.PerspectiveCamera | null>(null);
@@ -185,8 +187,8 @@ export function SceneCameraRig() {
   const activeFloorId = activeFloor?.id ?? null;
   const projectId = project?.id ?? null;
 
-  const latestRef = useRef({ project, activeFloor, size, walkthroughEyeHeightMm });
-  latestRef.current = { project, activeFloor, size, walkthroughEyeHeightMm };
+  const latestRef = useRef({ project, activeFloor, size, walkthroughEyeHeightMm, walkSpawnPoint });
+  latestRef.current = { project, activeFloor, size, walkthroughEyeHeightMm, walkSpawnPoint };
 
   useEffect(() => {
     const {
@@ -194,6 +196,7 @@ export function SceneCameraRig() {
       activeFloor: curFloor,
       size: curSize,
       walkthroughEyeHeightMm: curEyeHeightMm,
+      walkSpawnPoint: curWalkSpawn,
     } = latestRef.current;
     const activeCam = cameraMode === 'top' ? orthoRef.current : perspRef.current;
     if (!curProject || !curFloor || !activeCam) return;
@@ -219,9 +222,31 @@ export function SceneCameraRig() {
 
     if (cameraMode === 'walk') {
       const eyeYM = (elevMm + curEyeHeightMm) * MM_TO_M;
-      toPos = new THREE.Vector3(bounds.centerX, eyeYM, bounds.centerZ);
-      walkAnglesRef.current = { yaw: 0, pitch: -0.04 };
-      const lookTarget = new THREE.Vector3(bounds.centerX, eyeYM - 0.1, bounds.centerZ - 2.5);
+      const spawnX = curWalkSpawn ? curWalkSpawn.x * MM_TO_M : bounds.centerX;
+      const spawnZ = curWalkSpawn ? curWalkSpawn.z * MM_TO_M : bounds.centerZ;
+      toPos = new THREE.Vector3(spawnX, eyeYM, spawnZ);
+
+      // If dropped inside a room, face gently toward the room center so you don't stare into a wall
+      let initialYaw = 0;
+      if (curWalkSpawn) {
+        const roomAtSpawn = detectRooms(curFloor.walls, curFloor.roomOverrides).find((r) =>
+          pointInPolygon(curWalkSpawn, r.polygon),
+        );
+        if (roomAtSpawn) {
+          const dx = roomAtSpawn.centroid.x - curWalkSpawn.x;
+          const dz = roomAtSpawn.centroid.z - curWalkSpawn.z;
+          if (Math.hypot(dx, dz) > 250) {
+            // Camera forward vector is (-sin(yaw), -cos(yaw))
+            initialYaw = Math.atan2(-dx, -dz);
+          }
+        }
+      }
+      walkAnglesRef.current = { yaw: initialYaw, pitch: -0.04 };
+      const lookTarget = new THREE.Vector3(
+        spawnX - Math.sin(initialYaw) * 2.5,
+        eyeYM - 0.1,
+        spawnZ - Math.cos(initialYaw) * 2.5,
+      );
       activeCam.position.copy(toPos);
       activeCam.lookAt(lookTarget);
       transitionRef.current.active = false;

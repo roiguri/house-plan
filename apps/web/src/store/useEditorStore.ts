@@ -398,6 +398,8 @@ export interface EditorState {
   mepPlacementKind: MepPointKind | null;
   walkthroughEyeHeightMm: number;
   walkthroughFovDeg: number;
+  placingWalkPin: 'drag' | 'click' | null;
+  walkSpawnPoint: Point2DMm | null;
   leftSidebarWidthPx: number;
   rightInspectorWidthPx: number;
   bomDrawerWidthPx: number;
@@ -423,6 +425,8 @@ export interface EditorState {
   // UI & View state
   setTool: (tool: ToolId) => void;
   setCameraMode: (mode: CameraMode) => void;
+  setPlacingWalkPin: (mode: 'drag' | 'click' | null) => void;
+  enterWalkAtPoint: (pt: Point2DMm) => void;
   toggleCameraMode: () => void;
   triggerFitCamera: () => void;
   toggleZenMode: () => void;
@@ -840,6 +844,8 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   mepPlacementKind: null,
   walkthroughEyeHeightMm: 1700,
   walkthroughFovDeg: 65,
+  placingWalkPin: null,
+  walkSpawnPoint: null,
   leftSidebarWidthPx: 260,
   rightInspectorWidthPx: 276,
   bomDrawerWidthPx: 340,
@@ -1226,7 +1232,37 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   },
 
   setCameraMode(mode) {
-    set({ cameraMode: mode });
+    set({
+      cameraMode: mode,
+      placingWalkPin: null,
+      ...(mode !== 'walk' ? { walkSpawnPoint: null } : {}),
+    });
+  },
+
+  setPlacingWalkPin(mode) {
+    set((s) => ({
+      placingWalkPin: mode,
+      ...(mode
+        ? {
+            placingCatalogItemId: null,
+            placingPreview: null,
+            placingDoorPresetId: null,
+            placingWindowPresetId: null,
+            activePaintMaterialId: null,
+            mepPlacementKind: null,
+            cameraMode: s.cameraMode === 'walk' ? 'orbit' : s.cameraMode,
+          }
+        : {}),
+    }));
+  },
+
+  enterWalkAtPoint(pt) {
+    set((s) => ({
+      walkSpawnPoint: { x: Math.round(pt.x), z: Math.round(pt.z) },
+      placingWalkPin: null,
+      cameraMode: 'walk',
+      cameraFitTick: s.cameraFitTick + 1,
+    }));
   },
 
   toggleCameraMode() {

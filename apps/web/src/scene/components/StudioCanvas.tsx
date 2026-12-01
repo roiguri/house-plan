@@ -22,6 +22,7 @@ import { CeilingsMesh, SectionCapsMesh, SectionClippingController } from './Ceil
 import { Phase4LightingAndMepMesh, PhysicalSunRig } from './Phase4LightingAndMepMesh';
 import { CadOverlays3D } from './CadOverlays3D';
 import { InteractionLayer } from './InteractionLayer';
+import { WalkPegmanLayer } from './WalkPegmanLayer';
 import { ProjectionSync, SceneHtmlOverlay } from './SceneHtmlOverlay';
 
 const MM_TO_M = 0.001;
@@ -36,6 +37,8 @@ export function StudioCanvas() {
   const readOnlyMode = useEditorStore((s) => s.readOnlyMode);
   const calibrationActive = useEditorStore((s) => s.calibration.active);
   const placingCatalogItemId = useEditorStore((s) => s.placingCatalogItemId);
+  const placingWalkPin = useEditorStore((s) => s.placingWalkPin);
+  const setPlacingWalkPin = useEditorStore((s) => s.setPlacingWalkPin);
   const pointerDownPosRef = useRef<{ x: number; y: number } | null>(null);
 
   const sortedFloors = useMemo(() => {
@@ -89,8 +92,11 @@ export function StudioCanvas() {
   const activeYM = activeElevationMm * MM_TO_M;
   const belowElevationMm = floorBelow ? elevations.get(floorBelow.id) ?? 0 : 0;
 
-  const cursorStyle =
-    calibrationActive || placingCatalogItemId || (activeTool !== 'select' && activeTool !== 'view')
+  const cursorStyle = placingWalkPin
+    ? placingWalkPin === 'drag'
+      ? 'grabbing'
+      : 'crosshair'
+    : calibrationActive || placingCatalogItemId || (activeTool !== 'select' && activeTool !== 'view')
       ? 'crosshair'
       : activeTool === 'view'
         ? 'grab'
@@ -222,10 +228,27 @@ export function StudioCanvas() {
 
         {/* CAD interaction hit plane, snap indicators, wall-end handles (disabled in view-only mode) */}
         {!readOnlyMode && <InteractionLayer floor={effectiveFloor} elevationMm={activeElevationMm} />}
+
+        {/* Draggable Pegman drop target & 3D standing preview */}
+        <WalkPegmanLayer floor={effectiveFloor} elevationMm={activeElevationMm} />
       </Canvas>
 
       {/* Projected 2D DOM overlay for room labels, selected badges, and drawing callouts */}
       <SceneHtmlOverlay />
+
+      {/* Click-to-drop Pegman banner */}
+      {placingWalkPin === 'click' && (
+        <div className="pointer-events-auto absolute top-3 left-1/2 z-30 flex -translate-x-1/2 items-center gap-2 rounded-full border border-[#D97706]/40 bg-[#FFFBEB]/95 px-3.5 py-1.5 text-[12px] font-medium text-[#92400E] shadow-md backdrop-blur-xs">
+          <span>Click any room to drop in &amp; walk</span>
+          <button
+            type="button"
+            onClick={() => setPlacingWalkPin(null)}
+            className="ml-1 inline-flex items-center gap-1 rounded-full border border-[#FCD34D] bg-[#FFFFFF] px-2 py-0.5 text-[11px] font-semibold text-[#92400E] hover:bg-[#FEF3C7]"
+          >
+            Cancel (Esc)
+          </button>
+        </div>
+      )}
 
       {/* Active Room Focus Banner Pill */}
       {focusedRoom && (

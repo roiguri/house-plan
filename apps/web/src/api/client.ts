@@ -57,6 +57,17 @@ export interface UploadedModelResponse {
   bounds: MeshBounds3D;
 }
 
+export class ProjectConflictError extends Error {
+  readonly status = 409;
+  readonly current: Project;
+
+  constructor(current: Project) {
+    super('This project was changed somewhere else.');
+    this.name = 'ProjectConflictError';
+    this.current = current;
+  }
+}
+
 async function parseErrorMessage(response: Response): Promise<string> {
   try {
     const data = (await response.json()) as { error?: string };
@@ -103,12 +114,33 @@ export const apiClient = {
     return requestJson<Project>(`/api/projects/${encodeURIComponent(id)}`);
   },
 
-  updateProject(project: Project): Promise<Project> {
-    return requestJson<Project>(`/api/projects/${encodeURIComponent(project.id)}`, {
+  async updateProject(project: Project, options?: { ifMatch?: string }): Promise<Project> {
+    const ifMatch = options?.ifMatch ?? project.updatedAt;
+    const headers: Record<string, string> = {
+      'Content-Type': 'application/json',
+    };
+    if (ifMatch) {
+      headers['If-Match'] = ifMatch;
+    }
+    const response = await fetch(`/api/projects/${encodeURIComponent(project.id)}`, {
       method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
+      headers,
       body: JSON.stringify(project),
     });
+    if (response.status === 409) {
+      const payload = (await response.json().catch(() => null)) as {
+        error?: string;
+        current?: Project;
+      } | null;
+      if (payload?.current) {
+        throw new ProjectConflictError(payload.current);
+      }
+      throw new Error('This project was changed somewhere else.');
+    }
+    if (!response.ok) {
+      throw new Error(await parseErrorMessage(response));
+    }
+    return (await response.json()) as Project;
   },
 
   deleteProject(id: string): Promise<void> {

@@ -99,32 +99,89 @@ export function registerProjectRoutes(
   });
 
   app.put<{ Params: { id: string } }>('/api/projects/:id', async (req, reply) => {
-    const existing = db
-      .prepare('SELECT id, created_at FROM projects WHERE id = ?')
-      .get(req.params.id) as { id: string; created_at: string } | undefined;
+    const rawBody =
+      typeof req.body === 'object' && req.body !== null
+        ? ({ ...req.body } as Record<string, unknown>)
+        : {};
 
-    if (!existing) {
+    const rawIfMatch = req.headers['if-match'];
+    const ifMatchHeader = (Array.isArray(rawIfMatch) ? rawIfMatch[0] : rawIfMatch)
+      ?.trim()
+      .replace(/^"(.*)"$/, '$1');
+    const bodyUpdatedAt =
+      typeof rawBody.updatedAt === 'string' && rawBody.updatedAt.trim().length > 0
+        ? rawBody.updatedAt.trim()
+        : undefined;
+    const baseVersion =
+      ifMatchHeader && ifMatchHeader.length > 0 ? ifMatchHeader : bodyUpdatedAt ?? null;
+
+    if (baseVersion === null) {
+      req.log.warn(
+        { projectId: req.params.id },
+        'PUT /api/projects/:id received without If-Match header or body.updatedAt; allowing unconditional overwrite',
+      );
+    }
+
+    type PutTxResult =
+      | { kind: 'not_found' }
+      | { kind: 'conflict'; current: Project }
+      | { kind: 'invalid'; details: unknown }
+      | { kind: 'ok'; project: Project };
+
+    const executePut = db.transaction((): PutTxResult => {
+      const existing = db
+        .prepare('SELECT id, created_at, updated_at, data_json FROM projects WHERE id = ?')
+        .get(req.params.id) as
+        | { id: string; created_at: string; updated_at: string; data_json: string }
+        | undefined;
+
+      if (!existing) {
+        return { kind: 'not_found' };
+      }
+
+      if (baseVersion !== null && baseVersion !== existing.updated_at) {
+        return {
+          kind: 'conflict',
+          current: ensureProjectVariants(JSON.parse(existing.data_json) as Project),
+        };
+      }
+
+      let nextUpdatedAt = new Date().toISOString();
+      if (nextUpdatedAt <= existing.updated_at) {
+        const existingMs = Date.parse(existing.updated_at);
+        nextUpdatedAt = new Date((Number.isFinite(existingMs) ? existingMs : Date.now()) + 1).toISOString();
+      }
+
+      const candidate = {
+        ...rawBody,
+        id: req.params.id,
+        createdAt: existing.created_at,
+        updatedAt: nextUpdatedAt,
+      };
+
+      const parsed = ProjectSchema.safeParse(candidate);
+      if (!parsed.success) {
+        return { kind: 'invalid', details: parsed.error.flatten() };
+      }
+
+      upsertProjectRow(db, parsed.data);
+      return { kind: 'ok', project: parsed.data };
+    });
+
+    const result = executePut();
+    if (result.kind === 'not_found') {
       return reply.code(404).send({ error: 'Project not found' });
     }
-
-    const rawBody = typeof req.body === 'object' && req.body !== null ? { ...req.body } : {};
-    const candidate = {
-      ...rawBody,
-      id: req.params.id,
-      createdAt: existing.created_at,
-      updatedAt: new Date().toISOString(),
-    };
-
-    const parsed = ProjectSchema.safeParse(candidate);
-    if (!parsed.success) {
+    if (result.kind === 'conflict') {
+      return reply.code(409).send({ error: 'conflict', current: result.current });
+    }
+    if (result.kind === 'invalid') {
       return reply.code(400).send({
         error: 'Invalid project payload',
-        details: parsed.error.flatten(),
+        details: result.details,
       });
     }
-
-    upsertProjectRow(db, parsed.data);
-    return parsed.data;
+    return result.project;
   });
 
   app.delete<{ Params: { id: string } }>('/api/projects/:id', async (req, reply) => {

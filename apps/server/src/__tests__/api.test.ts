@@ -187,4 +187,60 @@ describe('House Plan Fastify + SQLite API', () => {
     expect(sfCutouts).toHaveLength(1);
     expect(sfCutouts[0]!.label).toBe('Stairwell');
   });
+
+  it('enforces optimistic concurrency on PUT /api/projects/:id (409 on stale base, 200 on match or omitted base)', async () => {
+    const createdRes = await instance.app.inject({
+      method: 'POST',
+      url: '/api/projects',
+      payload: { name: 'Conflict Guard Plan' },
+    });
+    expect(createdRes.statusCode).toBe(201);
+    const v1 = createdRes.json() as Project;
+
+    // Matching If-Match -> 200 and strictly newer updatedAt
+    const put1 = await instance.app.inject({
+      method: 'PUT',
+      url: `/api/projects/${v1.id}`,
+      headers: { 'if-match': v1.updatedAt },
+      payload: { ...v1, name: 'Version Two' },
+    });
+    expect(put1.statusCode).toBe(200);
+    const v2 = put1.json() as Project;
+    expect(v2.name).toBe('Version Two');
+    expect(v2.updatedAt > v1.updatedAt).toBe(true);
+
+    // Stale body.updatedAt (no If-Match) -> 409 with current stored project
+    const staleBodyPut = await instance.app.inject({
+      method: 'PUT',
+      url: `/api/projects/${v1.id}`,
+      payload: { ...v1, name: 'Stale Overwrite Attempt' },
+    });
+    expect(staleBodyPut.statusCode).toBe(409);
+    const conflictBody = staleBodyPut.json() as { error: string; current: Project };
+    expect(conflictBody.error).toBe('conflict');
+    expect(conflictBody.current.name).toBe('Version Two');
+    expect(conflictBody.current.updatedAt).toBe(v2.updatedAt);
+
+    // Stale If-Match header -> 409 even if body has v2.updatedAt
+    const staleHeaderPut = await instance.app.inject({
+      method: 'PUT',
+      url: `/api/projects/${v1.id}`,
+      headers: { 'if-match': v1.updatedAt },
+      payload: { ...v2, name: 'Stale Header Attempt' },
+    });
+    expect(staleHeaderPut.statusCode).toBe(409);
+
+    // Omitting both If-Match and body.updatedAt -> 200 (backward compatible)
+    const { updatedAt: _omit, ...withoutUpdatedAt } = v2;
+    void _omit;
+    const noBasePut = await instance.app.inject({
+      method: 'PUT',
+      url: `/api/projects/${v1.id}`,
+      payload: { ...withoutUpdatedAt, name: 'Legacy Script Save' },
+    });
+    expect(noBasePut.statusCode).toBe(200);
+    const v3 = noBasePut.json() as Project;
+    expect(v3.name).toBe('Legacy Script Save');
+    expect(v3.updatedAt > v2.updatedAt).toBe(true);
+  });
 });

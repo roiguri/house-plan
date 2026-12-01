@@ -16,6 +16,7 @@ import { BottomHintBar } from './components/BottomHintBar';
 import { EmptyCanvasOverlay } from './components/EmptyCanvasOverlay';
 import { CommandPalette } from './components/CommandPalette';
 import { MobileCompanionApp } from './components/MobileCompanionApp';
+import { SaveConflictBanner } from './components/SaveConflictBanner';
 import { PhoneSyncModal } from './components/PhoneSyncModal';
 import { ShortcutsModal } from './components/ShortcutsModal';
 import { ToastStack } from './components/ToastStack';
@@ -328,6 +329,7 @@ function DesktopStudioApp() {
   return (
     <>
       {project ? <StudioWorkspace /> : <ProjectsDashboard />}
+      <SaveConflictBanner />
       <ToastStack />
     </>
   );
@@ -341,6 +343,7 @@ export function App() {
     return (
       <>
         <MobileCompanionApp />
+        <SaveConflictBanner />
         <ToastStack />
       </>
     );

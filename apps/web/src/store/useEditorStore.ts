@@ -58,7 +58,7 @@ import {
   type Wall,
   type WallKind,
 } from '@house-plan/shared';
-import { apiClient } from '../api/client';
+import { apiClient, ProjectConflictError } from '../api/client';
 import { prepareBlueprintFile } from '../utils/pdfToPng';
 
 export type ToolId =
@@ -264,6 +264,8 @@ const SAVE_DEBOUNCE_MS = 450;
 
 let pendingSaveTimer: ReturnType<typeof setTimeout> | null = null;
 let lastSaveGeneration = 0;
+let inFlightSave = false;
+let saveQueuedAfterInFlight = false;
 
 function makeId(prefix: string): string {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
@@ -331,6 +333,7 @@ export interface EditorState {
   loadingProject: boolean;
   saveState: SaveState;
   saveError: string | null;
+  saveConflict: Project | null;
 
   past: Project[];
   future: Project[];
@@ -407,6 +410,9 @@ export interface EditorState {
   openLoadedProject: (project: Project, options?: { startInTopPlan?: boolean; leftTab?: LeftTab }) => void;
   closeProject: () => Promise<void>;
   flushSave: () => Promise<void>;
+  refreshProjectFromServer: () => Promise<void>;
+  resolveConflictReload: () => void;
+  resolveConflictOverwrite: () => Promise<void>;
 
   // History & low-level mutation
   mutateProject: (updater: (project: Project) => Project | null, options?: { pushHistory?: boolean }) => void;
@@ -690,30 +696,72 @@ export interface EditorState {
   dismissToast: (id: string) => void;
 }
 
-function scheduleAutosave(getState: () => EditorState, setState: (partial: Partial<EditorState>) => void) {
+type StoreSetState = (
+  partial: Partial<EditorState> | ((state: EditorState) => Partial<EditorState>),
+) => void;
+
+async function runAutosaveNow(getState: () => EditorState, setState: StoreSetState, gen: number) {
+  if (getState().saveConflict !== null) return;
+  const current = getState().project;
+  if (!current) return;
+
+  if (inFlightSave) {
+    saveQueuedAfterInFlight = true;
+    return;
+  }
+
+  inFlightSave = true;
+  try {
+    const saved = await apiClient.updateProject(current);
+    setState((s) => ({
+      project:
+        s.project && s.project.id === saved.id
+          ? { ...s.project, updatedAt: saved.updatedAt }
+          : s.project,
+      ...(gen === lastSaveGeneration && !saveQueuedAfterInFlight
+        ? { saveState: 'saved', saveError: null }
+        : {}),
+    }));
+  } catch (err) {
+    if (err instanceof ProjectConflictError) {
+      if (pendingSaveTimer) {
+        clearTimeout(pendingSaveTimer);
+        pendingSaveTimer = null;
+      }
+      saveQueuedAfterInFlight = false;
+      setState({
+        saveConflict: ensureProjectVariants(err.current),
+        saveState: 'error',
+        saveError: err.message,
+      });
+    } else if (gen === lastSaveGeneration) {
+      const message = err instanceof Error ? err.message : 'Failed to save changes.';
+      setState({ saveState: 'error', saveError: message });
+      getState().pushToast('error', `Autosave failed: ${message}`);
+    }
+  } finally {
+    inFlightSave = false;
+    if (saveQueuedAfterInFlight && getState().saveConflict === null && getState().project) {
+      saveQueuedAfterInFlight = false;
+      const nextGen = lastSaveGeneration;
+      void runAutosaveNow(getState, setState, nextGen);
+    }
+  }
+}
+
+function scheduleAutosave(getState: () => EditorState, setState: StoreSetState) {
+  if (getState().saveConflict !== null) {
+    return;
+  }
   if (pendingSaveTimer) {
     clearTimeout(pendingSaveTimer);
   }
   const gen = ++lastSaveGeneration;
   setState({ saveState: 'saving', saveError: null });
 
-  pendingSaveTimer = setTimeout(async () => {
+  pendingSaveTimer = setTimeout(() => {
     pendingSaveTimer = null;
-    const current = getState().project;
-    if (!current) return;
-    try {
-      const saved = await apiClient.updateProject(current);
-      if (gen === lastSaveGeneration) {
-        setState({ saveState: 'saved', saveError: null });
-      }
-      void saved;
-    } catch (err) {
-      if (gen === lastSaveGeneration) {
-        const message = err instanceof Error ? err.message : 'Failed to save changes.';
-        setState({ saveState: 'error', saveError: message });
-        getState().pushToast('error', `Autosave failed: ${message}`);
-      }
-    }
+    void runAutosaveNow(getState, setState, gen);
   }, SAVE_DEBOUNCE_MS);
 }
 
@@ -722,6 +770,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   loadingProject: false,
   saveState: 'idle',
   saveError: null,
+  saveConflict: null,
 
   past: [],
   future: [],
@@ -799,13 +848,20 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   toasts: [],
 
   async loadProject(id: string) {
-    set({ loadingProject: true, saveError: null });
+    if (pendingSaveTimer) {
+      clearTimeout(pendingSaveTimer);
+      pendingSaveTimer = null;
+    }
+    saveQueuedAfterInFlight = false;
+    set({ loadingProject: true, saveError: null, saveConflict: null });
     try {
       const loaded = ensureProjectVariants(await apiClient.getProject(id));
       set({
         project: loaded,
         loadingProject: false,
         saveState: 'saved',
+        saveError: null,
+        saveConflict: null,
         past: [],
         future: [],
         selection: null,
@@ -851,12 +907,14 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       clearTimeout(pendingSaveTimer);
       pendingSaveTimer = null;
     }
+    saveQueuedAfterInFlight = false;
     const normalized = ensureProjectVariants(project);
     set({
       project: normalized,
       loadingProject: false,
       saveState: 'saved',
       saveError: null,
+      saveConflict: null,
       past: [],
       future: [],
       selection: null,
@@ -896,21 +954,154 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       clearTimeout(pendingSaveTimer);
       pendingSaveTimer = null;
     }
-    const { project, saveState } = get();
-    if (!project || saveState !== 'saving') return;
+    const { project, saveState, saveConflict } = get();
+    if (!project || saveConflict !== null || saveState !== 'saving' || inFlightSave) return;
+    const gen = ++lastSaveGeneration;
+    inFlightSave = true;
     try {
-      await apiClient.updateProject(project);
-      set({ saveState: 'saved', saveError: null });
+      const saved = await apiClient.updateProject(project);
+      set((s) => ({
+        project:
+          s.project && s.project.id === saved.id
+            ? { ...s.project, updatedAt: saved.updatedAt }
+            : s.project,
+        ...(gen === lastSaveGeneration ? { saveState: 'saved', saveError: null } : {}),
+      }));
     } catch (err) {
-      const message = err instanceof Error ? err.message : 'Failed to save changes.';
-      set({ saveState: 'error', saveError: message });
+      if (err instanceof ProjectConflictError) {
+        saveQueuedAfterInFlight = false;
+        set({
+          saveConflict: ensureProjectVariants(err.current),
+          saveState: 'error',
+          saveError: err.message,
+        });
+      } else {
+        const message = err instanceof Error ? err.message : 'Failed to save changes.';
+        set({ saveState: 'error', saveError: message });
+      }
+    } finally {
+      inFlightSave = false;
+    }
+  },
+
+  async refreshProjectFromServer() {
+    const initial = get();
+    if (!initial.project || initial.loadingProject || initial.saveConflict !== null) return;
+    const projectId = initial.project.id;
+    let remote: Project;
+    try {
+      remote = ensureProjectVariants(await apiClient.getProject(projectId));
+    } catch {
+      return;
+    }
+    const latest = get();
+    if (!latest.project || latest.project.id !== projectId || latest.saveConflict !== null) return;
+    if (remote.updatedAt <= latest.project.updatedAt) return;
+
+    const hasPendingSave =
+      pendingSaveTimer !== null ||
+      inFlightSave ||
+      saveQueuedAfterInFlight ||
+      latest.saveState === 'saving';
+
+    if (hasPendingSave) {
+      if (pendingSaveTimer) {
+        clearTimeout(pendingSaveTimer);
+        pendingSaveTimer = null;
+      }
+      saveQueuedAfterInFlight = false;
+      set({
+        saveConflict: remote,
+        saveState: 'error',
+        saveError: 'This project was changed somewhere else.',
+      });
+      return;
+    }
+
+    const nextSelection = isSelectionValid(remote, latest.selection)
+      ? latest.selection
+      : null;
+    set({
+      project: remote,
+      selection: nextSelection,
+      past: [],
+      future: [],
+      saveState: 'saved',
+      saveError: null,
+    });
+    get().pushToast('info', 'Updated from elsewhere');
+  },
+
+  resolveConflictReload() {
+    const { saveConflict, selection } = get();
+    if (!saveConflict) return;
+    if (pendingSaveTimer) {
+      clearTimeout(pendingSaveTimer);
+      pendingSaveTimer = null;
+    }
+    saveQueuedAfterInFlight = false;
+    const normalized = ensureProjectVariants(saveConflict);
+    const nextSelection = isSelectionValid(normalized, selection) ? selection : null;
+    set({
+      project: normalized,
+      selection: nextSelection,
+      past: [],
+      future: [],
+      saveConflict: null,
+      saveState: 'saved',
+      saveError: null,
+    });
+    get().pushToast('info', 'Reloaded latest project.');
+  },
+
+  async resolveConflictOverwrite() {
+    const { project, saveConflict } = get();
+    if (!project || !saveConflict) return;
+    if (pendingSaveTimer) {
+      clearTimeout(pendingSaveTimer);
+      pendingSaveTimer = null;
+    }
+    saveQueuedAfterInFlight = false;
+    const gen = ++lastSaveGeneration;
+    set({ saveState: 'saving', saveError: null });
+    inFlightSave = true;
+    try {
+      const saved = await apiClient.updateProject(project, {
+        ifMatch: saveConflict.updatedAt,
+      });
+      set((s) => ({
+        project:
+          s.project && s.project.id === saved.id
+            ? { ...s.project, updatedAt: saved.updatedAt }
+            : s.project,
+        saveConflict: null,
+        ...(gen === lastSaveGeneration ? { saveState: 'saved', saveError: null } : {}),
+      }));
+      get().pushToast('success', 'Saved your version.');
+    } catch (err) {
+      if (err instanceof ProjectConflictError) {
+        set({
+          saveConflict: ensureProjectVariants(err.current),
+          saveState: 'error',
+          saveError: err.message,
+        });
+      } else {
+        const message = err instanceof Error ? err.message : 'Failed to save changes.';
+        set({ saveState: 'error', saveError: message });
+        get().pushToast('error', `Overwrite failed: ${message}`);
+      }
+    } finally {
+      inFlightSave = false;
     }
   },
 
   async closeProject() {
     await get().flushSave();
+    saveQueuedAfterInFlight = false;
     set({
       project: null,
+      saveConflict: null,
+      saveError: null,
       selection: null,
       hoveringSelectedObject: false,
       past: [],

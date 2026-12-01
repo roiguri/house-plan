@@ -109,14 +109,14 @@ export function WalkPegmanLayer({ floor, elevationMm }: WalkPegmanLayerProps) {
 
     let clickDownPos: { x: number; y: number } | null = null;
     const onCanvasPointerDown = (ev: PointerEvent) => {
-      if (placingWalkPin !== 'click' || ev.button !== 0) return;
+      if (placingWalkPin !== 'click' || (ev.pointerType === 'mouse' && ev.button !== 0)) return;
       clickDownPos = { x: ev.clientX, y: ev.clientY };
     };
     const onCanvasPointerUp = (ev: PointerEvent) => {
-      if (placingWalkPin !== 'click' || ev.button !== 0 || !clickDownPos) return;
+      if (placingWalkPin !== 'click' || (ev.pointerType === 'mouse' && ev.button !== 0) || !clickDownPos) return;
       const delta = Math.hypot(ev.clientX - clickDownPos.x, ev.clientY - clickDownPos.y);
       clickDownPos = null;
-      if (delta > 6) return;
+      if (delta > 10) return;
       const pt = raycastClientPoint(ev.clientX, ev.clientY);
       if (pt) {
         publishLiveDrawBadge(null);

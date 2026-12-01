@@ -101,6 +101,9 @@ export function Mobile3DViewer({ projectId, onBack }: Mobile3DViewerProps) {
   const redo = useEditorStore((s) => s.redo);
   const pastCount = useEditorStore((s) => s.past.length);
   const futureCount = useEditorStore((s) => s.future.length);
+  const placingWalkPin = useEditorStore((s) => s.placingWalkPin);
+  const setPlacingWalkPin = useEditorStore((s) => s.setPlacingWalkPin);
+  const [pegmanDragPos, setPegmanDragPos] = useState<{ x: number; y: number } | null>(null);
 
   const [editMode, setEditMode] = useState(false);
   const [catalogOpen, setCatalogOpen] = useState(false);
@@ -509,14 +512,91 @@ export function Mobile3DViewer({ projectId, onBack }: Mobile3DViewerProps) {
             </button>
             <button
               type="button"
-              onClick={() => setCameraMode('walk')}
-              className={`rounded-md px-1.5 py-1 text-[10.5px] font-semibold ${
-                cameraMode === 'walk' ? 'bg-white text-[#18181B] shadow-xs' : 'text-[#57534E]'
-              }`}
+              data-testid="mobile-camera-mode-walk"
+              onPointerDown={(e) => {
+                if (e.button !== 0 && e.pointerType === 'mouse') return;
+                const startX = e.clientX;
+                const startY = e.clientY;
+                let dragging = false;
+
+                const onMove = (ev: PointerEvent) => {
+                  if (!dragging && Math.hypot(ev.clientX - startX, ev.clientY - startY) >= 6) {
+                    dragging = true;
+                    setPlacingWalkPin('drag');
+                  }
+                  if (dragging) {
+                    setPegmanDragPos({ x: ev.clientX, y: ev.clientY });
+                  }
+                };
+
+                const finish = (cancelled: boolean) => {
+                  window.removeEventListener('pointermove', onMove);
+                  window.removeEventListener('pointerup', onUp);
+                  window.removeEventListener('pointercancel', onCancel);
+                  setPegmanDragPos(null);
+                  if (cancelled) {
+                    if (dragging) setPlacingWalkPin(null);
+                    return;
+                  }
+                  if (!dragging) {
+                    if (cameraMode === 'walk') {
+                      setCameraMode('orbit');
+                    } else if (placingWalkPin === 'click') {
+                      setPlacingWalkPin(null);
+                    } else {
+                      setPlacingWalkPin('click');
+                    }
+                  }
+                };
+                const onUp = () => finish(false);
+                const onCancel = () => finish(true);
+
+                window.addEventListener('pointermove', onMove);
+                window.addEventListener('pointerup', onUp);
+                window.addEventListener('pointercancel', onCancel);
+              }}
+              aria-pressed={cameraMode === 'walk' || placingWalkPin !== null}
+              aria-label="Drop Pegman to walk in any room"
+              className={`touch-none flex items-center justify-center rounded-md px-1.5 py-1 transition-all select-none ${
+                cameraMode === 'walk'
+                  ? 'bg-white text-[#2F5FD0] shadow-xs'
+                  : placingWalkPin
+                    ? 'bg-[#FEF3C7] text-[#B45309] shadow-xs ring-1 ring-[#F59E0B]/50'
+                    : 'text-[#D97706]'
+              } ${placingWalkPin === 'drag' ? 'opacity-40' : ''}`}
             >
-              Walk
+              <svg
+                viewBox="0 0 20 20"
+                className="h-3.5 w-3.5 shrink-0"
+                fill="currentColor"
+                aria-hidden="true"
+              >
+                <circle cx="10" cy="4.2" r="2.35" />
+                <path d="M6.4 8.2c0-.9.75-1.6 1.65-1.6h3.9c.9 0 1.65.7 1.65 1.6v3.6a.9.9 0 0 1-1.8 0V9.1h-.5v8.1a1 1 0 0 1-2 0v-3.9h-.6v3.9a1 1 0 0 1-2 0V9.1h-.5v2.7a.9.9 0 0 1-1.8 0V8.2Z" />
+              </svg>
             </button>
           </div>
+
+          {pegmanDragPos && (
+            <div
+              className="pointer-events-none fixed z-50 -translate-x-1/2 -translate-y-full drop-shadow-md"
+              style={{ left: pegmanDragPos.x, top: pegmanDragPos.y - 12 }}
+            >
+              <svg
+                viewBox="0 0 24 24"
+                className="h-9 w-9 -rotate-12 text-[#F59E0B]"
+                fill="currentColor"
+                aria-hidden="true"
+              >
+                <circle cx="12" cy="5" r="2.8" stroke="#92400E" strokeWidth="1" />
+                <path
+                  d="M7.6 9.8c0-1.1.9-2 2-2h4.8c1.1 0 2 .9 2 2v4.3a1.05 1.05 0 0 1-2.1 0v-3.2h-.6v9.6a1.2 1.2 0 0 1-2.4 0v-4.6h-.6v4.6a1.2 1.2 0 0 1-2.4 0v-9.6h-.6v3.2a1.05 1.05 0 0 1-2.1 0V9.8Z"
+                  stroke="#92400E"
+                  strokeWidth="0.9"
+                />
+              </svg>
+            </div>
+          )}
 
           <button
             type="button"

@@ -218,18 +218,40 @@ function SoffitMesh({
   const hM = dropThicknessMm * MM_TO_M;
   const centerYM = (soffit.ceilingHeightMm + dropThicknessMm * 0.5) * MM_TO_M;
 
+  // Build an open-top 5-face box (omit the +Y top cap) with FrontSide culling so you can
+  // see straight through into the room from above while still seeing the soffit underside
+  // and vertical drop fascia from inside / Walk mode.
+  const geometry = useMemo(() => {
+    const geom = new THREE.BoxGeometry(wM, hM, dM);
+    const idx = geom.getIndex();
+    const topGroup = geom.groups[2]; // +Y top face
+    if (idx && topGroup) {
+      const arr = Array.from(idx.array);
+      arr.splice(topGroup.start, topGroup.count);
+      geom.setIndex(arr);
+      geom.clearGroups();
+    }
+    return geom;
+  }, [wM, hM, dM]);
+
   const pack = soffit.materialId ? materialById.get(soffit.materialId) ?? null : null;
-  const mat = useMemo(
-    () =>
-      createPbrMaterialFromPack(pack, {
-        fallbackColor: '#F3F0EA',
-        fallbackRoughness: 0.9,
-        tintHex: selected ? '#DCE7FD' : null,
-        transparent: isTopPlan,
-        opacity: isTopPlan ? 0.28 : 1,
-      }),
-    [pack, selected, isTopPlan],
-  );
+  const mat = useMemo(() => {
+    const m = createPbrMaterialFromPack(pack, {
+      fallbackColor: '#F3F0EA',
+      fallbackRoughness: 0.9,
+      tintHex: selected ? '#DCE7FD' : null,
+      transparent: isTopPlan,
+      opacity: isTopPlan ? 0.28 : 1,
+    });
+    m.side = THREE.FrontSide;
+    return m;
+  }, [pack, selected, isTopPlan]);
+
+  useEffect(() => {
+    return () => {
+      geometry.dispose();
+    };
+  }, [geometry]);
 
   useEffect(() => {
     return () => {
@@ -242,8 +264,9 @@ function SoffitMesh({
       position={[soffit.position.x * MM_TO_M, centerYM, soffit.position.z * MM_TO_M]}
     >
       <mesh
+        geometry={geometry}
         material={mat}
-        castShadow={!isTopPlan}
+        castShadow={false}
         receiveShadow
         onClick={(e) => {
           if (activePaintMaterialId) {
@@ -255,9 +278,7 @@ function SoffitMesh({
           e.stopPropagation();
           onSelect();
         }}
-      >
-        <boxGeometry args={[wM, hM, dM]} />
-      </mesh>
+      />
       <Line
         points={[
           [-wM * 0.5, -hM * 0.5 - 0.004, -dM * 0.5],
@@ -286,6 +307,7 @@ export function Phase4ArchitectureMesh({ floor, elevationMm }: Phase4Architectur
   const setSelection = useEditorStore((s) => s.setSelection);
   const materials = useEditorStore((s) => s.materials);
   const cameraMode = useEditorStore((s) => s.cameraMode);
+  const ceilingVisibility = useEditorStore((s) => s.display.ceilingVisibility);
 
   const materialById = useMemo(() => {
     const map = new Map<string, MaterialPack>();
@@ -295,6 +317,8 @@ export function Phase4ArchitectureMesh({ floor, elevationMm }: Phase4Architectur
 
   const columns = floor.columns ?? [];
   const droppedCeilings = floor.droppedCeilings ?? [];
+  const showCeilings =
+    ceilingVisibility === 'on' || (ceilingVisibility === 'auto' && cameraMode === 'walk');
 
   if (columns.length === 0 && droppedCeilings.length === 0) return null;
 
@@ -309,17 +333,21 @@ export function Phase4ArchitectureMesh({ floor, elevationMm }: Phase4Architectur
           onSelect={() => setSelection({ kind: 'column', id: col.id })}
         />
       ))}
-      {droppedCeilings.map((soffit) => (
-        <SoffitMesh
-          key={soffit.id}
-          soffit={soffit}
-          ceilingHeightMm={floor.ceilingHeightMm}
-          materialById={materialById}
-          selected={selection?.kind === 'soffit' && selection.id === soffit.id}
-          isTopPlan={cameraMode === 'top'}
-          onSelect={() => setSelection({ kind: 'soffit', id: soffit.id })}
-        />
-      ))}
+      {droppedCeilings.map((soffit) => {
+        const isSelected = selection?.kind === 'soffit' && selection.id === soffit.id;
+        if (!showCeilings && !isSelected) return null;
+        return (
+          <SoffitMesh
+            key={soffit.id}
+            soffit={soffit}
+            ceilingHeightMm={floor.ceilingHeightMm}
+            materialById={materialById}
+            selected={isSelected}
+            isTopPlan={cameraMode === 'top'}
+            onSelect={() => setSelection({ kind: 'soffit', id: soffit.id })}
+          />
+        );
+      })}
     </group>
   );
 }

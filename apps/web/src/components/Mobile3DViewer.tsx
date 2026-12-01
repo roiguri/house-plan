@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowDown,
   ArrowLeft,
@@ -13,6 +13,8 @@ import {
   ExternalLink,
   Focus,
   Layers,
+  Home,
+  Scissors,
   Loader2,
   Lock,
   Maximize2,
@@ -504,6 +506,15 @@ export function Mobile3DViewer({ projectId, onBack }: Mobile3DViewerProps) {
             >
               Plan
             </button>
+            <button
+              type="button"
+              onClick={() => setCameraMode('walk')}
+              className={`rounded-md px-1.5 py-1 text-[10.5px] font-semibold ${
+                cameraMode === 'walk' ? 'bg-white text-[#18181B] shadow-xs' : 'text-[#57534E]'
+              }`}
+            >
+              Walk
+            </button>
           </div>
 
           <button
@@ -694,8 +705,60 @@ export function Mobile3DViewer({ projectId, onBack }: Mobile3DViewerProps) {
               <Zap className="h-3.5 w-3.5" />
               MEP
             </button>
+
+            {/* Ceilings visibility cycle: Auto (Walk only) → On → Off */}
+            <button
+              type="button"
+              data-testid="mobile-ceiling-toggle"
+              onClick={() => {
+                const order = ['auto', 'on', 'off'] as const;
+                const cur = order.indexOf(display.ceilingVisibility);
+                setDisplayOption('ceilingVisibility', order[(cur + 1) % order.length]!);
+              }}
+              className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[11.5px] font-semibold shadow-sm backdrop-blur-xs ${
+                display.ceilingVisibility === 'off'
+                  ? 'border-[#E5E2DC] bg-white/95 text-[#18181B]'
+                  : 'border-[#2F5FD0] bg-[#EDF2FA] text-[#2F5FD0]'
+              }`}
+            >
+              <Home className="h-3.5 w-3.5" />
+              Ceiling:{' '}
+              {display.ceilingVisibility === 'auto'
+                ? 'Auto'
+                : display.ceilingVisibility === 'on'
+                  ? 'On'
+                  : 'Off'}
+            </button>
+
+            {/* Section cut cycle: Full → Above furniture 200 → Plan 120 */}
+            <button
+              type="button"
+              data-testid="mobile-section-toggle"
+              onClick={() => {
+                const presets: Array<number | null> = [null, 2000, 1200];
+                const cur = presets.indexOf(display.sectionHeightMm);
+                setDisplayOption('sectionHeightMm', presets[(cur + 1) % presets.length] ?? null);
+              }}
+              className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[11.5px] font-semibold shadow-sm backdrop-blur-xs ${
+                display.sectionHeightMm !== null
+                  ? 'border-[#2F5FD0] bg-[#EDF2FA] text-[#2F5FD0]'
+                  : 'border-[#E5E2DC] bg-white/95 text-[#18181B]'
+              }`}
+            >
+              <Scissors className="h-3.5 w-3.5" />
+              {display.sectionHeightMm === null
+                ? 'Section: Full'
+                : display.sectionHeightMm === 1200
+                  ? 'Section: Plan'
+                  : display.sectionHeightMm === 2000
+                    ? 'Section: Furn.'
+                    : `Section: ${Math.round(display.sectionHeightMm / 10)} cm`}
+            </button>
           </div>
         )}
+
+        {/* Mobile Walk-mode touch D-pad (hold to move; drag the view to look around) */}
+        {cameraMode === 'walk' && !catalogOpen && <MobileWalkPad />}
 
         {/* Mobile Stack Surface Stepper ("Shelf ▲▼") when multiple surfaces fit under drag/place */}
         {activeStackOptions.length > 1 && (
@@ -1036,6 +1099,17 @@ export function Mobile3DViewer({ projectId, onBack }: Mobile3DViewerProps) {
                             </button>
                           ))}
                         </div>
+                      </div>
+                    )}
+
+                    {!selectedItem.locked && selectedItem.mountType === 'ceiling' && (
+                      <div className="flex items-center justify-between gap-2 rounded-lg bg-[#F7F6F3] px-2.5 py-1.5">
+                        <span className="text-[10.5px] font-medium text-[#57534E]">
+                          Hangs from ceiling
+                        </span>
+                        <span className="font-mono text-[10.5px] font-medium tabular-nums text-[#57534E]">
+                          Bottom at <strong className="text-[#18181B]">{formatLength(selectedItem.elevationMm, unit)}</strong>
+                        </span>
                       </div>
                     )}
 
@@ -2162,6 +2236,69 @@ export function Mobile3DViewer({ projectId, onBack }: Mobile3DViewerProps) {
         )}
       </div>
       <EnhanceCatalogItemModal />
+    </div>
+  );
+}
+
+const WALK_PAD_KEYS = [
+  { key: 'w', label: '▲', aria: 'Walk forward', col: 2, row: 1 },
+  { key: 'a', label: '◀', aria: 'Step left', col: 1, row: 2 },
+  { key: 'd', label: '▶', aria: 'Step right', col: 3, row: 2 },
+  { key: 's', label: '▼', aria: 'Walk back', col: 2, row: 3 },
+] as const;
+
+/** Hold-to-move touch pad that feeds the Walk-mode camera rig the same WASD keys a keyboard would. */
+function MobileWalkPad() {
+  const heldRef = useRef<Set<string>>(new Set());
+
+  const press = (key: string) => {
+    if (heldRef.current.has(key)) return;
+    heldRef.current.add(key);
+    window.dispatchEvent(new KeyboardEvent('keydown', { key }));
+  };
+  const release = (key: string) => {
+    if (!heldRef.current.has(key)) return;
+    heldRef.current.delete(key);
+    window.dispatchEvent(new KeyboardEvent('keyup', { key }));
+  };
+
+  useEffect(() => {
+    const held = heldRef.current;
+    return () => {
+      for (const key of held) {
+        window.dispatchEvent(new KeyboardEvent('keyup', { key }));
+      }
+      held.clear();
+    };
+  }, []);
+
+  return (
+    <div
+      data-testid="mobile-walk-pad"
+      className="pointer-events-auto absolute right-3 bottom-36 z-30 grid grid-cols-3 grid-rows-3 gap-1 select-none"
+      style={{ touchAction: 'none' }}
+    >
+      {WALK_PAD_KEYS.map((btn) => (
+        <button
+          key={btn.key}
+          type="button"
+          aria-label={btn.aria}
+          style={{ gridColumn: btn.col, gridRow: btn.row, touchAction: 'none' }}
+          onPointerDown={(e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            (e.currentTarget as HTMLButtonElement).setPointerCapture(e.pointerId);
+            press(btn.key);
+          }}
+          onPointerUp={() => release(btn.key)}
+          onPointerCancel={() => release(btn.key)}
+          onLostPointerCapture={() => release(btn.key)}
+          onContextMenu={(e) => e.preventDefault()}
+          className="flex h-11 w-11 items-center justify-center rounded-xl border border-[#E5E2DC] bg-white/90 text-[15px] font-bold text-[#18181B] shadow-md backdrop-blur-xs active:bg-[#EDF2FA] active:text-[#2F5FD0]"
+        >
+          {btn.label}
+        </button>
+      ))}
     </div>
   );
 }

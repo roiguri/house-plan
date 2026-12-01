@@ -15,6 +15,12 @@ import { activeOrbitTargetM } from '../wallOcclusion';
 
 const MM_TO_M = 0.001;
 
+/**
+ * Analog Walk-mode input from the mobile touch joystick (each axis −1..1).
+ * Mutated directly at pointer rate and read every frame — avoids store re-renders.
+ */
+export const walkJoystickInput = { forward: 0, strafe: 0 };
+
 function computeFloorBounds(
   floor: Floor | null,
   elevationMm: number,
@@ -287,12 +293,25 @@ export function SceneCameraRig() {
       const eyeYM = (elevMm + walkthroughEyeHeightMm) * MM_TO_M;
 
       const keys = walkKeysRef.current;
-      const forwardInput =
-        (keys.has('w') || keys.has('arrowup') ? 1 : 0) -
-        (keys.has('s') || keys.has('arrowdown') ? 1 : 0);
-      const strafeInput =
-        (keys.has('d') || keys.has('arrowright') ? 1 : 0) -
-        (keys.has('a') || keys.has('arrowleft') ? 1 : 0);
+      const joy = walkJoystickInput;
+      const forwardInput = Math.max(
+        -1,
+        Math.min(
+          1,
+          (keys.has('w') || keys.has('arrowup') ? 1 : 0) -
+            (keys.has('s') || keys.has('arrowdown') ? 1 : 0) +
+            joy.forward,
+        ),
+      );
+      const strafeInput = Math.max(
+        -1,
+        Math.min(
+          1,
+          (keys.has('d') || keys.has('arrowright') ? 1 : 0) -
+            (keys.has('a') || keys.has('arrowleft') ? 1 : 0) +
+            joy.strafe,
+        ),
+      );
 
       const { yaw, pitch } = walkAnglesRef.current;
       if ((forwardInput !== 0 || strafeInput !== 0) && curFloor) {
@@ -305,7 +324,9 @@ export function SceneCameraRig() {
         const rawDx = fwdX * forwardInput + rightX * strafeInput;
         const rawDz = fwdZ * forwardInput + rightZ * strafeInput;
         const mag = Math.hypot(rawDx, rawDz) || 1;
-        const stepMm = speedMmPerSec * dt;
+        // Analog speed: keys give full speed, a half-pushed joystick walks at half speed
+        const inputMag = Math.min(1, Math.hypot(forwardInput, strafeInput));
+        const stepMm = speedMmPerSec * dt * inputMag;
         const nextPt = computeWalkthroughStep(
           { x: Math.round(cam.position.x / MM_TO_M), z: Math.round(cam.position.z / MM_TO_M) },
           { x: Math.round((rawDx / mag) * stepMm), z: Math.round((rawDz / mag) * stepMm) },

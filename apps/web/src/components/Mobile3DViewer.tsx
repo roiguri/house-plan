@@ -45,6 +45,7 @@ import {
   itemHasMotion,
 } from '@house-plan/shared';
 import { StudioCanvas } from '../scene/components/StudioCanvas';
+import { walkJoystickInput } from '../scene/components/SceneCameraRig';
 import { apiClient } from '../api/client';
 import { useEditorStore } from '../store/useEditorStore';
 import { CatalogThumbnail } from './CatalogThumbnail';
@@ -757,8 +758,8 @@ export function Mobile3DViewer({ projectId, onBack }: Mobile3DViewerProps) {
           </div>
         )}
 
-        {/* Mobile Walk-mode touch D-pad (hold to move; drag the view to look around) */}
-        {cameraMode === 'walk' && !catalogOpen && <MobileWalkPad />}
+        {/* Mobile Walk-mode thumb joystick (push to walk; drag the view to look around) */}
+        {cameraMode === 'walk' && !catalogOpen && <MobileWalkJoystick />}
 
         {/* Mobile Stack Surface Stepper ("Shelf ▲▼") when multiple surfaces fit under drag/place */}
         {activeStackOptions.length > 1 && (
@@ -2240,65 +2241,103 @@ export function Mobile3DViewer({ projectId, onBack }: Mobile3DViewerProps) {
   );
 }
 
-const WALK_PAD_KEYS = [
-  { key: 'w', label: '▲', aria: 'Walk forward', col: 2, row: 1 },
-  { key: 'a', label: '◀', aria: 'Step left', col: 1, row: 2 },
-  { key: 'd', label: '▶', aria: 'Step right', col: 3, row: 2 },
-  { key: 's', label: '▼', aria: 'Walk back', col: 2, row: 3 },
-] as const;
+const JOYSTICK_RADIUS_PX = 42;
+const JOYSTICK_DEADZONE = 0.12;
 
-/** Hold-to-move touch pad that feeds the Walk-mode camera rig the same WASD keys a keyboard would. */
-function MobileWalkPad() {
-  const heldRef = useRef<Set<string>>(new Set());
+/**
+ * Virtual thumb joystick for mobile Walk mode: push up to walk forward, sideways to strafe.
+ * Analog — the further you push, the faster you walk. Drag the 3D view itself to look around.
+ */
+function MobileWalkJoystick() {
+  const [knob, setKnob] = useState({ x: 0, y: 0 });
+  const [active, setActive] = useState(false);
+  const centerRef = useRef<{ x: number; y: number } | null>(null);
 
-  const press = (key: string) => {
-    if (heldRef.current.has(key)) return;
-    heldRef.current.add(key);
-    window.dispatchEvent(new KeyboardEvent('keydown', { key }));
-  };
-  const release = (key: string) => {
-    if (!heldRef.current.has(key)) return;
-    heldRef.current.delete(key);
-    window.dispatchEvent(new KeyboardEvent('keyup', { key }));
+  const reset = () => {
+    centerRef.current = null;
+    walkJoystickInput.forward = 0;
+    walkJoystickInput.strafe = 0;
+    setKnob({ x: 0, y: 0 });
+    setActive(false);
   };
 
-  useEffect(() => {
-    const held = heldRef.current;
-    return () => {
-      for (const key of held) {
-        window.dispatchEvent(new KeyboardEvent('keyup', { key }));
-      }
-      held.clear();
-    };
+  useEffect(() => () => {
+    walkJoystickInput.forward = 0;
+    walkJoystickInput.strafe = 0;
   }, []);
+
+  const update = (clientX: number, clientY: number) => {
+    const c = centerRef.current;
+    if (!c) return;
+    let dx = clientX - c.x;
+    let dy = clientY - c.y;
+    const dist = Math.hypot(dx, dy);
+    if (dist > JOYSTICK_RADIUS_PX) {
+      dx = (dx / dist) * JOYSTICK_RADIUS_PX;
+      dy = (dy / dist) * JOYSTICK_RADIUS_PX;
+    }
+    setKnob({ x: dx, y: dy });
+    const nx = dx / JOYSTICK_RADIUS_PX;
+    const ny = dy / JOYSTICK_RADIUS_PX;
+    const mag = Math.hypot(nx, ny);
+    if (mag < JOYSTICK_DEADZONE) {
+      walkJoystickInput.forward = 0;
+      walkJoystickInput.strafe = 0;
+      return;
+    }
+    // Rescale so movement ramps smoothly from 0 just outside the deadzone
+    const scale = (mag - JOYSTICK_DEADZONE) / (1 - JOYSTICK_DEADZONE) / mag;
+    walkJoystickInput.forward = -ny * scale;
+    walkJoystickInput.strafe = nx * scale;
+  };
 
   return (
     <div
-      data-testid="mobile-walk-pad"
-      className="pointer-events-auto absolute right-3 bottom-36 z-30 grid grid-cols-3 grid-rows-3 gap-1 select-none"
+      data-testid="mobile-walk-joystick"
+      className="pointer-events-auto absolute right-5 bottom-36 z-30 select-none"
       style={{ touchAction: 'none' }}
     >
-      {WALK_PAD_KEYS.map((btn) => (
-        <button
-          key={btn.key}
-          type="button"
-          aria-label={btn.aria}
-          style={{ gridColumn: btn.col, gridRow: btn.row, touchAction: 'none' }}
-          onPointerDown={(e) => {
-            e.preventDefault();
-            e.stopPropagation();
-            (e.currentTarget as HTMLButtonElement).setPointerCapture(e.pointerId);
-            press(btn.key);
+      <div
+        role="slider"
+        aria-label="Walk joystick"
+        aria-valuetext="Push to walk"
+        className={`relative flex h-28 w-28 items-center justify-center rounded-full border shadow-md backdrop-blur-xs transition-colors ${
+          active ? 'border-[#2F5FD0]/50 bg-[#EDF2FA]/80' : 'border-[#E5E2DC] bg-white/70'
+        }`}
+        style={{ touchAction: 'none' }}
+        onPointerDown={(e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          const rect = e.currentTarget.getBoundingClientRect();
+          centerRef.current = { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
+          e.currentTarget.setPointerCapture(e.pointerId);
+          setActive(true);
+          update(e.clientX, e.clientY);
+        }}
+        onPointerMove={(e) => {
+          if (!centerRef.current) return;
+          e.stopPropagation();
+          update(e.clientX, e.clientY);
+        }}
+        onPointerUp={reset}
+        onPointerCancel={reset}
+        onLostPointerCapture={reset}
+        onContextMenu={(e) => e.preventDefault()}
+      >
+        <span className="pointer-events-none absolute top-1.5 text-[9px] font-semibold text-[#8C877E]">▲</span>
+        <span className="pointer-events-none absolute bottom-1.5 text-[9px] font-semibold text-[#8C877E]">▼</span>
+        <span className="pointer-events-none absolute left-2 text-[9px] font-semibold text-[#8C877E]">◀</span>
+        <span className="pointer-events-none absolute right-2 text-[9px] font-semibold text-[#8C877E]">▶</span>
+        <div
+          className={`pointer-events-none h-12 w-12 rounded-full border shadow-lg ${
+            active ? 'border-[#2F5FD0] bg-[#2F5FD0]' : 'border-[#D4D0C7] bg-white'
+          }`}
+          style={{
+            transform: `translate(${knob.x}px, ${knob.y}px)`,
+            transition: active ? 'none' : 'transform 160ms ease-out',
           }}
-          onPointerUp={() => release(btn.key)}
-          onPointerCancel={() => release(btn.key)}
-          onLostPointerCapture={() => release(btn.key)}
-          onContextMenu={(e) => e.preventDefault()}
-          className="flex h-11 w-11 items-center justify-center rounded-xl border border-[#E5E2DC] bg-white/90 text-[15px] font-bold text-[#18181B] shadow-md backdrop-blur-xs active:bg-[#EDF2FA] active:text-[#2F5FD0]"
-        >
-          {btn.label}
-        </button>
-      ))}
+        />
+      </div>
     </div>
   );
 }

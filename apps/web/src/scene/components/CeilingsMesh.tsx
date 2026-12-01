@@ -1,6 +1,6 @@
-import { useEffect, useMemo } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
-import { useThree } from '@react-three/fiber';
+import { useFrame, useThree } from '@react-three/fiber';
 import {
   computeWallFootprints,
   detectRooms,
@@ -133,6 +133,14 @@ export function CeilingsMesh({ floor, elevationMm }: CeilingsMeshProps) {
     return geom;
   }, [visible, rooms, floor]);
 
+  const stepMeshRef = useRef<THREE.Mesh>(null);
+  const ceilingTopWorldYM = (elevationMm + floor.ceilingHeightMm) * MM_TO_M;
+
+  useFrame(({ camera }) => {
+    if (!stepMeshRef.current) return;
+    stepMeshRef.current.visible = camera.position.y <= ceilingTopWorldYM;
+  });
+
   useEffect(() => () => stepGeometry?.dispose(), [stepGeometry]);
 
   if (!visible || rooms.length === 0) return null;
@@ -154,7 +162,7 @@ export function CeilingsMesh({ floor, elevationMm }: CeilingsMeshProps) {
         );
       })}
       {stepGeometry && (
-        <mesh geometry={stepGeometry}>
+        <mesh ref={stepMeshRef} geometry={stepGeometry}>
           <meshStandardMaterial color={DEFAULT_CEILING_COLOR} roughness={0.92} side={THREE.DoubleSide} />
         </mesh>
       )}

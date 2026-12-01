@@ -1,5 +1,6 @@
-import { useEffect, useMemo } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
+import { useFrame } from '@react-three/fiber';
 import { Line } from '@react-three/drei';
 import type {
   ColumnFinishZone,
@@ -193,6 +194,7 @@ function ColumnMesh({ column, materialById, selected, onSelect }: ColumnMeshProp
 
 interface SoffitMeshProps {
   soffit: DroppedCeilingZone;
+  elevationMm: number;
   ceilingHeightMm: number;
   materialById: Map<string, MaterialPack>;
   selected: boolean;
@@ -202,6 +204,7 @@ interface SoffitMeshProps {
 
 function SoffitMesh({
   soffit,
+  elevationMm,
   ceilingHeightMm,
   materialById,
   selected,
@@ -211,12 +214,21 @@ function SoffitMesh({
   const activeTool = useEditorStore((s) => s.activeTool);
   const activePaintMaterialId = useEditorStore((s) => s.activePaintMaterialId);
   const updateDroppedCeiling = useEditorStore((s) => s.updateDroppedCeiling);
+  const meshRef = useRef<THREE.Mesh>(null);
 
   const dropThicknessMm = Math.max(80, ceilingHeightMm - soffit.ceilingHeightMm);
   const wM = soffit.widthMm * MM_TO_M;
   const dM = soffit.depthMm * MM_TO_M;
   const hM = dropThicknessMm * MM_TO_M;
   const centerYM = (soffit.ceilingHeightMm + dropThicknessMm * 0.5) * MM_TO_M;
+  const soffitTopWorldYM = (elevationMm + ceilingHeightMm) * MM_TO_M;
+
+  // Hide the soffit solid (including its vertical sides) whenever the camera is above ceiling
+  // height looking down, so you can always see unobstructed into the room from above.
+  useFrame(({ camera }) => {
+    if (!meshRef.current) return;
+    meshRef.current.visible = camera.position.y <= soffitTopWorldYM;
+  });
 
   // Build an open-top 5-face box (omit the +Y top cap) with FrontSide culling so you can
   // see straight through into the room from above while still seeing the soffit underside
@@ -264,6 +276,7 @@ function SoffitMesh({
       position={[soffit.position.x * MM_TO_M, centerYM, soffit.position.z * MM_TO_M]}
     >
       <mesh
+        ref={meshRef}
         geometry={geometry}
         material={mat}
         castShadow={false}
@@ -340,6 +353,7 @@ export function Phase4ArchitectureMesh({ floor, elevationMm }: Phase4Architectur
           <SoffitMesh
             key={soffit.id}
             soffit={soffit}
+            elevationMm={elevationMm}
             ceilingHeightMm={floor.ceilingHeightMm}
             materialById={materialById}
             selected={isSelected}

@@ -413,7 +413,7 @@ export function WalkthroughHud() {
         </span>
       </label>
       <span className="h-3.5 w-px bg-[#E5E2DC]" />
-      <span className="text-[#57534E]">WASD Move · Drag Look</span>
+      <span className="text-[#57534E]">WASD Move · Drag Look · Click Doors/Lamps</span>
       <button
         type="button"
         onClick={() => setCameraMode('orbit')}

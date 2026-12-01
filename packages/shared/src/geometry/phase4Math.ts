@@ -159,8 +159,8 @@ function buildSolidWallCollisionSegments(
       .filter(
         (op) =>
           op.wallId === wall.id &&
-          (op.kind === 'door' || op.kind === 'archway') &&
-          op.sillHeightMm <= 300,
+          op.sillHeightMm <= 300 &&
+          (op.kind === 'archway' || (op.kind === 'door' && op.isOpen !== false)),
       )
       .map((op): [number, number] => [
         Math.max(0, op.offsetAlongWallMm),

@@ -462,9 +462,10 @@ function SinglePlacedItemMesh({
   );
 
   const readOnlyMode = useEditorStore((s) => s.readOnlyMode);
+  const cameraMode = useEditorStore((s) => s.cameraMode);
   const placingCatalogItemId = useEditorStore((s) => s.placingCatalogItemId);
   const updatePlacedItem = useEditorStore((s) => s.updatePlacedItem);
-  const isViewOnlyMode = activeTool === 'view' || readOnlyMode;
+  const isViewOnlyMode = activeTool === 'view' || readOnlyMode || cameraMode === 'walk';
   const hasLight = Boolean(item.light);
   const hasMotion = itemHasMotion(item);
   const canClickToggleMotion = hasMotion && !hasLight;
@@ -563,7 +564,7 @@ function SinglePlacedItemMesh({
     updatePlacedItem(item.id, { openAmount: targetOpenAmount < 0.5 ? 1 : 0 });
   };
   const handlePointerDown = (e: ThreeEvent<PointerEvent>) => {
-    if (ghost || preview || readOnlyMode || placingCatalogItemId) return;
+    if (ghost || preview || isViewOnlyMode || placingCatalogItemId) return;
     if (activeTool === 'measure') {
       if (e.button === 0) {
         e.stopPropagation();

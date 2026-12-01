@@ -786,14 +786,43 @@ function SingleOpeningMesh({
     });
   });
 
-  const isViewOnlyMode = activeTool === 'view' || readOnlyMode;
+  const isViewOnlyMode = activeTool === 'view' || readOnlyMode || cameraMode === 'walk';
   const canDragOpening = !isViewOnlyMode && activeTool === 'select' && selected && !opening.locked;
+  const viewTooltipShownRef = useRef(false);
+
+  useEffect(() => {
+    return () => {
+      if (viewTooltipShownRef.current) {
+        viewTooltipShownRef.current = false;
+        publishLiveDrawBadge(null);
+      }
+    };
+  }, []);
+
+  const showInteractiveOpeningTooltip = (openState: boolean) => {
+    const centerAlong = opening.offsetAlongWallMm + opening.widthMm * 0.5;
+    const badgeHeightMm =
+      cameraMode === 'walk'
+        ? opening.sillHeightMm + Math.min(opening.heightMm * 0.55, 1300)
+        : opening.sillHeightMm + opening.heightMm + 160;
+    const kindLabel = opening.kind === 'door' ? 'Door' : 'Window';
+    viewTooltipShownRef.current = true;
+    publishLiveDrawBadge({
+      worldPos: [
+        (wall.start.x + dir.x * centerAlong) * MM_TO_M,
+        badgeHeightMm * MM_TO_M,
+        (wall.start.z + dir.z * centerAlong) * MM_TO_M,
+      ],
+      text: `${kindLabel} — click to ${openState ? 'close' : 'open'}`,
+    });
+  };
 
   const handlePointerOver = (e: ThreeEvent<PointerEvent>) => {
     if (isFadedRef.current) return;
     if (isViewOnlyMode && (opening.kind === 'door' || isInteractiveWindow)) {
       e.stopPropagation();
       document.body.style.cursor = 'pointer';
+      showInteractiveOpeningTooltip(opening.kind === 'door' ? isDoorOpen : isWindowOpen);
       return;
     }
     if (!canDragOpening) return;
@@ -806,6 +835,10 @@ function SingleOpeningMesh({
   };
 
   const handlePointerOut = (e: ThreeEvent<PointerEvent>) => {
+    if (viewTooltipShownRef.current) {
+      viewTooltipShownRef.current = false;
+      publishLiveDrawBadge(null);
+    }
     if (ownsHoverLockRef.current && !(e.buttons & 1)) {
       ownsHoverLockRef.current = false;
       setHoveringSelectedObject(false);
@@ -907,12 +940,20 @@ function SingleOpeningMesh({
   const selectHandler = (e: { stopPropagation: () => void; delta?: number }) => {
     if (isFadedRef.current) return;
     if (isViewOnlyMode) {
-      if (opening.kind === 'door' && (e.delta ?? 0) <= 5) {
+      if (opening.kind === 'door' && (e.delta ?? 0) <= 6) {
         e.stopPropagation();
-        updateOpening(opening.id, { isOpen: !isDoorOpen });
-      } else if (isInteractiveWindow && (e.delta ?? 0) <= 5) {
+        const nextOpen = !isDoorOpen;
+        updateOpening(opening.id, { isOpen: nextOpen });
+        if (viewTooltipShownRef.current) {
+          showInteractiveOpeningTooltip(nextOpen);
+        }
+      } else if (isInteractiveWindow && (e.delta ?? 0) <= 6) {
         e.stopPropagation();
-        updateOpening(opening.id, { isOpen: !isWindowOpen });
+        const nextOpen = !isWindowOpen;
+        updateOpening(opening.id, { isOpen: nextOpen });
+        if (viewTooltipShownRef.current) {
+          showInteractiveOpeningTooltip(nextOpen);
+        }
       }
       return;
     }

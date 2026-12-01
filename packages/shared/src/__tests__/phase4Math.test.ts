@@ -83,7 +83,7 @@ describe('phase4Math — PBR tiling, sun study, walkthrough & MEP clearance', ()
     expect(next.z).toBeGreaterThanOrEqual(320); // 220 radius + 100 half-wall thickness
     expect(next.x).toBe(2300); // slides smoothly along wall X
 
-    // Passing through a 900 mm door centered at x = 2000 succeeds cleanly into the adjacent room
+    // Passing through a 900 mm open door centered at x = 2000 succeeds cleanly into the adjacent room
     const throughDoor = computeWalkthroughStep(
       { x: 2000, z: 500 },
       { x: 0, z: -1000 },
@@ -101,10 +101,35 @@ describe('phase4Math — PBR tiling, sun study, walkthrough & MEP clearance', ()
           hingeSide: 'left',
           swingDirection: 'inward',
           swingAngleDeg: 90,
+          isOpen: true,
         },
       ],
     );
     expect(throughDoor.z).toBe(-500);
+
+    // A closed door (isOpen: false) blocks walkthrough movement just like a solid wall
+    const blockedByClosedDoor = computeWalkthroughStep(
+      { x: 2000, z: 500 },
+      { x: 0, z: -1000 },
+      [wall],
+      220,
+      [
+        {
+          id: 'd2',
+          wallId: 'w1',
+          kind: 'door',
+          offsetAlongWallMm: 1550,
+          widthMm: 900,
+          heightMm: 2100,
+          sillHeightMm: 0,
+          hingeSide: 'left',
+          swingDirection: 'inward',
+          swingAngleDeg: 90,
+          isOpen: false,
+        },
+      ],
+    );
+    expect(blockedByClosedDoor.z).toBeGreaterThanOrEqual(320);
   });
 
   it('ships starter PBR materials, CC0 catalog entries, and column obstacles', () => {

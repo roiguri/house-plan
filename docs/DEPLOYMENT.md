@@ -19,8 +19,9 @@ server ──► pulls a tag ──► docker compose up ──► health check 
 
 ## The image
 
-Built by `.github/workflows/image.yml` on every push to `main` (and on manual
-`workflow_dispatch`), for `linux/amd64`, with the GitHub Actions build cache.
+Built by `.github/workflows/image.yml` on every push to `main` that changes runtime/build
+files (docs, Markdown, tests, and lint/test configs are skipped via `paths-ignore`), and on
+manual `workflow_dispatch`, for `linux/amd64`, with the GitHub Actions build cache.
 
 | Tag | Meaning |
 |---|---|
@@ -141,6 +142,22 @@ if the new version migrated data).
    verify the checksum, deploy, and check `/api/health` plus the project list in the UI.
 4. From then on, the server is canonical. Locally, run with a separate data directory
    (`DATA_DIR=./data-dev npm run dev`) so experiments never touch real data.
+
+## Development & release flow
+
+```
+feature branch (off dev) ──► PR to dev (review & merge)
+                                │
+                                ▼ (batch of approved changes)
+                         PR dev ──► main ──► CI builds GHCR image ──► manual server pull
+```
+
+- **Feature work:** Branch off `dev`, verify with `npm run check`, and open a PR against `dev`
+  for review.
+- **Releases:** Merge `dev` → `main` in batches via PR (keeping `dev` intact). Only pushes to
+  `main` that touch runtime/build files trigger a GHCR build; docs-only or test-only commits
+  are skipped automatically via `paths-ignore`.
+- **Backlog:** Track features and bugs in GitHub Issues (without phase numbers).
 
 ## Local development
 

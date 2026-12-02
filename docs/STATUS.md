@@ -1,36 +1,34 @@
-# House Plan — Software Factory Status Board
+# House Plan — Project Status
 
-- **Current Phase:** Phase 5 — On-Demand Browser GPU Path Tracing ("Render Photoreal")
-- **Active Branch:** `phase-5-pathtracer`
-- **Last Verified Gate:** Phase 4 PBR Materials, Custom Material Builder, Physical Lighting, Walkthrough & MEP (`v0.4-phase-4` merged on `main`, commit `2e268a7`)
-- **External API Keys Required Now:** None required; Phase 5 runs 100% locally in the browser GPU via WebGL2 `three-gpu-pathtracer`
+- **Workflow:** Feature work accumulates on `dev` and merges to `main` in batches. Every push to `main` automatically builds and publishes the production Docker image to GHCR; server updates are pulled manually (see [DEPLOYMENT.md](./DEPLOYMENT.md)).
+- **Active Development Branch:** `dev`
+- **Production Branch:** `main`
+- **External API Keys Required:** Optional (`GEMINI_API_KEY` for AI item generation; the app runs fully offline/locally without it).
 
-## Phase Roadmap Tracker
+## Completed Milestones
 
-| Phase | Branch | Status | Tag | Notes |
-|---|---|---|---|---|
-| **Phase 0** — Design System & Mockups | `main` | Complete | — | `docs/DESIGN.md` + 17/17 mockups in `docs/mockups/` |
-| **Phase 1** — Multi-Floor 3D Shell | `phase-1-shell` | Complete | `v0.1-phase-1` | Merged `65a5340`; see [phase-1.md](./phases/phase-1.md) |
-| **Phase 2** — CAD Snapping, Clearances, Variants & Catalog | `phase-2-cad-catalog` | Complete | `v0.2-phase-2` | Merged `41d1ae2`; see [phase-2.md](./phases/phase-2.md) |
-| **Phase 3** — Quick Item Studio (AI / `.glb`) & Mobile Companion | `phase-3-ai-items-mobile` | Complete | `v0.3-phase-3` | Merged `ec302c8`; see [phase-3.md](./phases/phase-3.md) |
-| **Phase 4** — PBR Materials, Lighting, Walkthrough & MEP | `phase-4-pbr-lighting-mep` | Complete | `v0.4-phase-4` | Merged `2e268a7`; see [phase-4.md](./phases/phase-4.md) |
-| **Phase 5** — On-Demand Browser GPU Path Tracing | `phase-5-pathtracer` | In Progress | — | See [phase-5.md](./phases/phase-5.md); uses `three-gpu-pathtracer` |
-| **Phase 6** — True-Scale 2D PDF/SVG Exports & `.zip` Backups | `phase-6-exports` | Pending | — | Pure vector SVG → PDF + BOM CSV + `.zip` |
+| Milestone | Tag | Summary |
+|---|---|---|
+| **Design System & Mockups** | — | [DESIGN.md](./DESIGN.md) + 17/17 UI mockups in [mockups/](./mockups/README.md) |
+| **Multi-Floor 3D Shell** | `v0.1-phase-1` | Integer-mm walls, mitered corners, openings, stairs, SQLite persistence ([phase-1.md](./phases/phase-1.md)) |
+| **CAD Snapping, Clearances, Variants & Catalog** | `v0.2-phase-2` | Snapping, ergonomic clearances, layout variants, BOM, starter catalog ([phase-2.md](./phases/phase-2.md)) |
+| **Quick Item Studio & Mobile Companion** | `v0.3-phase-3` | AI/GLB item creation, LAN `/mobile` companion, blueprint auto-trace ([phase-3.md](./phases/phase-3.md)) |
+| **PBR Materials, Lighting, Walkthrough & MEP** | `v0.4-phase-4` | Custom PBR materials, tiles/baseboards, soffits, columns, sun/indoor lights, first-person walk, MEP layer ([phase-4.md](./phases/phase-4.md)) |
 
-## Phase 5 Slice Progress
+## Shipped Post-v0.4 Enhancements
 
-- [ ] **Slice 1:** `packages/shared` camera bookmark & render studio settings schemas (`CameraBookmarkSchema`, `RenderStudioSettingsSchema`, resolution presets, exposure/bounces/samples) + pure aspect/resolution math & Vitest tests
-- [ ] **Slice 2:** `apps/web` `three-gpu-pathtracer` integration (`PathTracerViewport` engine syncing live scene BVH, PBR materials, transmissive glass, physical sun/sky & indoor lights, with safe WebGL2 fallback & clean GPU disposal)
-- [ ] **Slice 3:** `apps/web` Render Studio UI (`16-render-studio-pathtracer.png`): saved camera bookmarks (capture/jump/delete), resolution & aspect presets, live progressive sample counter (`spp`), exposure/bounces/environment controls, Start/Pause/Reset, and high-res PNG snapshot download
-- [ ] **Phase 5 Gate:** Full 4-layer audit (`npm run check`, `npm run build`, non-destructive headless Chrome audit across `1440×900` & `1280×800`) & `phase_5_review.md` published
+- **Mobile Viewer & PWA (`main`):** Refactored mobile viewer with bottom dock, Display/Lights/Materials sheets, Measure tool, PWA manifest & service worker, standalone routing, and Blueprint Blue icons.
+- **Self-Hosted Deployment & CI (`main`):** Non-root Docker image, single-process Fastify + PWA serving, GitHub Actions GHCR image publishing, optimistic concurrency (`409` conflict handling), and [DEPLOYMENT.md](./DEPLOYMENT.md).
+- **View-Only Share Links (`main`):** Named `/share/:token` links with price/variant sanitization, revocation, and dedicated Tour Viewer.
+- **Hybrid Project Previews (`dev`, pending merge to `main`):** Live 2D architectural floorplan SVGs on desktop & mobile project cards, optional saved 3D cover snapshots, and an interactive `16:10` cover framing viewfinder.
 
-## Planned UX & Structural Enhancements (Backlog)
+## Open Roadmap (Tracked in GitHub Issues)
 
-Tracked improvements requested during Phase 2 human testing to schedule in Phase 4:
-1. **Arrow-key furniture nudging:** Nudge selected furniture using `ArrowUp` / `ArrowDown` / `ArrowLeft` / `ArrowRight` (with fine/coarse step modifiers and undo batching).
-2. **View-angle-dependent cutaway walls:** Dynamically fade/semi-transparently cutaway walls that stand between the camera and interior rooms so the interior remains clearly visible from any orbit angle.
-3. **Draggable side-panel resize handles:** Allow horizontal drag-resizing of docked panels (Catalog Sidebar, Right Inspector, and BOM Drawer) for easier catalog search and inspection.
-4. **Structural Column / Boxed-In Corner Pillar primitive:** 1-click rectangular pillar/column (`W × D × H`) that snaps cleanly into corners or along walls and counts as a solid obstacle for furniture snapping and clearance alerts.
-5. **Floor tiles & matched baseboard tiles (Phase 4):** Real-scale PBR floor tiles (custom tile photo + dimensions/grout) paired with matching wall skirting/baseboard strips along room perimeters.
-6. **Partial dropped ceilings / soffits (Phase 4):** Assign custom ceiling heights to sub-zones inside a room (e.g., lowered bulkhead/soffit over a kitchen run or hallway) alongside Phase 4 ceilings & lighting.
-7. **Android-friendly sketch & walkthrough-scan house mapping assist (Delivered in Phase 3, extendable):** `/mobile` LAN uploader + Gemini Auto-Trace Draft Walls (`phase-3-ai-items-mobile`, `v0.3-phase-3`).
+Feature work and hardening items are tracked directly in GitHub Issues:
+
+- **#7** — On-Demand Browser GPU Path Tracing (Render Studio)
+- **#6** — True-Scale 2D Architectural Exports (SVG/PDF), BOM CSV & Portable `.zip` Backups
+- **#4** — User authentication and multi-tenant storage
+- **#3** — Disable silent AI mock fallbacks in production
+- **#2** — Fetch real AmbientCG CC0 PBR texture packs
+- **#1** — Strip placeholder `example.com` URLs and fake prices

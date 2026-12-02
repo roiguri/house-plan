@@ -1,4 +1,4 @@
-const CACHE_NAME = 'house-plan-shell-v1';
+const CACHE_NAME = 'house-plan-shell-v2';
 const SHELL_ASSETS = [
   '/manifest.webmanifest',
   '/icons/icon-192.png',

@@ -113,6 +113,25 @@ const MIGRATIONS: Migration[] = [
       CREATE INDEX IF NOT EXISTS idx_materials_source ON materials(source);
     `,
   },
+  {
+    version: 5,
+    name: 'share_links',
+    sql: `
+      CREATE TABLE IF NOT EXISTS share_links (
+        token TEXT PRIMARY KEY,
+        project_id TEXT NOT NULL,
+        label TEXT NOT NULL,
+        show_prices INTEGER NOT NULL DEFAULT 0,
+        allow_variant_switch INTEGER NOT NULL DEFAULT 1,
+        created_at TEXT NOT NULL,
+        expires_at TEXT,
+        revoked_at TEXT,
+        FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_share_links_project_id ON share_links(project_id);
+    `,
+  },
 ];
 
 export function runMigrations(db: Database.Database): void {

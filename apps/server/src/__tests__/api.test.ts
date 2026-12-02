@@ -275,4 +275,71 @@ describe('House Plan Fastify + SQLite API', () => {
       await prodInstance.app.close();
     }
   });
+
+  it('supports named view-only share links with price/variant sanitization and revocation', async () => {
+    seedDemoProject(instance.db);
+
+    // Create a restricted link (prices hidden, variant switching off)
+    const createRes = await instance.app.inject({
+      method: 'POST',
+      url: `/api/projects/${DEMO_PROJECT_ID}/shares`,
+      payload: {
+        label: 'Contractor',
+        showPrices: false,
+        allowVariantSwitch: false,
+        expiresInDays: 7,
+      },
+    });
+    expect(createRes.statusCode).toBe(201);
+    const link = createRes.json() as {
+      token: string;
+      label: string;
+      showPrices: boolean;
+      allowVariantSwitch: boolean;
+      expiresAt: string | null;
+    };
+    expect(link.label).toBe('Contractor');
+    expect(link.showPrices).toBe(false);
+    expect(link.allowVariantSwitch).toBe(false);
+    expect(link.expiresAt).not.toBeNull();
+
+    // List active links
+    const listRes = await instance.app.inject({
+      method: 'GET',
+      url: `/api/projects/${DEMO_PROJECT_ID}/shares`,
+    });
+    expect(listRes.statusCode).toBe(200);
+    expect(listRes.json()).toHaveLength(1);
+
+    // Public GET /api/share/:token sanitizes prices and locks variants
+    const sharedRes = await instance.app.inject({
+      method: 'GET',
+      url: `/api/share/${link.token}`,
+    });
+    expect(sharedRes.statusCode).toBe(200);
+    const sharedPayload = sharedRes.json() as {
+      project: Project;
+      materials: unknown[];
+    };
+    const sharedVariants = sharedPayload.project.variants ?? [];
+    expect(sharedVariants).toHaveLength(1);
+    expect(sharedPayload.materials.length).toBeGreaterThan(0);
+    for (const item of sharedVariants[0]!.items) {
+      expect(item.priceCents).toBeUndefined();
+      expect(item.productUrl).toBeUndefined();
+    }
+
+    // Revoke link -> 204, then GET /api/share/:token -> 410 Gone
+    const revokeRes = await instance.app.inject({
+      method: 'DELETE',
+      url: `/api/projects/${DEMO_PROJECT_ID}/shares/${link.token}`,
+    });
+    expect(revokeRes.statusCode).toBe(204);
+
+    const revokedGet = await instance.app.inject({
+      method: 'GET',
+      url: `/api/share/${link.token}`,
+    });
+    expect(revokedGet.statusCode).toBe(410);
+  });
 });

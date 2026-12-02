@@ -410,6 +410,7 @@ export interface EditorState {
   // Lifecycle & persistence
   loadProject: (id: string) => Promise<void>;
   openLoadedProject: (project: Project, options?: { startInTopPlan?: boolean; leftTab?: LeftTab }) => void;
+  openSharedProject: (project: Project, materials: MaterialPack[]) => void;
   closeProject: () => Promise<void>;
   flushSave: () => Promise<void>;
   refreshProjectFromServer: () => Promise<void>;
@@ -953,6 +954,53 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     if (get().materials.length === 0) {
       void get().loadMaterials();
     }
+  },
+
+  openSharedProject(project, materials) {
+    if (pendingSaveTimer) {
+      clearTimeout(pendingSaveTimer);
+      pendingSaveTimer = null;
+    }
+    saveQueuedAfterInFlight = false;
+    const normalized = ensureProjectVariants(project);
+    set({
+      project: normalized,
+      materials,
+      materialsLoading: false,
+      loadingProject: false,
+      readOnlyMode: true,
+      saveState: 'saved',
+      saveError: null,
+      saveConflict: null,
+      past: [],
+      future: [],
+      selection: null,
+      focusedRoomId: null,
+      activeTool: 'view',
+      cameraMode: 'orbit',
+      placingWalkPin: null,
+      walkSpawnPoint: null,
+      wallChainStart: null,
+      typedLengthBuffer: '',
+      placingCatalogItemId: null,
+      placingPreview: null,
+      activePaintMaterialId: null,
+      mepPlacementKind: null,
+      activeSnapGuides: [],
+      activeStackSurfaceIndex: 0,
+      activeStackOptions: [],
+      activeStackHostId: null,
+      activeStackSelectedSurfaceId: null,
+      bomDrawerOpen: false,
+      createCatalogModalOpen: false,
+      editingCatalogItemId: null,
+      measureStart: null,
+      measureEnd: null,
+      measureHover: null,
+      calibration: { active: false, p1Px: null, p2Px: null, autoDeskew: false },
+      calibrationModalOpen: false,
+      cameraFitTick: get().cameraFitTick + 1,
+    });
   },
 
   async flushSave() {

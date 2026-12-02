@@ -1339,3 +1339,30 @@ export const CompanionInfoSchema = z.object({
   recommendedUrl: z.string(),
 });
 export type CompanionInfo = z.infer<typeof CompanionInfoSchema>;
+
+export const CreateShareLinkInputSchema = z.object({
+  label: z.string().trim().min(1).max(80).default('View-only link'),
+  showPrices: z.boolean().default(false),
+  allowVariantSwitch: z.boolean().default(true),
+  expiresInDays: z.number().int().min(1).max(365).nullable().optional(),
+});
+export type CreateShareLinkInput = z.infer<typeof CreateShareLinkInputSchema>;
+
+export const ShareLinkSchema = z.object({
+  token: z.string().min(1),
+  projectId: z.string().min(1),
+  label: z.string(),
+  showPrices: z.boolean(),
+  allowVariantSwitch: z.boolean(),
+  createdAt: z.string(),
+  expiresAt: z.string().nullable(),
+  revokedAt: z.string().nullable(),
+});
+export type ShareLink = z.infer<typeof ShareLinkSchema>;
+
+export const SharedProjectPayloadSchema = z.object({
+  share: ShareLinkSchema,
+  project: ProjectSchema,
+  materials: z.array(MaterialPackSchema),
+});
+export type SharedProjectPayload = z.infer<typeof SharedProjectPayloadSchema>;

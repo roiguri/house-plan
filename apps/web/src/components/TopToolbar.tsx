@@ -14,6 +14,7 @@ import {
   Plus,
   Redo2,
   Ruler,
+  Share2,
   Smartphone,
   Sun,
   Trash2,
@@ -29,6 +30,7 @@ import {
   type UnitSystem,
 } from '@house-plan/shared';
 import { useEditorStore, type ToolId } from '../store/useEditorStore';
+import { ShareProjectModal } from './ShareProjectModal';
 
 const TOOLS: Array<{ id: ToolId; label: string; keyHint: string; icon: ComponentType<{ className?: string }> }> = [
   { id: 'select', label: 'Select', keyHint: 'V', icon: MousePointer2 },
@@ -81,6 +83,7 @@ export function TopToolbar() {
   const [newVariantName, setNewVariantName] = useState('');
   const [renamingVariantId, setRenamingVariantId] = useState<string | null>(null);
   const [renameDraft, setRenameDraft] = useState('');
+  const [shareModalOpen, setShareModalOpen] = useState(false);
   const variantMenuRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
@@ -642,6 +645,18 @@ export function TopToolbar() {
 
         <button
           type="button"
+          data-testid="open-share-modal-btn"
+          onClick={() => setShareModalOpen(true)}
+          title="Share View-Only 3D Tour"
+          aria-label="Share View-Only Tour"
+          className="flex h-8 items-center gap-1 rounded-md border border-[#E5E2DC] bg-[#FFFFFF] px-2 text-[11px] font-medium text-[#57534E] transition-colors hover:border-[#2F5FD0]/40 hover:bg-[#EDF2FA]/50 hover:text-[#2F5FD0]"
+        >
+          <Share2 className="h-3.5 w-3.5" />
+          <span className="hidden min-[1360px]:inline">Share</span>
+        </button>
+
+        <button
+          type="button"
           onClick={() => setPhoneSyncOpen(true)}
           title="Phone Sync & QR Upload"
           aria-label="Phone Sync"
@@ -674,6 +689,14 @@ export function TopToolbar() {
           <span className="hidden min-[1380px]:inline">Zen</span>
         </button>
       </div>
+
+      {shareModalOpen && (
+        <ShareProjectModal
+          projectId={project.id}
+          projectName={project.name}
+          onClose={() => setShareModalOpen(false)}
+        />
+      )}
     </header>
   );
 }

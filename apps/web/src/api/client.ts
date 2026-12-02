@@ -12,6 +12,7 @@ import type {
   CreateDoorPresetInput,
   CreateMaterialPackInput,
   CreateProjectInput,
+  CreateShareLinkInput,
   CreateWindowPresetInput,
   DoorMatchProposal,
   DoorPreset,
@@ -24,6 +25,8 @@ import type {
   Project,
   ProjectSummary,
   SceneDetectionResult,
+  ShareLink,
+  SharedProjectPayload,
   UpdateCatalogItemInput,
   VisionItemProposal,
   VisionSceneProposal,
@@ -485,5 +488,28 @@ export const apiClient = {
     return requestJson<void>(`/api/window-presets/${encodeURIComponent(id)}`, {
       method: 'DELETE',
     });
+  },
+
+  listShareLinks(projectId: string): Promise<ShareLink[]> {
+    return requestJson<ShareLink[]>(`/api/projects/${encodeURIComponent(projectId)}/shares`);
+  },
+
+  createShareLink(projectId: string, input: Partial<CreateShareLinkInput>): Promise<ShareLink> {
+    return requestJson<ShareLink>(`/api/projects/${encodeURIComponent(projectId)}/shares`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(input),
+    });
+  },
+
+  revokeShareLink(projectId: string, token: string): Promise<void> {
+    return requestJson<void>(
+      `/api/projects/${encodeURIComponent(projectId)}/shares/${encodeURIComponent(token)}`,
+      { method: 'DELETE' },
+    );
+  },
+
+  getSharedProject(token: string): Promise<SharedProjectPayload> {
+    return requestJson<SharedProjectPayload>(`/api/share/${encodeURIComponent(token)}`);
   },
 };

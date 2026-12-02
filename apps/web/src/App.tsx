@@ -17,6 +17,7 @@ import { EmptyCanvasOverlay } from './components/EmptyCanvasOverlay';
 import { CommandPalette } from './components/CommandPalette';
 import { MobileCompanionApp } from './components/MobileCompanionApp';
 import { SaveConflictBanner } from './components/SaveConflictBanner';
+import { SharedTourViewer } from './components/SharedTourViewer';
 import { PhoneSyncModal } from './components/PhoneSyncModal';
 import { ShortcutsModal } from './components/ShortcutsModal';
 import { ToastStack } from './components/ToastStack';
@@ -338,6 +339,20 @@ function DesktopStudioApp() {
 }
 
 export function App() {
+  const shareMatch =
+    typeof window !== 'undefined'
+      ? window.location.pathname.match(/^\/share\/([^/]+)\/?$/)
+      : null;
+
+  if (shareMatch && shareMatch[1]) {
+    return (
+      <>
+        <SharedTourViewer token={decodeURIComponent(shareMatch[1])} />
+        <ToastStack />
+      </>
+    );
+  }
+
   const isStandaloneMobile =
     typeof window !== 'undefined' &&
     window.matchMedia?.('(display-mode: standalone)').matches &&

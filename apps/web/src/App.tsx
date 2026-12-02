@@ -338,8 +338,13 @@ function DesktopStudioApp() {
 }
 
 export function App() {
+  const isStandaloneMobile =
+    typeof window !== 'undefined' &&
+    window.matchMedia?.('(display-mode: standalone)').matches &&
+    window.innerWidth < 900;
   const isMobileRoute =
-    typeof window !== 'undefined' && window.location.pathname.startsWith('/mobile');
+    typeof window !== 'undefined' &&
+    (window.location.pathname.startsWith('/mobile') || isStandaloneMobile);
 
   if (isMobileRoute) {
     return (

@@ -2,7 +2,6 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Camera,
   Check,
-  Compass,
   FolderKanban,
   Loader2,
   RotateCcw,
@@ -344,9 +343,11 @@ export function MobileCompanionApp() {
       {/* Mobile Header */}
       <header className="sticky top-0 z-20 flex items-center justify-between border-b border-[#E5E2DC] bg-[#FFFFFF] px-4 py-3">
         <div className="flex items-center gap-2.5">
-          <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-[#1C1917] text-white">
-            <Compass className="h-4 w-4" />
-          </div>
+          <img
+            src="/icons/icon-192.png"
+            alt="House Plan logo"
+            className="h-8 w-8 rounded-lg border border-black/10 object-cover shadow-xs"
+          />
           <div>
             <div className="flex items-center gap-1.5">
               <span className="text-[13.5px] font-bold tracking-[0.02em] text-[#18181B]">

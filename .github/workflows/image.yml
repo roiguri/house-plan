@@ -6,6 +6,17 @@ name: Build image
 on:
   push:
     branches: [main]
+    paths-ignore:
+      - 'docs/**'
+      - '**/*.md'
+      - '.agents/**'
+      - '**/__tests__/**'
+      - '**/*.test.*'
+      - '**/*.spec.*'
+      - 'eslint.config.*'
+      - 'vitest.config.*'
+      - '.gitignore'
+      - 'LICENSE'
   workflow_dispatch:
 
 permissions:

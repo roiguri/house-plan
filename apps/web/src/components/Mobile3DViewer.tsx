@@ -9,26 +9,22 @@ import {
   ChevronLeft,
   ChevronUp,
   Copy,
-  Eye,
   ExternalLink,
   Focus,
-  Layers,
-  Home,
-  Scissors,
   Loader2,
   Lock,
   Maximize2,
+  Paintbrush,
   Pencil,
-  Plus,
   Redo2,
   RotateCw,
+  Ruler,
   Search,
   Sparkles,
   Trash2,
   Undo2,
   Unlock,
   X,
-  Zap,
 } from 'lucide-react';
 import {
   DEFAULT_DOOR_FRAME_THICKNESS_MM,
@@ -50,13 +46,18 @@ import { apiClient } from '../api/client';
 import { useEditorStore } from '../store/useEditorStore';
 import { CatalogThumbnail } from './CatalogThumbnail';
 import { EnhanceCatalogItemModal } from './EnhanceCatalogItemModal';
+import { MobileBottomDock, type MobileSheetId } from './mobile/MobileBottomDock';
+import { MobileDisplaySheet } from './mobile/MobileDisplaySheet';
+import { MobileLightingSheet } from './mobile/MobileLightingSheet';
+import { MobileMaterialsSheet } from './mobile/MobileMaterialsSheet';
 
 interface Mobile3DViewerProps {
   projectId: string;
   onBack: () => void;
+  onOpenSnap?: () => void;
 }
 
-export function Mobile3DViewer({ projectId, onBack }: Mobile3DViewerProps) {
+export function Mobile3DViewer({ projectId, onBack, onOpenSnap }: Mobile3DViewerProps) {
   const project = useEditorStore((s) => s.project);
   const loadingProject = useEditorStore((s) => s.loadingProject);
   const focusedRoomId = useEditorStore((s) => s.focusedRoomId);
@@ -68,10 +69,17 @@ export function Mobile3DViewer({ projectId, onBack }: Mobile3DViewerProps) {
   const cameraMode = useEditorStore((s) => s.cameraMode);
   const setCameraMode = useEditorStore((s) => s.setCameraMode);
   const triggerFitCamera = useEditorStore((s) => s.triggerFitCamera);
-  const setActiveFloor = useEditorStore((s) => s.setActiveFloor);
-  const switchVariant = useEditorStore((s) => s.switchVariant);
   const display = useEditorStore((s) => s.display);
-  const setDisplayOption = useEditorStore((s) => s.setDisplayOption);
+  const activeTool = useEditorStore((s) => s.activeTool);
+  const setTool = useEditorStore((s) => s.setTool);
+  const measureStart = useEditorStore((s) => s.measureStart);
+  const measureEnd = useEditorStore((s) => s.measureEnd);
+  const clearMeasure = useEditorStore((s) => s.clearMeasure);
+  const materials = useEditorStore((s) => s.materials);
+  const loadMaterials = useEditorStore((s) => s.loadMaterials);
+  const activePaintMaterialId = useEditorStore((s) => s.activePaintMaterialId);
+  const setActivePaintMaterialId = useEditorStore((s) => s.setActivePaintMaterialId);
+  const setRoomFinish = useEditorStore((s) => s.setRoomFinish);
   const selection = useEditorStore((s) => s.selection);
   const setSelection = useEditorStore((s) => s.setSelection);
   const setReadOnlyMode = useEditorStore((s) => s.setReadOnlyMode);
@@ -106,6 +114,7 @@ export function Mobile3DViewer({ projectId, onBack }: Mobile3DViewerProps) {
   const [pegmanDragPos, setPegmanDragPos] = useState<{ x: number; y: number } | null>(null);
 
   const [editMode, setEditMode] = useState(false);
+  const [activeSheet, setActiveSheet] = useState<MobileSheetId>(null);
   const [catalogOpen, setCatalogOpen] = useState(false);
   const [catalogQuery, setCatalogQuery] = useState('');
   const [catalogScope, setCatalogScope] = useState<'all' | 'mine' | 'general'>('mine');
@@ -472,7 +481,11 @@ export function Mobile3DViewer({ projectId, onBack }: Mobile3DViewerProps) {
           <div className="flex rounded-lg bg-[#EFECE6] p-0.5">
             <button
               type="button"
-              onClick={() => setEditMode(false)}
+              onClick={() => {
+                setEditMode(false);
+                setActivePaintMaterialId(null);
+                setActiveSheet((cur) => (cur === 'materials' ? null : cur));
+              }}
               className={`rounded-md px-2 py-1 text-[10.5px] font-semibold ${
                 !editMode ? 'bg-white text-[#18181B] shadow-xs' : 'text-[#57534E]'
               }`}
@@ -650,8 +663,110 @@ export function Mobile3DViewer({ projectId, onBack }: Mobile3DViewerProps) {
           </div>
         )}
 
-        {/* Edit Mode Quick Undo/Redo Floating Buttons (top-right when not placing) */}
-        {editMode && !placingItem && (
+        {/* Active Paint Mode HUD */}
+        {editMode && activePaintMaterialId && !placingItem && (
+          (() => {
+            const paintMat = materials.find((m) => m.id === activePaintMaterialId);
+            return (
+              <div className="pointer-events-auto absolute top-2.5 right-3 left-3 z-30 flex items-center justify-between gap-2 rounded-xl border border-[#2F5FD0]/40 bg-[#FFFFFF]/96 px-3 py-2 shadow-md backdrop-blur-xs">
+                <div className="flex min-w-0 items-center gap-2">
+                  <span
+                    className="h-6 w-6 shrink-0 rounded-md border border-black/15"
+                    style={{ backgroundColor: paintMat?.colorHex ?? '#D4D0C7' }}
+                  />
+                  <div className="min-w-0">
+                    <div className="truncate text-[12px] font-semibold text-[#18181B]">
+                      Painting: {paintMat?.name ?? 'Material'}
+                    </div>
+                    <div className="text-[10.5px] text-[#57534E]">
+                      Tap wall, floor, or ceiling to apply
+                    </div>
+                  </div>
+                </div>
+                <div className="flex shrink-0 items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setActiveSheet('materials')}
+                    className="inline-flex items-center gap-1 rounded-lg border border-[#E5E2DC] bg-[#F7F6F3] px-2.5 py-1.5 text-[11px] font-semibold text-[#18181B]"
+                  >
+                    <Paintbrush className="h-3 w-3" />
+                    Change
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setActivePaintMaterialId(null)}
+                    className="rounded-lg bg-[#2F5FD0] px-2.5 py-1.5 text-[11px] font-semibold text-white"
+                  >
+                    Done
+                  </button>
+                </div>
+              </div>
+            );
+          })()
+        )}
+
+        {/* Active Measure Tool HUD */}
+        {activeTool === 'measure' && !placingItem && !activePaintMaterialId && (
+          (() => {
+            const distMm =
+              measureStart && measureEnd
+                ? Math.round(
+                    Math.hypot(
+                      measureEnd.x - measureStart.x,
+                      measureEnd.y - measureStart.y,
+                      measureEnd.z - measureStart.z,
+                    ),
+                  )
+                : null;
+            return (
+              <div className="pointer-events-auto absolute top-2.5 right-3 left-3 z-30 flex items-center justify-between gap-2 rounded-xl border border-[#2F5FD0]/40 bg-[#FFFFFF]/96 px-3 py-2 shadow-md backdrop-blur-xs">
+                <div className="flex min-w-0 items-center gap-2">
+                  <Ruler className="h-4 w-4 shrink-0 text-[#2F5FD0]" />
+                  <div className="min-w-0">
+                    <div className="truncate text-[12px] font-semibold text-[#18181B]">
+                      {distMm !== null ? (
+                        <span className="font-mono tabular-nums text-[#2F5FD0]">
+                          {formatLength(distMm, unit)}
+                        </span>
+                      ) : measureStart ? (
+                        'Tap second point'
+                      ) : (
+                        'Tap first point to measure'
+                      )}
+                    </div>
+                    <div className="text-[10.5px] text-[#57534E]">
+                      Tap any 2 surfaces or floor points
+                    </div>
+                  </div>
+                </div>
+                <div className="flex shrink-0 items-center gap-1.5">
+                  {measureStart && (
+                    <button
+                      type="button"
+                      onClick={clearMeasure}
+                      className="rounded-lg border border-[#E5E2DC] bg-[#F7F6F3] px-2.5 py-1.5 text-[11px] font-semibold text-[#18181B]"
+                    >
+                      Clear
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      clearMeasure();
+                      setTool('select');
+                    }}
+                    className="rounded-lg bg-[#1C1917] px-2.5 py-1.5 text-[11px] font-semibold text-white"
+                  >
+                    Done
+                  </button>
+                </div>
+              </div>
+            );
+          })()
+        )}
+
+        {/* Edit Mode Quick Undo/Redo Floating Buttons (top-right when no top HUD pill is active) */}
+        {editMode && !placingItem && !activePaintMaterialId && activeTool !== 'measure' && (
           <div className="pointer-events-auto absolute top-2.5 right-2.5 z-20 flex items-center gap-1">
             <button
               type="button"
@@ -674,168 +789,69 @@ export function Mobile3DViewer({ projectId, onBack }: Mobile3DViewerProps) {
           </div>
         )}
 
-        {/* Compact Mobile Floating Controls Bar */}
-        {project && normalized && activeFloor && !catalogOpen && (
-          <div className="pointer-events-auto absolute right-2.5 bottom-3 left-2.5 z-20 flex flex-wrap items-center justify-center gap-1.5">
-            {editMode && (
-              <button
-                type="button"
-                onClick={() => {
-                  void loadCatalog();
-                  setCatalogOpen(true);
-                }}
-                className="inline-flex items-center gap-1 rounded-full bg-[#1C1917] px-3.5 py-1.5 text-[11.5px] font-semibold text-white shadow-md"
-              >
-                <Plus className="h-3.5 w-3.5" />
-                Add Item
-              </button>
-            )}
-
-            {/* Room Focus Picker */}
-            {rooms.length > 0 && (
-              <div
-                className={`flex items-center gap-1 rounded-full border px-2.5 py-1 shadow-sm backdrop-blur-xs ${
-                  focusedRoomId
-                    ? 'border-[#2F5FD0] bg-[#EDF2FA] text-[#2F5FD0]'
-                    : 'border-[#E5E2DC] bg-white/95 text-[#18181B]'
-                }`}
-              >
-                <Focus className="h-3.5 w-3.5 shrink-0" />
-                <select
-                  aria-label="Edit by room"
-                  value={focusedRoomId ?? ''}
-                  onChange={(e) => setFocusedRoomId(e.target.value || null)}
-                  className="max-w-[110px] bg-transparent text-[11.5px] font-semibold focus:outline-none"
-                >
-                  <option value="">All Rooms</option>
-                  {rooms.map((r) => (
-                    <option key={r.id} value={r.id}>
-                      {r.name}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            )}
-
-            {/* Floor Picker */}
-            {project.floors.length > 1 && (
-              <div className="flex items-center gap-1 rounded-full border border-[#E5E2DC] bg-white/95 px-2.5 py-1 shadow-sm backdrop-blur-xs">
-                <Layers className="h-3.5 w-3.5 text-[#57534E]" />
-                <select
-                  aria-label="Select floor"
-                  value={activeFloor.id}
-                  onChange={(e) => setActiveFloor(e.target.value)}
-                  className="bg-transparent text-[11.5px] font-semibold text-[#18181B] focus:outline-none"
-                >
-                  {project.floors.map((f) => (
-                    <option key={f.id} value={f.id}>
-                      {f.name}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            )}
-
-            {/* Variant Picker */}
-            {normalized.variants.length > 1 && activeVariant && (
-              <div className="flex items-center rounded-full border border-[#E5E2DC] bg-white/95 px-2.5 py-1 shadow-sm backdrop-blur-xs">
-                <select
-                  aria-label="Select layout variant"
-                  value={activeVariant.id}
-                  onChange={(e) => switchVariant(e.target.value)}
-                  className="max-w-[125px] bg-transparent text-[11.5px] font-semibold text-[#18181B] focus:outline-none"
-                >
-                  {normalized.variants.map((v) => (
-                    <option key={v.id} value={v.id}>
-                      {v.name}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            )}
-
-            {/* Wall Fade Toggle */}
-            <button
-              type="button"
-              onClick={() =>
-                setDisplayOption(
-                  'wallVisibility',
-                  display.wallVisibility === 'fade' ? 'solid' : 'fade',
-                )
+        {/* Clean 1-Row Mobile Thumb Action Dock */}
+        {project && normalized && activeFloor && !catalogOpen && !activeSheet && cameraMode !== 'walk' && (
+          <MobileBottomDock
+            editMode={editMode}
+            activeSheet={activeSheet}
+            measureActive={activeTool === 'measure'}
+            paintActive={Boolean(activePaintMaterialId)}
+            displayCustomized={
+              Boolean(focusedRoomId) ||
+              display.sectionHeightMm !== null ||
+              display.ceilingVisibility !== 'auto' ||
+              display.wallVisibility !== 'fade' ||
+              display.showMepLayer
+            }
+            onAddCatalog={() => {
+              setActiveSheet(null);
+              void loadCatalog();
+              setCatalogOpen(true);
+            }}
+            onToggleSheet={(sheet) => {
+              if (sheet === 'materials' && materials.length === 0) {
+                void loadMaterials();
               }
-              className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[11.5px] font-semibold shadow-sm backdrop-blur-xs ${
-                display.wallVisibility === 'fade'
-                  ? 'border-[#2F5FD0] bg-[#EDF2FA] text-[#2F5FD0]'
-                  : 'border-[#E5E2DC] bg-white/95 text-[#18181B]'
-              }`}
-            >
-              <Eye className="h-3.5 w-3.5" />
-              {display.wallVisibility === 'fade' ? 'Fade' : 'Solid'}
-            </button>
+              setActiveSheet((cur) => (cur === sheet ? null : sheet));
+            }}
+            onToggleMeasure={() => {
+              setActiveSheet(null);
+              setActivePaintMaterialId(null);
+              if (activeTool === 'measure') {
+                clearMeasure();
+                setTool('select');
+              } else {
+                setSelection(null);
+                setTool('measure');
+              }
+            }}
+            onOpenSnap={onOpenSnap}
+          />
+        )}
 
-            {/* MEP Layer Toggle */}
-            <button
-              type="button"
-              onClick={() => setDisplayOption('showMepLayer', !display.showMepLayer)}
-              className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[11.5px] font-semibold shadow-sm backdrop-blur-xs ${
-                display.showMepLayer
-                  ? 'border-[#2F5FD0] bg-[#EDF2FA] text-[#2F5FD0]'
-                  : 'border-[#E5E2DC] bg-white/95 text-[#18181B]'
-              }`}
-            >
-              <Zap className="h-3.5 w-3.5" />
-              MEP
-            </button>
-
-            {/* Ceilings visibility cycle: Auto (Walk only) → On → Off */}
-            <button
-              type="button"
-              data-testid="mobile-ceiling-toggle"
-              onClick={() => {
-                const order = ['auto', 'on', 'off'] as const;
-                const cur = order.indexOf(display.ceilingVisibility);
-                setDisplayOption('ceilingVisibility', order[(cur + 1) % order.length]!);
-              }}
-              className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[11.5px] font-semibold shadow-sm backdrop-blur-xs ${
-                display.ceilingVisibility === 'off'
-                  ? 'border-[#E5E2DC] bg-white/95 text-[#18181B]'
-                  : 'border-[#2F5FD0] bg-[#EDF2FA] text-[#2F5FD0]'
-              }`}
-            >
-              <Home className="h-3.5 w-3.5" />
-              Ceiling:{' '}
-              {display.ceilingVisibility === 'auto'
-                ? 'Auto'
-                : display.ceilingVisibility === 'on'
-                  ? 'On'
-                  : 'Off'}
-            </button>
-
-            {/* Section cut cycle: Full → Above furniture 200 → Plan 120 */}
-            <button
-              type="button"
-              data-testid="mobile-section-toggle"
-              onClick={() => {
-                const presets: Array<number | null> = [null, 2000, 1200];
-                const cur = presets.indexOf(display.sectionHeightMm);
-                setDisplayOption('sectionHeightMm', presets[(cur + 1) % presets.length] ?? null);
-              }}
-              className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[11.5px] font-semibold shadow-sm backdrop-blur-xs ${
-                display.sectionHeightMm !== null
-                  ? 'border-[#2F5FD0] bg-[#EDF2FA] text-[#2F5FD0]'
-                  : 'border-[#E5E2DC] bg-white/95 text-[#18181B]'
-              }`}
-            >
-              <Scissors className="h-3.5 w-3.5" />
-              {display.sectionHeightMm === null
-                ? 'Section: Full'
-                : display.sectionHeightMm === 1200
-                  ? 'Section: Plan'
-                  : display.sectionHeightMm === 2000
-                    ? 'Section: Furn.'
-                    : `Section: ${Math.round(display.sectionHeightMm / 10)} cm`}
-            </button>
-          </div>
+        {/* Mobile Bottom Sheets (Display & Layers, Lighting & Sun, Materials & Paint) */}
+        {project && normalized && activeFloor && (
+          <>
+            <MobileDisplaySheet
+              open={activeSheet === 'display'}
+              onClose={() => setActiveSheet(null)}
+              rooms={rooms}
+              floors={project.floors}
+              activeFloor={activeFloor}
+              variants={normalized.variants}
+              activeVariant={activeVariant}
+            />
+            <MobileLightingSheet
+              open={activeSheet === 'lights'}
+              onClose={() => setActiveSheet(null)}
+              project={project}
+              activeFloor={activeFloor}
+            />
+            <MobileMaterialsSheet
+              open={activeSheet === 'materials'}
+              onClose={() => setActiveSheet(null)}
+            />
+          </>
         )}
 
         {/* Mobile Walk-mode thumb joystick (push to walk; drag the view to look around) */}
@@ -869,9 +885,9 @@ export function Mobile3DViewer({ projectId, onBack }: Mobile3DViewerProps) {
         )}
 
         {/* Mobile Selection Bottom Sheet (Collapsed by default so dragging objects stays unobstructed) */}
-        {(selectedRoom || selectedItem || selectedOpening || selectedMep) && !catalogOpen && !placingItem && (
+        {(selectedRoom || selectedItem || selectedOpening || selectedMep) && !catalogOpen && !placingItem && !activeSheet && (
           <div
-            className={`pointer-events-auto absolute right-3 bottom-16 left-3 z-30 rounded-2xl border border-[#E5E2DC] bg-[#FFFFFF]/97 shadow-lg backdrop-blur-xs ${
+            className={`pointer-events-auto absolute right-3 bottom-20 left-3 z-30 rounded-2xl border border-[#E5E2DC] bg-[#FFFFFF]/97 shadow-lg backdrop-blur-xs ${
               detailsExpanded ? 'p-3.5' : 'px-3 py-2'
             }`}
           >
@@ -996,12 +1012,91 @@ export function Mobile3DViewer({ projectId, onBack }: Mobile3DViewerProps) {
 
             {detailsExpanded && (
               <div className="max-h-[60vh] overflow-y-auto">
-            {selectedRoom && (
-              <div className="mt-2 space-y-2">
+            {selectedRoom && activeFloor && (
+              <div className="mt-2 space-y-2.5">
                 <div className="flex items-center gap-4 font-mono text-[12px] tabular-nums text-[#57534E]">
                   <span>Area: <strong className="text-[#18181B]">{formatArea(selectedRoom.areaMm2, unit)}</strong></span>
                   <span>Perimeter: <strong className="text-[#18181B]">{formatLength(Math.round(selectedRoom.perimeterMm), unit)}</strong></span>
                 </div>
+                {editMode && (() => {
+                  const ov = activeFloor.roomOverrides.find((o) => o.id === selectedRoom.id);
+                  const roomCeilMm = ov?.ceilingHeightMm ?? activeFloor.ceilingHeightMm;
+                  return (
+                    <div className="space-y-2 rounded-xl border border-[#E5E2DC] bg-[#F7F6F3] p-2.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[11px] font-semibold text-[#57534E]">Ceiling Height</span>
+                        <div className="flex items-center gap-1.5">
+                          <input
+                            type="number"
+                            inputMode="decimal"
+                            min={180}
+                            max={600}
+                            step={5}
+                            value={Math.round(roomCeilMm / 10)}
+                            onChange={(e) => {
+                              const cm = Number(e.target.value);
+                              if (!Number.isFinite(cm) || cm < 150 || cm > 800) return;
+                              setRoomFinish(selectedRoom.id, selectedRoom.centroid, {
+                                ceilingHeightMm: Math.round(cm * 10),
+                              });
+                            }}
+                            className="w-16 rounded-lg border border-[#D4D0C7] bg-white px-2 py-1 text-right font-mono text-[12px] tabular-nums text-[#18181B]"
+                          />
+                          <span className="text-[11px] text-[#8C877E]">cm</span>
+                          {ov?.ceilingHeightMm !== undefined && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setRoomFinish(selectedRoom.id, selectedRoom.centroid, {
+                                  ceilingHeightMm: undefined,
+                                })
+                              }
+                              className="text-[10.5px] font-semibold text-[#2F5FD0]"
+                            >
+                              Reset
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                      <div className="grid grid-cols-2 gap-2">
+                        <label className="space-y-1">
+                          <span className="block text-[10.5px] font-semibold text-[#57534E]">Floor Material</span>
+                          <select
+                            value={ov?.floorMaterialId ?? ''}
+                            onChange={(e) =>
+                              setRoomFinish(selectedRoom.id, selectedRoom.centroid, {
+                                floorMaterialId: e.target.value || undefined,
+                              })
+                            }
+                            className="w-full rounded-lg border border-[#D4D0C7] bg-white px-2 py-1.5 text-[11.5px] text-[#18181B]"
+                          >
+                            <option value="">Default</option>
+                            {materials.map((m) => (
+                              <option key={m.id} value={m.id}>{m.name}</option>
+                            ))}
+                          </select>
+                        </label>
+                        <label className="space-y-1">
+                          <span className="block text-[10.5px] font-semibold text-[#57534E]">Ceiling Material</span>
+                          <select
+                            value={ov?.ceilingMaterialId ?? ''}
+                            onChange={(e) =>
+                              setRoomFinish(selectedRoom.id, selectedRoom.centroid, {
+                                ceilingMaterialId: e.target.value || undefined,
+                              })
+                            }
+                            className="w-full rounded-lg border border-[#D4D0C7] bg-white px-2 py-1.5 text-[11.5px] text-[#18181B]"
+                          >
+                            <option value="">Default White</option>
+                            {materials.map((m) => (
+                              <option key={m.id} value={m.id}>{m.name}</option>
+                            ))}
+                          </select>
+                        </label>
+                      </div>
+                    </div>
+                  );
+                })()}
                 <button
                   type="button"
                   onClick={() =>

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Camera,
   Check,
@@ -30,10 +30,23 @@ import { Mobile3DViewer } from './Mobile3DViewer';
 
 type FurnitureStep = 'pick' | 'select_box' | 'strategy' | 'preview';
 
+const MOBILE_LAST_PROJECT_KEY = 'house-plan:mobileLastProjectId';
+
+function readInitialMobileProjectId(): string | null {
+  if (typeof window === 'undefined') return null;
+  const fromUrl = new URLSearchParams(window.location.search).get('project');
+  if (fromUrl) return fromUrl;
+  try {
+    return window.localStorage.getItem(MOBILE_LAST_PROJECT_KEY);
+  } catch {
+    return null;
+  }
+}
+
 export function MobileCompanionApp() {
   const pushToast = useEditorStore((s) => s.pushToast);
 
-  const [bottomTab, setBottomTab] = useState<'snap' | 'projects'>('snap');
+  const [bottomTab, setBottomTab] = useState<'snap' | 'projects'>('projects');
   const [kind, setKind] = useState<MobileUploadKind>('furniture_photo');
   const [label, setLabel] = useState('');
   const [priceStr, setPriceStr] = useState('');
@@ -63,9 +76,24 @@ export function MobileCompanionApp() {
 
   const [inbox, setInbox] = useState<MobileInboxItem[]>([]);
   const [projects, setProjects] = useState<ProjectSummary[]>([]);
-  const [viewingProjectId, setViewingProjectId] = useState<string | null>(null);
+  const [lastProjectId, setLastProjectId] = useState<string | null>(() => readInitialMobileProjectId());
+  const [viewingProjectId, setViewingProjectId] = useState<string | null>(() => readInitialMobileProjectId());
+  const autoOpenedOnceRef = useRef(false);
 
-  const refreshData = async () => {
+  const openProjectIn3D = useCallback((id: string) => {
+    setLastProjectId(id);
+    setViewingProjectId(id);
+    try {
+      window.localStorage.setItem(MOBILE_LAST_PROJECT_KEY, id);
+    } catch {
+      // Ignore storage quota / private mode
+    }
+    const url = new URL(window.location.href);
+    url.searchParams.set('project', id);
+    window.history.replaceState(null, '', url.toString());
+  }, []);
+
+  const refreshData = useCallback(async () => {
     try {
       const [items, projList] = await Promise.all([
         apiClient.listMobileInbox(),
@@ -73,14 +101,25 @@ export function MobileCompanionApp() {
       ]);
       setInbox(items);
       setProjects(projList);
+      if (!autoOpenedOnceRef.current) {
+        autoOpenedOnceRef.current = true;
+        const preferred = readInitialMobileProjectId();
+        const validPreferred = preferred && projList.some((p) => p.id === preferred) ? preferred : null;
+        const firstId = validPreferred ?? projList[0]?.id ?? null;
+        if (firstId) {
+          openProjectIn3D(firstId);
+        } else {
+          setViewingProjectId(null);
+        }
+      }
     } catch {
       // Transient retry handled on next interaction
     }
-  };
+  }, [openProjectIn3D]);
 
   useEffect(() => {
     void refreshData();
-  }, []);
+  }, [refreshData]);
 
   useEffect(() => {
     return () => {
@@ -323,12 +362,23 @@ export function MobileCompanionApp() {
             </div>
           </div>
         </div>
-        <a
-          href="/"
-          className="rounded-lg border border-[#E5E2DC] bg-[#F7F6F3] px-2.5 py-1 text-[11px] font-medium text-[#18181B] hover:border-[#2F5FD0]"
-        >
-          Desktop View
-        </a>
+        <div className="flex items-center gap-1.5">
+          {lastProjectId && (
+            <button
+              type="button"
+              onClick={() => openProjectIn3D(lastProjectId)}
+              className="rounded-lg bg-[#2F5FD0] px-2.5 py-1 text-[11px] font-semibold text-white shadow-xs"
+            >
+              Back to 3D
+            </button>
+          )}
+          <a
+            href={lastProjectId ? `/?project=${encodeURIComponent(lastProjectId)}` : '/'}
+            className="rounded-lg border border-[#E5E2DC] bg-[#F7F6F3] px-2.5 py-1 text-[11px] font-medium text-[#18181B] hover:border-[#2F5FD0]"
+          >
+            Desktop
+          </a>
+        </div>
       </header>
 
       {/* Main Content */}
@@ -1019,10 +1069,10 @@ export function MobileCompanionApp() {
                 </div>
                 <button
                   type="button"
-                  onClick={() => setViewingProjectId(p.id)}
+                  onClick={() => openProjectIn3D(p.id)}
                   className="rounded-lg bg-[#1C1917] px-3 py-1.5 text-[12px] font-medium text-white hover:bg-[#333]"
                 >
-                  View 3D
+                  Open 3D
                 </button>
               </div>
             ))}
@@ -1057,7 +1107,14 @@ export function MobileCompanionApp() {
       {viewingProjectId && (
         <Mobile3DViewer
           projectId={viewingProjectId}
-          onBack={() => setViewingProjectId(null)}
+          onBack={() => {
+            setBottomTab('projects');
+            setViewingProjectId(null);
+          }}
+          onOpenSnap={() => {
+            setBottomTab('snap');
+            setViewingProjectId(null);
+          }}
         />
       )}
     </div>

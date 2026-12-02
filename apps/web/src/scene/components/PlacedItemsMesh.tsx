@@ -564,7 +564,7 @@ function SinglePlacedItemMesh({
     updatePlacedItem(item.id, { openAmount: targetOpenAmount < 0.5 ? 1 : 0 });
   };
   const handlePointerDown = (e: ThreeEvent<PointerEvent>) => {
-    if (ghost || preview || isViewOnlyMode || placingCatalogItemId) return;
+    if (ghost || preview || placingCatalogItemId) return;
     if (activeTool === 'measure') {
       if (e.button === 0) {
         e.stopPropagation();
@@ -572,6 +572,7 @@ function SinglePlacedItemMesh({
       }
       return;
     }
+    if (isViewOnlyMode) return;
     if (activeTool !== 'select' || e.button !== 0) return;
     e.stopPropagation();
     if (!selected) {

@@ -226,8 +226,10 @@ export function StudioCanvas() {
           placedItems={effectiveItems}
         />
 
-        {/* CAD interaction hit plane, snap indicators, wall-end handles (disabled in view-only mode) */}
-        {!readOnlyMode && <InteractionLayer floor={effectiveFloor} elevationMm={activeElevationMm} />}
+        {/* CAD interaction hit plane, snap indicators, wall-end handles (measure also works in view mode) */}
+        {(!readOnlyMode || activeTool === 'measure') && (
+          <InteractionLayer floor={effectiveFloor} elevationMm={activeElevationMm} />
+        )}
 
         {/* Draggable Pegman drop target & 3D standing preview */}
         <WalkPegmanLayer floor={effectiveFloor} elevationMm={activeElevationMm} />

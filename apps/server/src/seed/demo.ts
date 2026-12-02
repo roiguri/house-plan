@@ -3,6 +3,7 @@ import type Database from 'better-sqlite3';
 import {
   createPlacedItemFromCatalog,
   detectRooms,
+  extractProjectPreview,
   STARTER_CATALOG_ITEMS,
   type CatalogItem,
   type Floor,
@@ -346,16 +347,19 @@ export function computeProjectAreaMm2(project: Project): number {
 export function upsertProjectRow(db: Database.Database, project: Project): ProjectSummary {
   const totalAreaMm2 = computeProjectAreaMm2(project);
   const floorCount = project.floors.length;
+  const preview = extractProjectPreview(project);
+  const previewJson = JSON.stringify(preview);
 
   db.prepare(`
-    INSERT INTO projects (id, name, description, unit_system, floor_count, total_area_mm2, data_json, created_at, updated_at)
-    VALUES (@id, @name, @description, @unitSystem, @floorCount, @totalAreaMm2, @dataJson, @createdAt, @updatedAt)
+    INSERT INTO projects (id, name, description, unit_system, floor_count, total_area_mm2, preview_json, data_json, created_at, updated_at)
+    VALUES (@id, @name, @description, @unitSystem, @floorCount, @totalAreaMm2, @previewJson, @dataJson, @createdAt, @updatedAt)
     ON CONFLICT(id) DO UPDATE SET
       name = excluded.name,
       description = excluded.description,
       unit_system = excluded.unit_system,
       floor_count = excluded.floor_count,
       total_area_mm2 = excluded.total_area_mm2,
+      preview_json = excluded.preview_json,
       data_json = excluded.data_json,
       updated_at = excluded.updated_at
   `).run({
@@ -365,10 +369,15 @@ export function upsertProjectRow(db: Database.Database, project: Project): Proje
     unitSystem: project.unitSystem,
     floorCount,
     totalAreaMm2,
+    previewJson,
     dataJson: JSON.stringify(project),
     createdAt: project.createdAt,
     updatedAt: project.updatedAt,
   });
+
+  const thumbRow = db
+    .prepare('SELECT thumbnail_url FROM projects WHERE id = ?')
+    .get(project.id) as { thumbnail_url: string | null } | undefined;
 
   return {
     id: project.id,
@@ -379,6 +388,8 @@ export function upsertProjectRow(db: Database.Database, project: Project): Proje
     totalAreaMm2,
     createdAt: project.createdAt,
     updatedAt: project.updatedAt,
+    preview,
+    thumbnailUrl: thumbRow?.thumbnail_url ?? null,
   };
 }
 

@@ -132,6 +132,15 @@ const MIGRATIONS: Migration[] = [
       CREATE INDEX IF NOT EXISTS idx_share_links_project_id ON share_links(project_id);
     `,
   },
+  {
+    version: 6,
+    name: 'add_project_previews',
+    sql: `
+      ALTER TABLE projects ADD COLUMN preview_json TEXT;
+      ALTER TABLE projects ADD COLUMN thumbnail_path TEXT;
+      ALTER TABLE projects ADD COLUMN thumbnail_url TEXT;
+    `,
+  },
 ];
 
 export function runMigrations(db: Database.Database): void {

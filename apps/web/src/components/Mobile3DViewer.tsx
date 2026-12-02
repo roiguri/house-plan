@@ -114,6 +114,8 @@ export function Mobile3DViewer({ projectId, onBack, onOpenSnap }: Mobile3DViewer
   const [pegmanDragPos, setPegmanDragPos] = useState<{ x: number; y: number } | null>(null);
 
   const [editMode, setEditMode] = useState(false);
+  const coverFrameOpen = useEditorStore((s) => s.coverFrameOpen);
+  const setCoverFrameOpen = useEditorStore((s) => s.setCoverFrameOpen);
   const [activeSheet, setActiveSheet] = useState<MobileSheetId>(null);
   const [catalogOpen, setCatalogOpen] = useState(false);
   const [catalogQuery, setCatalogQuery] = useState('');
@@ -610,6 +612,22 @@ export function Mobile3DViewer({ projectId, onBack, onOpenSnap }: Mobile3DViewer
               </svg>
             </div>
           )}
+
+          <button
+            type="button"
+            onClick={() => setCoverFrameOpen(!coverFrameOpen)}
+            disabled={!project}
+            aria-label="Set Project Cover"
+            aria-pressed={coverFrameOpen}
+            title="Frame & capture 16:10 project cover"
+            className={`flex h-8 w-8 items-center justify-center rounded-lg border transition-colors disabled:opacity-50 ${
+              coverFrameOpen
+                ? 'border-[#1C1917] bg-[#1C1917] text-white'
+                : 'border-[#E5E2DC] bg-white text-[#57534E]'
+            }`}
+          >
+            <Camera className="h-3.5 w-3.5" />
+          </button>
 
           <button
             type="button"

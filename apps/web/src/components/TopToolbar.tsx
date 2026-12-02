@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ComponentType } from 'react';
 import {
+  Camera,
   Check,
   ChevronDown,
   ChevronLeft,
@@ -75,6 +76,8 @@ export function TopToolbar() {
   const createVariant = useEditorStore((s) => s.createVariant);
   const renameVariant = useEditorStore((s) => s.renameVariant);
   const deleteVariant = useEditorStore((s) => s.deleteVariant);
+  const coverFrameOpen = useEditorStore((s) => s.coverFrameOpen);
+  const setCoverFrameOpen = useEditorStore((s) => s.setCoverFrameOpen);
 
   const [editingName, setEditingName] = useState(false);
   const [nameDraft, setNameDraft] = useState('');
@@ -642,6 +645,22 @@ export function TopToolbar() {
           <option value="mm">mm</option>
           <option value="imperial">ft·in</option>
         </select>
+
+        <button
+          type="button"
+          data-testid="capture-cover-btn"
+          onClick={() => setCoverFrameOpen(!coverFrameOpen)}
+          title="Frame & capture 16:10 project cover thumbnail"
+          aria-label="Set Project Cover"
+          aria-pressed={coverFrameOpen}
+          className={`flex h-8 w-8 items-center justify-center rounded-md border transition-colors ${
+            coverFrameOpen
+              ? 'border-[#1C1917] bg-[#1C1917] text-white'
+              : 'border-[#E5E2DC] bg-[#FFFFFF] text-[#57534E] hover:bg-[#F7F6F3] hover:text-[#18181B]'
+          }`}
+        >
+          <Camera className="h-3.5 w-3.5" />
+        </button>
 
         <button
           type="button"

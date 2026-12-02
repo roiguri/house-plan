@@ -26,6 +26,7 @@ import { useEditorStore } from '../store/useEditorStore';
 import { CatalogThumbnail } from './CatalogThumbnail';
 import { FacePhotoMapper, SingleSurfacePhotoMapper } from './FacePhotoMapper';
 import { Mobile3DViewer } from './Mobile3DViewer';
+import { ProjectPreview } from './ProjectPreview';
 
 type FurnitureStep = 'pick' | 'select_box' | 'strategy' | 'preview';
 
@@ -1059,22 +1060,30 @@ export function MobileCompanionApp() {
             {projects.map((p) => (
               <div
                 key={p.id}
-                className="flex items-center justify-between rounded-2xl border border-[#E5E2DC] bg-[#FFFFFF] p-3.5"
+                className="overflow-hidden rounded-2xl border border-[#E5E2DC] bg-[#FFFFFF]"
               >
-                <div>
-                  <div className="text-[14px] font-semibold text-[#18181B]">{p.name}</div>
-                  <div className="font-mono-num mt-0.5 text-[11.5px] text-[#57534E]">
-                    {p.floorCount} {p.floorCount === 1 ? 'floor' : 'floors'} ·{' '}
-                    {formatArea(p.totalAreaMm2, p.unitSystem)}
+                <ProjectPreview
+                  name={p.name}
+                  preview={p.preview}
+                  thumbnailUrl={p.thumbnailUrl}
+                  onOpen={() => openProjectIn3D(p.id)}
+                />
+                <div className="flex items-center justify-between p-3.5">
+                  <div>
+                    <div className="text-[14px] font-semibold text-[#18181B]">{p.name}</div>
+                    <div className="font-mono-num mt-0.5 text-[11.5px] text-[#57534E]">
+                      {p.floorCount} {p.floorCount === 1 ? 'floor' : 'floors'} ·{' '}
+                      {formatArea(p.totalAreaMm2, p.unitSystem)}
+                    </div>
                   </div>
+                  <button
+                    type="button"
+                    onClick={() => openProjectIn3D(p.id)}
+                    className="rounded-lg bg-[#1C1917] px-3 py-1.5 text-[12px] font-medium text-white hover:bg-[#333]"
+                  >
+                    Open 3D
+                  </button>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => openProjectIn3D(p.id)}
-                  className="rounded-lg bg-[#1C1917] px-3 py-1.5 text-[12px] font-medium text-white hover:bg-[#333]"
-                >
-                  Open 3D
-                </button>
               </div>
             ))}
           </div>

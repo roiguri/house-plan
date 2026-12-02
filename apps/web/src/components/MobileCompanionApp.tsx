@@ -1060,13 +1060,25 @@ export function MobileCompanionApp() {
             {projects.map((p) => (
               <div
                 key={p.id}
-                className="overflow-hidden rounded-2xl border border-[#E5E2DC] bg-[#FFFFFF]"
+                className="group overflow-hidden rounded-2xl border border-[#E5E2DC] bg-[#FFFFFF]"
               >
                 <ProjectPreview
                   name={p.name}
                   preview={p.preview}
                   thumbnailUrl={p.thumbnailUrl}
                   onOpen={() => openProjectIn3D(p.id)}
+                  onResetThumbnail={() => {
+                    void apiClient
+                      .deleteProjectThumbnail(p.id)
+                      .then(() => {
+                        setProjects((prev) =>
+                          prev.map((item) =>
+                            item.id === p.id ? { ...item, thumbnailUrl: null } : item,
+                          ),
+                        );
+                      })
+                      .catch(() => undefined);
+                  }}
                 />
                 <div className="flex items-center justify-between p-3.5">
                   <div>
@@ -1120,6 +1132,10 @@ export function MobileCompanionApp() {
           onBack={() => {
             setBottomTab('projects');
             setViewingProjectId(null);
+            void apiClient
+              .listProjects()
+              .then((list) => setProjects(list))
+              .catch(() => undefined);
           }}
           onOpenSnap={() => {
             setBottomTab('snap');

@@ -244,7 +244,7 @@ export function ProjectPreview({
           onClick={onResetThumbnail}
           title="Clear saved 3D cover and show live 2D floorplan"
           aria-label={`Reset cover for ${name}`}
-          className="absolute top-2 right-2 inline-flex items-center gap-1 rounded-md bg-[#18181B]/65 px-2 py-1 text-[10.5px] font-medium text-white opacity-0 backdrop-blur-xs transition-opacity group-hover:opacity-100 hover:bg-[#18181B]/85"
+          className="absolute top-2 right-2 inline-flex items-center gap-1 rounded-md bg-[#18181B]/65 px-2 py-1 text-[10.5px] font-medium text-white backdrop-blur-xs transition-opacity hover:bg-[#18181B]/85 sm:opacity-0 sm:group-hover:opacity-100"
         >
           <RotateCcw className="h-3 w-3" />
           2D Plan

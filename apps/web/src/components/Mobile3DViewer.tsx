@@ -44,6 +44,7 @@ import { StudioCanvas } from '../scene/components/StudioCanvas';
 import { walkJoystickInput } from '../scene/components/SceneCameraRig';
 import { apiClient } from '../api/client';
 import { useEditorStore } from '../store/useEditorStore';
+import { captureStudioThumbnailBlob } from '../utils/captureThumbnail';
 import { CatalogThumbnail } from './CatalogThumbnail';
 import { EnhanceCatalogItemModal } from './EnhanceCatalogItemModal';
 import { MobileBottomDock, type MobileSheetId } from './mobile/MobileBottomDock';
@@ -114,7 +115,25 @@ export function Mobile3DViewer({ projectId, onBack, onOpenSnap }: Mobile3DViewer
   const [pegmanDragPos, setPegmanDragPos] = useState<{ x: number; y: number } | null>(null);
 
   const [editMode, setEditMode] = useState(false);
+  const [capturingCover, setCapturingCover] = useState(false);
   const [activeSheet, setActiveSheet] = useState<MobileSheetId>(null);
+
+  const handleCaptureCover = async () => {
+    if (!project || capturingCover) return;
+    setCapturingCover(true);
+    try {
+      const blob = await captureStudioThumbnailBlob();
+      await apiClient.uploadProjectThumbnail(project.id, blob);
+      pushToast('success', 'Saved current view as project cover.');
+    } catch (err) {
+      pushToast(
+        'error',
+        err instanceof Error ? err.message : 'Could not save project cover thumbnail.',
+      );
+    } finally {
+      setCapturingCover(false);
+    }
+  };
   const [catalogOpen, setCatalogOpen] = useState(false);
   const [catalogQuery, setCatalogQuery] = useState('');
   const [catalogScope, setCatalogScope] = useState<'all' | 'mine' | 'general'>('mine');
@@ -610,6 +629,17 @@ export function Mobile3DViewer({ projectId, onBack, onOpenSnap }: Mobile3DViewer
               </svg>
             </div>
           )}
+
+          <button
+            type="button"
+            onClick={() => void handleCaptureCover()}
+            disabled={capturingCover || !project}
+            aria-label="Set Project Cover"
+            title="Save current view as project cover"
+            className="flex h-8 w-8 items-center justify-center rounded-lg border border-[#E5E2DC] bg-white text-[#57534E] disabled:opacity-50"
+          >
+            <Camera className="h-3.5 w-3.5" />
+          </button>
 
           <button
             type="button"

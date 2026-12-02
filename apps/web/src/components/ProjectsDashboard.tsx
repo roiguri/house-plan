@@ -13,6 +13,7 @@ import { formatArea, type Project, type ProjectSummary } from '@house-plan/share
 import { apiClient } from '../api/client';
 import { useEditorStore } from '../store/useEditorStore';
 import { NewProjectModal, type NewProjectInitialTab } from './NewProjectModal';
+import { ProjectPreview } from './ProjectPreview';
 
 function formatRelativeTime(iso: string): string {
   const diffMs = Date.now() - new Date(iso).getTime();
@@ -23,53 +24,6 @@ function formatRelativeTime(iso: string): string {
   if (hrs < 24) return `${hrs}h ago`;
   const days = Math.floor(hrs / 24);
   return `${days}d ago`;
-}
-
-function MaquetteThumbnail({ index }: { index: number }) {
-  const variant = index % 3;
-  return (
-    <div className="relative aspect-[16/10] w-full overflow-hidden border-b border-[#E5E2DC] bg-gradient-to-b from-[#FAF9F6] to-[#F1EFE9]">
-      {/* Subtle architectural isometric maquette SVG */}
-      <svg viewBox="0 0 320 200" className="h-full w-full">
-        <defs>
-          <pattern id={`grid-${index}`} width="20" height="20" patternUnits="userSpaceOnUse">
-            <path d="M 20 0 L 0 0 0 20" fill="none" stroke="#E7E3DA" strokeWidth="0.7" />
-          </pattern>
-        </defs>
-        <rect width="320" height="200" fill={`url(#grid-${index})`} />
-        {variant === 0 ? (
-          <g transform="translate(160, 108)">
-            {/* Two-story sunlit maquette */}
-            <polygon points="-85,12 10,-32 90,6 -5,52" fill="#EAE6DC" stroke="#CFCAC0" strokeWidth="1" />
-            <polygon points="-75,-2 10,-42 75,-12 -10,28" fill="#FCFBF9" stroke="#C7A27C" strokeWidth="1.2" />
-            <polygon points="-75,-2 -75,-34 10,-74 10,-42" fill="#F4F1EC" stroke="#B6B0A4" strokeWidth="1" />
-            <polygon points="10,-42 10,-74 75,-44 75,-12" fill="#FFFFFF" stroke="#B6B0A4" strokeWidth="1" />
-            <polygon points="-75,-34 10,-74 75,-44 -10,-4" fill="#FDFCF9" stroke="#D4D0C7" strokeWidth="1.2" />
-            {/* Oak stair/door accent */}
-            <polygon points="-24,14 -8,6 -8,-12 -24,-4" fill="#C7A27C" opacity="0.85" />
-            <polygon points="30,-10 52,-20 52,-32 30,-22" fill="#BFD7EA" opacity="0.75" />
-          </g>
-        ) : variant === 1 ? (
-          <g transform="translate(160, 106)">
-            {/* Blueprint / L-plan layout */}
-            <polygon points="-78,18 0,-22 72,14 26,38 -12,18 -40,32" fill="#FFFFFF" stroke="#2F5FD0" strokeWidth="1.2" />
-            <line x1="-18" y1="-12" x2="12" y2="3" stroke="#C7A27C" strokeWidth="3" />
-            <line x1="-42" y1="6" x2="2" y2="28" stroke="#D4D0C7" strokeWidth="1" strokeDasharray="3 3" />
-            <rect x="6" y="-8" width="14" height="8" rx="1" fill="#E3ECFC" stroke="#2F5FD0" strokeWidth="0.7" />
-          </g>
-        ) : (
-          <g transform="translate(160, 105)">
-            {/* Single-story pavilion */}
-            <polygon points="-80,14 8,-28 82,8 -6,50" fill="#EAE6DC" stroke="#CFCAC0" strokeWidth="1" />
-            <polygon points="-68,-4 8,-40 68,-10 -8,26" fill="#FFFFFF" stroke="#B6B0A4" strokeWidth="1" />
-            <polygon points="-68,-4 -68,-26 8,-62 8,-40" fill="#F4F1EC" stroke="#B6B0A4" strokeWidth="1" />
-            <polygon points="8,-40 8,-62 68,-32 68,-10" fill="#FCFBF9" stroke="#B6B0A4" strokeWidth="1" />
-            <polygon points="22,-16 48,-29 48,-39 22,-26" fill="#C7A27C" opacity="0.7" />
-          </g>
-        )}
-      </svg>
-    </div>
-  );
 }
 
 export function ProjectsDashboard() {
@@ -146,6 +100,18 @@ export function ProjectsDashboard() {
       pushToast('info', 'Project deleted.');
     } catch (err) {
       pushToast('error', err instanceof Error ? err.message : 'Failed to delete project.');
+    }
+  };
+
+  const handleResetThumbnail = async (id: string) => {
+    try {
+      await apiClient.deleteProjectThumbnail(id);
+      setProjects((prev) =>
+        prev.map((p) => (p.id === id ? { ...p, thumbnailUrl: null } : p)),
+      );
+      pushToast('info', 'Cover snapshot cleared — showing live 2D floorplan.');
+    } catch (err) {
+      pushToast('error', err instanceof Error ? err.message : 'Failed to reset cover thumbnail.');
     }
   };
 
@@ -322,19 +288,19 @@ export function ProjectsDashboard() {
             </div>
           ) : (
             <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3">
-              {filtered.map((proj, idx) => (
+              {filtered.map((proj) => (
                 <div
                   key={proj.id}
                   className="group flex flex-col overflow-hidden rounded-xl border border-[#E5E2DC] bg-[#FFFFFF] transition-all hover:border-[#D4D0C7] hover:shadow-sm"
                 >
-                  <button
-                    type="button"
-                    onClick={() => void handleOpenProject(proj.id)}
+                  <ProjectPreview
+                    name={proj.name}
+                    preview={proj.preview}
+                    thumbnailUrl={proj.thumbnailUrl}
                     disabled={openingId === proj.id}
-                    className="block w-full text-left"
-                  >
-                    <MaquetteThumbnail index={idx} />
-                  </button>
+                    onOpen={() => void handleOpenProject(proj.id)}
+                    onResetThumbnail={() => void handleResetThumbnail(proj.id)}
+                  />
 
                   <div className="flex flex-1 flex-col justify-between p-4">
                     <div>

@@ -8,7 +8,9 @@ import {
   ProjectSchema,
   createDefaultProject,
   ensureProjectVariants,
+  extractProjectPreview,
   type Project,
+  type ProjectPreview,
   type ProjectSummary,
 } from '@house-plan/shared';
 import { seedDemoProject, upsertProjectRow } from '../seed/demo.js';
@@ -27,6 +29,9 @@ interface ProjectRow {
   unit_system: ProjectSummary['unitSystem'];
   floor_count: number;
   total_area_mm2: number;
+  preview_json: string | null;
+  thumbnail_path: string | null;
+  thumbnail_url: string | null;
   data_json: string;
   created_at: string;
   updated_at: string;
@@ -44,21 +49,49 @@ export function registerProjectRoutes(
   app.get('/api/projects', async () => {
     const rows = db
       .prepare(
-        `SELECT id, name, description, unit_system, floor_count, total_area_mm2, created_at, updated_at
+        `SELECT id, name, description, unit_system, floor_count, total_area_mm2, preview_json, thumbnail_url, created_at, updated_at
          FROM projects ORDER BY updated_at DESC`,
       )
-      .all() as Omit<ProjectRow, 'data_json'>[];
+      .all() as Omit<ProjectRow, 'data_json' | 'thumbnail_path'>[];
 
-    return rows.map<ProjectSummary>((r) => ({
-      id: r.id,
-      name: r.name,
-      description: r.description,
-      unitSystem: r.unit_system,
-      floorCount: r.floor_count,
-      totalAreaMm2: r.total_area_mm2,
-      createdAt: r.created_at,
-      updatedAt: r.updated_at,
-    }));
+    const getDataStmt = db.prepare('SELECT data_json FROM projects WHERE id = ?');
+    const updatePreviewStmt = db.prepare('UPDATE projects SET preview_json = ? WHERE id = ?');
+
+    return rows.map<ProjectSummary>((r) => {
+      let preview: ProjectPreview | null = null;
+      if (r.preview_json === null) {
+        // Lazy one-time backfill for projects created before migration v6
+        const dataRow = getDataStmt.get(r.id) as { data_json: string } | undefined;
+        if (dataRow) {
+          try {
+            const proj = ensureProjectVariants(JSON.parse(dataRow.data_json) as Project);
+            preview = extractProjectPreview(proj);
+          } catch {
+            preview = null;
+          }
+          updatePreviewStmt.run(JSON.stringify(preview), r.id);
+        }
+      } else {
+        try {
+          preview = JSON.parse(r.preview_json) as ProjectPreview | null;
+        } catch {
+          preview = null;
+        }
+      }
+
+      return {
+        id: r.id,
+        name: r.name,
+        description: r.description,
+        unitSystem: r.unit_system,
+        floorCount: r.floor_count,
+        totalAreaMm2: r.total_area_mm2,
+        createdAt: r.created_at,
+        updatedAt: r.updated_at,
+        preview,
+        thumbnailUrl: r.thumbnail_url ?? null,
+      };
+    });
   });
 
   app.post('/api/projects', async (req, reply) => {
@@ -186,8 +219,8 @@ export function registerProjectRoutes(
 
   app.delete<{ Params: { id: string } }>('/api/projects/:id', async (req, reply) => {
     const existing = db
-      .prepare('SELECT id FROM projects WHERE id = ?')
-      .get(req.params.id) as { id: string } | undefined;
+      .prepare('SELECT id, thumbnail_path FROM projects WHERE id = ?')
+      .get(req.params.id) as { id: string; thumbnail_path: string | null } | undefined;
 
     if (!existing) {
       return reply.code(404).send({ error: 'Project not found' });
@@ -201,6 +234,77 @@ export function registerProjectRoutes(
 
     for (const asset of assetRows) {
       await fs.rm(asset.file_path, { force: true }).catch(() => undefined);
+    }
+    if (existing.thumbnail_path) {
+      await fs.rm(existing.thumbnail_path, { force: true }).catch(() => undefined);
+    }
+
+    return reply.code(204).send();
+  });
+
+  app.put<{ Params: { id: string } }>('/api/projects/:id/thumbnail', async (req, reply) => {
+    const existing = db
+      .prepare('SELECT id, thumbnail_path FROM projects WHERE id = ?')
+      .get(req.params.id) as { id: string; thumbnail_path: string | null } | undefined;
+
+    if (!existing) {
+      return reply.code(404).send({ error: 'Project not found' });
+    }
+
+    const part = await req.file();
+    if (!part) {
+      return reply.code(400).send({ error: 'Thumbnail image file is required' });
+    }
+
+    const ext = ALLOWED_BLUEPRINT_MIMES.get(part.mimetype.toLowerCase());
+    if (!ext) {
+      part.file.resume();
+      return reply.code(400).send({
+        error: `Unsupported thumbnail mime type "${part.mimetype}". Allowed: PNG, JPEG, WebP.`,
+      });
+    }
+
+    const fileBuffer = await part.toBuffer();
+    if (fileBuffer.length === 0) {
+      return reply.code(400).send({ error: 'Thumbnail image file is empty' });
+    }
+
+    const safeProjectId = req.params.id.replace(/[^a-zA-Z0-9_-]/g, '');
+    const fileName = `${safeProjectId}-${Date.now()}-${crypto.randomBytes(3).toString('hex')}${ext}`;
+    const thumbDir = path.join(assetsDir, 'thumbnails');
+    await fs.mkdir(thumbDir, { recursive: true });
+    const destPath = path.join(thumbDir, fileName);
+    await fs.writeFile(destPath, fileBuffer);
+
+    const thumbnailUrl = `/assets/thumbnails/${fileName}`;
+    db.prepare('UPDATE projects SET thumbnail_path = ?, thumbnail_url = ? WHERE id = ?').run(
+      destPath,
+      thumbnailUrl,
+      req.params.id,
+    );
+
+    if (existing.thumbnail_path && existing.thumbnail_path !== destPath) {
+      await fs.rm(existing.thumbnail_path, { force: true }).catch(() => undefined);
+    }
+
+    return reply.code(200).send({ thumbnailUrl });
+  });
+
+  app.delete<{ Params: { id: string } }>('/api/projects/:id/thumbnail', async (req, reply) => {
+    const existing = db
+      .prepare('SELECT id, thumbnail_path FROM projects WHERE id = ?')
+      .get(req.params.id) as { id: string; thumbnail_path: string | null } | undefined;
+
+    if (!existing) {
+      return reply.code(404).send({ error: 'Project not found' });
+    }
+
+    db.prepare('UPDATE projects SET thumbnail_path = NULL, thumbnail_url = NULL WHERE id = ?').run(
+      req.params.id,
+    );
+
+    if (existing.thumbnail_path) {
+      await fs.rm(existing.thumbnail_path, { force: true }).catch(() => undefined);
     }
 
     return reply.code(204).send();

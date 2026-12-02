@@ -104,6 +104,7 @@ export function StudioCanvas() {
 
   return (
     <div
+      data-studio-canvas="true"
       className="studio-stage-bg relative h-full w-full touch-none select-none"
       style={{ cursor: cursorStyle, touchAction: 'none' }}
       onPointerDown={(e) => {

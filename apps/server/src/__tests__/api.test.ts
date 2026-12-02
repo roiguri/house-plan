@@ -342,4 +342,75 @@ describe('House Plan Fastify + SQLite API', () => {
     });
     expect(revokedGet.statusCode).toBe(410);
   });
+
+  it('returns 2D floorplan previews (with lazy backfill) and supports 3D cover thumbnail upload/delete', async () => {
+    seedDemoProject(instance.db);
+
+    // Simulate a legacy row whose preview_json is NULL
+    instance.db.prepare('UPDATE projects SET preview_json = NULL WHERE id = ?').run(DEMO_PROJECT_ID);
+
+    const listRes = await instance.app.inject({ method: 'GET', url: '/api/projects' });
+    expect(listRes.statusCode).toBe(200);
+    const summaries = listRes.json() as Array<{
+      id: string;
+      preview: { walls: unknown[]; rooms: unknown[]; floorName: string } | null;
+      thumbnailUrl: string | null;
+    }>;
+    const demoSummary = summaries.find((s) => s.id === DEMO_PROJECT_ID);
+    expect(demoSummary).toBeDefined();
+    expect(demoSummary!.preview).not.toBeNull();
+    expect(demoSummary!.preview!.walls.length).toBeGreaterThan(0);
+    expect(demoSummary!.preview!.rooms.length).toBeGreaterThan(0);
+    expect(demoSummary!.thumbnailUrl).toBeNull();
+
+    // Verify lazy backfill persisted preview_json
+    const rowAfterBackfill = instance.db
+      .prepare('SELECT preview_json FROM projects WHERE id = ?')
+      .get(DEMO_PROJECT_ID) as { preview_json: string | null };
+    expect(rowAfterBackfill.preview_json).not.toBeNull();
+
+    // Upload a WebP cover thumbnail via multipart PUT
+    const boundary = '----HousePlanThumbBoundary';
+    const fakePng = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+    const payload = Buffer.concat([
+      Buffer.from(
+        `--${boundary}\r\n` +
+          `Content-Disposition: form-data; name="file"; filename="cover.png"\r\n` +
+          `Content-Type: image/png\r\n\r\n`,
+      ),
+      fakePng,
+      Buffer.from(`\r\n--${boundary}--\r\n`),
+    ]);
+
+    const uploadRes = await instance.app.inject({
+      method: 'PUT',
+      url: `/api/projects/${DEMO_PROJECT_ID}/thumbnail`,
+      headers: { 'content-type': `multipart/form-data; boundary=${boundary}` },
+      payload,
+    });
+    expect(uploadRes.statusCode).toBe(200);
+    const { thumbnailUrl } = uploadRes.json() as { thumbnailUrl: string };
+    expect(thumbnailUrl).toMatch(/^\/assets\/thumbnails\/.+\.png$/);
+
+    // Static asset serves the uploaded thumbnail
+    const assetRes = await instance.app.inject({ method: 'GET', url: thumbnailUrl });
+    expect(assetRes.statusCode).toBe(200);
+
+    // GET /api/projects now includes thumbnailUrl alongside preview
+    const listWithThumb = await instance.app.inject({ method: 'GET', url: '/api/projects' });
+    const updatedSummary = (
+      listWithThumb.json() as Array<{ id: string; thumbnailUrl: string | null }>
+    ).find((s) => s.id === DEMO_PROJECT_ID);
+    expect(updatedSummary?.thumbnailUrl).toBe(thumbnailUrl);
+
+    // DELETE thumbnail resets to null and removes file
+    const delThumbRes = await instance.app.inject({
+      method: 'DELETE',
+      url: `/api/projects/${DEMO_PROJECT_ID}/thumbnail`,
+    });
+    expect(delThumbRes.statusCode).toBe(204);
+
+    const missingAssetRes = await instance.app.inject({ method: 'GET', url: thumbnailUrl });
+    expect(missingAssetRes.statusCode).toBe(404);
+  });
 });

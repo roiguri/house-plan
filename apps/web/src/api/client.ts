@@ -152,6 +152,25 @@ export const apiClient = {
     });
   },
 
+  uploadProjectThumbnail(projectId: string, file: Blob): Promise<{ thumbnailUrl: string }> {
+    const formData = new FormData();
+    const ext = file.type === 'image/jpeg' ? '.jpg' : file.type === 'image/webp' ? '.webp' : '.png';
+    formData.append('file', file, `cover${ext}`);
+    return requestJson<{ thumbnailUrl: string }>(
+      `/api/projects/${encodeURIComponent(projectId)}/thumbnail`,
+      {
+        method: 'PUT',
+        body: formData,
+      },
+    );
+  },
+
+  deleteProjectThumbnail(projectId: string): Promise<void> {
+    return requestJson<void>(`/api/projects/${encodeURIComponent(projectId)}/thumbnail`, {
+      method: 'DELETE',
+    });
+  },
+
   async uploadBlueprint(
     projectId: string,
     file: Blob,

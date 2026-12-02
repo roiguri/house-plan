@@ -925,6 +925,46 @@ export function getFloorPlacedItems(project: Project, floorId: string): PlacedIt
   return getActiveVariant(project).items.filter((item) => item.floorId === floorId);
 }
 
+export const ProjectPreviewWallSchema = z.object({
+  x1: z.number().int(),
+  z1: z.number().int(),
+  x2: z.number().int(),
+  z2: z.number().int(),
+  thicknessMm: PositiveIntMmSchema,
+});
+export type ProjectPreviewWall = z.infer<typeof ProjectPreviewWallSchema>;
+
+export const ProjectPreviewOpeningSchema = z.object({
+  x1: z.number().int(),
+  z1: z.number().int(),
+  x2: z.number().int(),
+  z2: z.number().int(),
+  kind: OpeningKindSchema,
+});
+export type ProjectPreviewOpening = z.infer<typeof ProjectPreviewOpeningSchema>;
+
+export const ProjectPreviewItemSchema = z.object({
+  cx: z.number().int(),
+  cz: z.number().int(),
+  widthMm: PositiveIntMmSchema,
+  depthMm: PositiveIntMmSchema,
+  rotationDeg: z.number().finite(),
+});
+export type ProjectPreviewItem = z.infer<typeof ProjectPreviewItemSchema>;
+
+export const ProjectPreviewSchema = z.object({
+  minX: z.number().int(),
+  minZ: z.number().int(),
+  maxX: z.number().int(),
+  maxZ: z.number().int(),
+  floorName: z.string(),
+  rooms: z.array(z.array(z.tuple([z.number().int(), z.number().int()]))),
+  walls: z.array(ProjectPreviewWallSchema),
+  openings: z.array(ProjectPreviewOpeningSchema),
+  items: z.array(ProjectPreviewItemSchema),
+});
+export type ProjectPreview = z.infer<typeof ProjectPreviewSchema>;
+
 export const ProjectSummarySchema = z.object({
   id: z.string().min(1),
   name: z.string().min(1),
@@ -934,6 +974,8 @@ export const ProjectSummarySchema = z.object({
   totalAreaMm2: z.number().nonnegative(),
   createdAt: z.string(),
   updatedAt: z.string(),
+  preview: ProjectPreviewSchema.nullable().optional(),
+  thumbnailUrl: z.string().nullable().optional(),
 });
 export type ProjectSummary = z.infer<typeof ProjectSummarySchema>;
 

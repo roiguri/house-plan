@@ -54,7 +54,10 @@ COPY apps/server/package.json ./apps/server/
 COPY --from=builder /app/apps/server/dist ./apps/server/dist
 COPY --from=builder /app/apps/web/dist ./apps/web/dist
 
-RUN mkdir -p /app/data/db /app/data/assets
+RUN mkdir -p /app/data/db /app/data/assets \
+  && chown -R node:node /app/data
+
+USER node
 
 EXPOSE 3001
 VOLUME ["/app/data"]

@@ -13,6 +13,10 @@ export default defineConfig({
       '@house-plan/shared': path.resolve(__dirname, '../../packages/shared/src/index.ts'),
     },
   },
+  build: {
+    // Avoid colliding with Fastify's /assets/ route for uploaded project photos & models
+    assetsDir: 'static',
+  },
   server: {
     host: process.env.VITE_HOST || '0.0.0.0',
     port: 5173,

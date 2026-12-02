@@ -6,6 +6,7 @@ async function main() {
   const { app } = await buildServer({
     dbPath: config.dbPath,
     assetsDir: config.assetsDir,
+    webDistDir: config.webDistDir,
     logger: true,
   });
 

@@ -1,0 +1,26 @@
+# Starter Docker Compose for hosting House Plan on a home server.
+#
+# Quick start on your home server:
+#   1. Copy your local ./data folder and .env file next to this repo (or adjust paths below).
+#   2. Run: docker compose up -d --build
+#   3. Put Caddy, Traefik, Tailscale Serve, or Cloudflare Tunnel in front of port 3001 for HTTPS.
+
+services:
+  house-plan:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: house-plan
+    restart: unless-stopped
+    env_file:
+      - path: ./.env
+        required: false
+    environment:
+      HOST: "0.0.0.0"
+      PORT: "3001"
+      DATA_DIR: /app/data
+      WEB_DIST_DIR: /app/apps/web/dist
+    ports:
+      - "3001:3001"
+    volumes:
+      - ./data:/app/data

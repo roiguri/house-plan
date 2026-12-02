@@ -243,4 +243,36 @@ describe('House Plan Fastify + SQLite API', () => {
     expect(v3.name).toBe('Legacy Script Save');
     expect(v3.updatedAt > v2.updatedAt).toBe(true);
   });
+
+  it('serves built web PWA static files and SPA fallback while keeping /api 404s intact', async () => {
+    const webDist = path.join(tmpDir, 'web-dist');
+    fs.mkdirSync(webDist, { recursive: true });
+    fs.writeFileSync(path.join(webDist, 'index.html'), '<!doctype html><html><body>SPA</body></html>');
+    fs.writeFileSync(path.join(webDist, 'manifest.webmanifest'), '{"name":"House Plan"}');
+
+    const prodInstance = await buildServer({
+      dbPath: path.join(tmpDir, 'db', 'prod-test.sqlite'),
+      assetsDir: path.join(tmpDir, 'prod-assets'),
+      webDistDir: webDist,
+    });
+    try {
+      const rootRes = await prodInstance.app.inject({ method: 'GET', url: '/' });
+      expect(rootRes.statusCode).toBe(200);
+      expect(rootRes.body).toContain('SPA');
+
+      const mobileRes = await prodInstance.app.inject({ method: 'GET', url: '/mobile' });
+      expect(mobileRes.statusCode).toBe(200);
+      expect(mobileRes.body).toContain('SPA');
+
+      const manifestRes = await prodInstance.app.inject({ method: 'GET', url: '/manifest.webmanifest' });
+      expect(manifestRes.statusCode).toBe(200);
+      expect(manifestRes.json()).toEqual({ name: 'House Plan' });
+
+      const missingApi = await prodInstance.app.inject({ method: 'GET', url: '/api/nonexistent' });
+      expect(missingApi.statusCode).toBe(404);
+      expect(missingApi.json()).toEqual({ error: 'Not found' });
+    } finally {
+      await prodInstance.app.close();
+    }
+  });
 });

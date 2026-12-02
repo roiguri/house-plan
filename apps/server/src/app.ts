@@ -1,3 +1,5 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import cors from '@fastify/cors';
 import multipart from '@fastify/multipart';
 import fastifyStatic from '@fastify/static';
@@ -17,6 +19,7 @@ import { registerProjectRoutes } from './routes/projects.js';
 export interface BuildServerOptions {
   dbPath?: string;
   assetsDir?: string;
+  webDistDir?: string | null;
   logger?: boolean;
 }
 
@@ -61,6 +64,35 @@ export async function buildServer(options: BuildServerOptions = {}): Promise<App
   registerAssetRoutes(app, assetsDir);
   registerAiRoutes(app, db, assetsDir);
   registerCompanionRoutes(app, db, assetsDir);
+
+  const webDistDir =
+    options.webDistDir === undefined ? defaults.webDistDir : options.webDistDir;
+  if (webDistDir && fs.existsSync(path.join(webDistDir, 'index.html'))) {
+    await app.register(fastifyStatic, {
+      root: webDistDir,
+      prefix: '/',
+      decorateReply: false,
+      wildcard: false,
+    });
+
+    const indexHtmlPath = path.join(webDistDir, 'index.html');
+    app.setNotFoundHandler((req, reply) => {
+      if (
+        req.method !== 'GET' ||
+        req.url.startsWith('/api/') ||
+        req.url === '/api' ||
+        req.url.startsWith('/assets/')
+      ) {
+        return reply.code(404).send({ error: 'Not found' });
+      }
+      const html = fs.readFileSync(indexHtmlPath, 'utf8');
+      return reply
+        .code(200)
+        .header('Content-Type', 'text/html; charset=utf-8')
+        .header('Cache-Control', 'no-cache')
+        .send(html);
+    });
+  }
 
   app.addHook('onClose', async () => {
     db.close();

@@ -14,6 +14,7 @@ export interface ServerConfig {
   dataDir: string;
   dbPath: string;
   assetsDir: string;
+  webDistDir: string;
 }
 
 export function loadConfig(): ServerConfig {
@@ -21,6 +22,12 @@ export function loadConfig(): ServerConfig {
   const host = process.env.HOST ?? '127.0.0.1';
   const rawDataDir = process.env.DATA_DIR ?? './data';
   const dataDir = path.isAbsolute(rawDataDir) ? rawDataDir : path.resolve(REPO_ROOT, rawDataDir);
+  const rawWebDistDir = process.env.WEB_DIST_DIR;
+  const webDistDir = rawWebDistDir
+    ? path.isAbsolute(rawWebDistDir)
+      ? rawWebDistDir
+      : path.resolve(REPO_ROOT, rawWebDistDir)
+    : path.join(REPO_ROOT, 'apps', 'web', 'dist');
 
   return {
     port: Number.isFinite(port) && port > 0 ? port : 3001,
@@ -28,6 +35,7 @@ export function loadConfig(): ServerConfig {
     dataDir,
     dbPath: path.join(dataDir, 'db', 'house-plan.sqlite'),
     assetsDir: path.join(dataDir, 'assets'),
+    webDistDir,
   };
 }
 

@@ -1,0 +1,14 @@
+# Never bake local user data, secrets, or build artifacts into the Docker image
+.git
+.gitignore
+.env
+.env.*
+data/
+node_modules/
+**/node_modules/
+**/dist/
+docs/
+scripts/
+.agents/
+*.log
+.DS_Store

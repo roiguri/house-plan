@@ -5,9 +5,8 @@ Before designing, editing, or reviewing code, read the relevant canonical docume
 - Architecture & Roadmap: `docs/PLAN.md`
 - Visual Design System & Spatial UX: `docs/DESIGN.md`
 - Approved Visual Mockups (17 Screens/States): `docs/mockups/README.md` (`docs/mockups/*.png`)
-- Live Phase Status Board: `docs/STATUS.md`
-- Active Phase Runbook: `docs/phases/phase-<N>.md`
-- Deployment (CI image build, server setup, data, rollback): `docs/DEPLOYMENT.md`
+- Project Status & Open Roadmap: `docs/STATUS.md`
+- Deployment & Release Process (branching, CI image build, server setup, data, rollback): `docs/DEPLOYMENT.md`
 
 ## Non-Negotiable Engineering Invariants
 
@@ -33,7 +32,8 @@ Before designing, editing, or reviewing code, read the relevant canonical docume
    - AI adapters never emit raw Three.js code; they return strict **Zod-validated JSON schemas** consumed by deterministic builders.
    - Routine `npm run check` stays offline and zero-cost via contract mocks; real provider smoke tests (`npm run test:ai:live`) execute explicitly when API keys are configured in Phase 3+.
 
-6. **Factory Workflow & Mandatory Human Review Gate:**
-   - Work on a dedicated feature branch per phase (`phase-1-shell`, `phase-2-cad-catalog`, etc.) with atomic vertical-slice commits.
-   - Follow `.agents/skills/execute-phase-slice/SKILL.md` for each slice and `.agents/skills/phase-gate-audit/SKILL.md` at phase completion.
-   - **STOP** at the end of every phase after publishing `phase_<N>_review.md` on the phase branch. Never merge to `main`, tag `v0.<N>-phase-<N>`, or start the next phase until the user explicitly confirms approval.
+6. **Git, PR & Release Workflow:**
+   - Track feature requests and backlog in **GitHub Issues** without phase numbers.
+   - Always branch off `dev` (e.g. `feat/<slug>`, `fix/<slug>`, `ci/<slug>`, `docs/<slug>`), run `npm run check`, and open a **PR against `dev`** for user approval. Never commit directly to `dev` or `main`.
+   - Test locally against throwaway data (`DATA_DIR=./data-dev npm run dev`) so real user data is never touched.
+   - Accumulate approved PRs on `dev` and merge `dev` → `main` in batches via PR (keeping `dev` intact) only when the user explicitly asks to release. Pushes to `main` automatically build and publish the Docker image to GHCR (skipping docs/tests-only commits via `paths-ignore`); server updates are pulled manually per `docs/DEPLOYMENT.md`.

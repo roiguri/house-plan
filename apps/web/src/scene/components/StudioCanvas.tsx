@@ -24,6 +24,7 @@ import { CadOverlays3D } from './CadOverlays3D';
 import { InteractionLayer } from './InteractionLayer';
 import { WalkPegmanLayer } from './WalkPegmanLayer';
 import { ProjectionSync, SceneHtmlOverlay } from './SceneHtmlOverlay';
+import { CoverFrameOverlay } from '../../components/CoverFrameOverlay';
 
 const MM_TO_M = 0.001;
 
@@ -238,6 +239,9 @@ export function StudioCanvas() {
 
       {/* Projected 2D DOM overlay for room labels, selected badges, and drawing callouts */}
       <SceneHtmlOverlay />
+
+      {/* 16:10 Cover Framing Viewfinder Overlay */}
+      <CoverFrameOverlay />
 
       {/* Click-to-drop Pegman banner */}
       {placingWalkPin === 'click' && (

@@ -395,6 +395,7 @@ export interface EditorState {
   activePaintMaterialId: string | null;
   customMaterialModalOpen: boolean;
   lightingPanelOpen: boolean;
+  coverFrameOpen: boolean;
   mepPlacementKind: MepPointKind | null;
   walkthroughEyeHeightMm: number;
   walkthroughFovDeg: number;
@@ -679,6 +680,7 @@ export interface EditorState {
   updateDroppedCeiling: (soffitId: string, patch: Partial<Omit<DroppedCeilingZone, 'id'>>) => void;
   deleteDroppedCeiling: (soffitId: string) => void;
   setLightingPanelOpen: (open: boolean) => void;
+  setCoverFrameOpen: (open: boolean) => void;
   updateSunSettings: (patch: Partial<SunSettings>) => void;
   setNorthAngleDeg: (deg: number) => void;
   addLightFixture: (kind: LightFixtureKind, position?: Point2DMm) => LightFixture | null;
@@ -842,6 +844,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   activePaintMaterialId: null,
   customMaterialModalOpen: false,
   lightingPanelOpen: false,
+  coverFrameOpen: false,
   mepPlacementKind: null,
   walkthroughEyeHeightMm: 1700,
   walkthroughFovDeg: 65,
@@ -3665,6 +3668,10 @@ export const useEditorStore = create<EditorState>((set, get) => ({
 
   setLightingPanelOpen(open) {
     set({ lightingPanelOpen: open });
+  },
+
+  setCoverFrameOpen(open) {
+    set({ coverFrameOpen: open });
   },
 
   updateSunSettings(patch) {

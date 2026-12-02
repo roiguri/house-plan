@@ -30,9 +30,7 @@ import {
   getActiveVariant,
   type UnitSystem,
 } from '@house-plan/shared';
-import { apiClient } from '../api/client';
 import { useEditorStore, type ToolId } from '../store/useEditorStore';
-import { captureStudioThumbnailBlob } from '../utils/captureThumbnail';
 import { ShareProjectModal } from './ShareProjectModal';
 
 const TOOLS: Array<{ id: ToolId; label: string; keyHint: string; icon: ComponentType<{ className?: string }> }> = [
@@ -78,7 +76,8 @@ export function TopToolbar() {
   const createVariant = useEditorStore((s) => s.createVariant);
   const renameVariant = useEditorStore((s) => s.renameVariant);
   const deleteVariant = useEditorStore((s) => s.deleteVariant);
-  const pushToast = useEditorStore((s) => s.pushToast);
+  const coverFrameOpen = useEditorStore((s) => s.coverFrameOpen);
+  const setCoverFrameOpen = useEditorStore((s) => s.setCoverFrameOpen);
 
   const [editingName, setEditingName] = useState(false);
   const [nameDraft, setNameDraft] = useState('');
@@ -88,25 +87,7 @@ export function TopToolbar() {
   const [renamingVariantId, setRenamingVariantId] = useState<string | null>(null);
   const [renameDraft, setRenameDraft] = useState('');
   const [shareModalOpen, setShareModalOpen] = useState(false);
-  const [capturingCover, setCapturingCover] = useState(false);
   const variantMenuRef = useRef<HTMLDivElement | null>(null);
-
-  const handleCaptureCover = async () => {
-    if (!project || capturingCover) return;
-    setCapturingCover(true);
-    try {
-      const blob = await captureStudioThumbnailBlob();
-      await apiClient.uploadProjectThumbnail(project.id, blob);
-      pushToast('success', 'Saved current view as project cover.');
-    } catch (err) {
-      pushToast(
-        'error',
-        err instanceof Error ? err.message : 'Could not save project cover thumbnail.',
-      );
-    } finally {
-      setCapturingCover(false);
-    }
-  };
 
   useEffect(() => {
     if (!variantsOpen) return;
@@ -668,11 +649,15 @@ export function TopToolbar() {
         <button
           type="button"
           data-testid="capture-cover-btn"
-          onClick={() => void handleCaptureCover()}
-          disabled={capturingCover}
-          title="Save current view as project cover thumbnail"
+          onClick={() => setCoverFrameOpen(!coverFrameOpen)}
+          title="Frame & capture 16:10 project cover thumbnail"
           aria-label="Set Project Cover"
-          className="flex h-8 w-8 items-center justify-center rounded-md border border-[#E5E2DC] bg-[#FFFFFF] text-[#57534E] transition-colors hover:bg-[#F7F6F3] hover:text-[#18181B] disabled:opacity-50"
+          aria-pressed={coverFrameOpen}
+          className={`flex h-8 w-8 items-center justify-center rounded-md border transition-colors ${
+            coverFrameOpen
+              ? 'border-[#1C1917] bg-[#1C1917] text-white'
+              : 'border-[#E5E2DC] bg-[#FFFFFF] text-[#57534E] hover:bg-[#F7F6F3] hover:text-[#18181B]'
+          }`}
         >
           <Camera className="h-3.5 w-3.5" />
         </button>

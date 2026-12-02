@@ -7,6 +7,7 @@ Before designing, editing, or reviewing code, read the relevant canonical docume
 - Approved Visual Mockups (17 Screens/States): `docs/mockups/README.md` (`docs/mockups/*.png`)
 - Live Phase Status Board: `docs/STATUS.md`
 - Active Phase Runbook: `docs/phases/phase-<N>.md`
+- Deployment (CI image build, server setup, data, rollback): `docs/DEPLOYMENT.md`
 
 ## Non-Negotiable Engineering Invariants
 

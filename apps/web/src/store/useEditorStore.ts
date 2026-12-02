@@ -3620,7 +3620,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   },
 
   updateSunSettings(patch) {
-    get().mutateProject((p) => {
+    const apply = (p: Project): Project => {
       const current: SunSettings = p.sunSettings ?? {
         timeOfDayHours: 14.5,
         intensity: 1.35,
@@ -3631,14 +3631,23 @@ export const useEditorStore = create<EditorState>((set, get) => ({
         ...p,
         sunSettings: { ...current, ...patch },
       };
-    });
+    };
+    if (get().readOnlyMode) {
+      set((s) => (s.project ? { project: apply(s.project) } : s));
+      return;
+    }
+    get().mutateProject(apply);
   },
 
   setNorthAngleDeg(deg) {
-    const normalized = ((deg % 360) + 360) % 360;
+    const normalized = Math.round(((deg % 360) + 360) % 360);
+    if (get().readOnlyMode) {
+      set((s) => (s.project ? { project: { ...s.project, northAngleDeg: normalized } } : s));
+      return;
+    }
     get().mutateProject((p) => ({
       ...p,
-      northAngleDeg: Math.round(normalized),
+      northAngleDeg: normalized,
     }));
   },
 
@@ -3700,12 +3709,19 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   },
 
   updateLightFixture(lightId, patch) {
-    get().mutateProject((p) =>
+    const apply = (p: Project): Project =>
       updateActiveFloorInProject(p, (f) => ({
         ...f,
         lights: (f.lights ?? []).map((l) => (l.id === lightId ? { ...l, ...patch } : l)),
-      })),
-    );
+      }));
+    const patchKeys = Object.keys(patch);
+    const isInteractiveToggle =
+      patchKeys.length > 0 && patchKeys.every((k) => k === 'enabled' || k === 'lumens');
+    if (isInteractiveToggle && get().readOnlyMode) {
+      set((s) => (s.project ? { project: apply(s.project) } : s));
+      return;
+    }
+    get().mutateProject(apply);
   },
 
   deleteLightFixture(lightId) {

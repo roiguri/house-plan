@@ -1,4 +1,4 @@
-import { Focus, Layers, X, Zap } from 'lucide-react';
+import { Focus, Layers, Tag, X, Zap } from 'lucide-react';
 import type { DetectedRoom, Floor, LayoutVariant } from '@house-plan/shared';
 import { useEditorStore } from '../../store/useEditorStore';
 
@@ -236,8 +236,25 @@ export function MobileDisplaySheet({
           />
         </div>
 
-        {/* MEP Layer Toggle + Walk Eye Height */}
+        {/* Room Labels + MEP Layer Toggles */}
         <div className="grid grid-cols-2 gap-2.5">
+          <button
+            type="button"
+            data-testid="mobile-room-labels-toggle"
+            onClick={() => setDisplayOption('showRoomAreas', !display.showRoomAreas)}
+            className={`flex items-center justify-between rounded-xl border px-3 py-2.5 text-[12px] font-semibold transition-colors ${
+              display.showRoomAreas
+                ? 'border-[#2F5FD0] bg-[#EDF2FA] text-[#2F5FD0]'
+                : 'border-[#E5E2DC] bg-[#F7F6F3] text-[#57534E]'
+            }`}
+          >
+            <span className="inline-flex items-center gap-1.5">
+              <Tag className="h-4 w-4" />
+              Room Labels
+            </span>
+            <span className="text-[10.5px] uppercase">{display.showRoomAreas ? 'On' : 'Off'}</span>
+          </button>
+
           <button
             type="button"
             onClick={() => setDisplayOption('showMepLayer', !display.showMepLayer)}
@@ -253,25 +270,26 @@ export function MobileDisplaySheet({
             </span>
             <span className="text-[10.5px] uppercase">{display.showMepLayer ? 'On' : 'Off'}</span>
           </button>
+        </div>
 
-          <div className="flex flex-col justify-center rounded-xl border border-[#E5E2DC] bg-[#F7F6F3] px-3 py-1.5">
-            <div className="flex items-center justify-between text-[11px] font-semibold text-[#57534E]">
-              <span>Walk Eye</span>
-              <span className="font-mono tabular-nums text-[#18181B]">
-                {Math.round(walkthroughEyeHeightMm / 10)} cm
-              </span>
-            </div>
-            <input
-              type="range"
-              min={1200}
-              max={2000}
-              step={50}
-              aria-label="Walk eye height"
-              value={walkthroughEyeHeightMm}
-              onChange={(e) => setWalkthroughEyeHeightMm(Number(e.target.value))}
-              className="mt-1 h-1.5 w-full accent-[#2F5FD0]"
-            />
+        {/* Walk Eye Height */}
+        <div className="flex flex-col justify-center rounded-xl border border-[#E5E2DC] bg-[#F7F6F3] px-3 py-2">
+          <div className="flex items-center justify-between text-[11.5px] font-semibold text-[#57534E]">
+            <span>Walk Eye Height</span>
+            <span className="font-mono tabular-nums text-[#18181B]">
+              {Math.round(walkthroughEyeHeightMm / 10)} cm
+            </span>
           </div>
+          <input
+            type="range"
+            min={1200}
+            max={2000}
+            step={50}
+            aria-label="Walk eye height"
+            value={walkthroughEyeHeightMm}
+            onChange={(e) => setWalkthroughEyeHeightMm(Number(e.target.value))}
+            className="mt-1.5 h-1.5 w-full accent-[#2F5FD0]"
+          />
         </div>
       </div>
     </div>

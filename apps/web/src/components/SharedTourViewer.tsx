@@ -528,7 +528,8 @@ export function SharedTourViewer({ token }: SharedTourViewerProps) {
               display.sectionHeightMm !== null ||
               display.ceilingVisibility !== 'auto' ||
               display.wallVisibility !== 'fade' ||
-              display.showMepLayer
+              display.showMepLayer ||
+              !display.showRoomAreas
             }
             onAddCatalog={() => undefined}
             onToggleSheet={(sheet) =>

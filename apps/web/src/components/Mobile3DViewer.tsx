@@ -801,7 +801,8 @@ export function Mobile3DViewer({ projectId, onBack, onOpenSnap }: Mobile3DViewer
               display.sectionHeightMm !== null ||
               display.ceilingVisibility !== 'auto' ||
               display.wallVisibility !== 'fade' ||
-              display.showMepLayer
+              display.showMepLayer ||
+              !display.showRoomAreas
             }
             onAddCatalog={() => {
               setActiveSheet(null);

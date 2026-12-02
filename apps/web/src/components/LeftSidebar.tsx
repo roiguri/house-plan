@@ -1420,7 +1420,7 @@ export function LeftSidebar() {
               onChange={(v) => setDisplayOption('showDoorSwings', v)}
             />
             <ToggleRow
-              label="Room Areas"
+              label="Room Labels"
               checked={display.showRoomAreas}
               onChange={(v) => setDisplayOption('showRoomAreas', v)}
             />

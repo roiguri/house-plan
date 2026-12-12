@@ -27,8 +27,7 @@ import { StudioCanvas } from '../scene/components/StudioCanvas';
 import { walkJoystickInput } from '../scene/components/SceneCameraRig';
 import { WalkthroughHud } from './LightingStudyPanel';
 import { MobileBottomDock, type MobileSheetId } from './mobile/MobileBottomDock';
-import { MobileDisplaySheet } from './mobile/MobileDisplaySheet';
-import { MobileLightingSheet } from './mobile/MobileLightingSheet';
+import { MobileSceneSheet } from './mobile/MobileSceneSheet';
 
 interface SharedTourViewerProps {
   token: string;
@@ -531,7 +530,8 @@ export function SharedTourViewer({ token }: SharedTourViewerProps) {
               display.showMepLayer ||
               !display.showRoomAreas
             }
-            onAddCatalog={() => undefined}
+            showToBuy={false}
+            onOpenAdd={() => undefined}
             onToggleSheet={(sheet) =>
               setActiveSheet((cur) => (cur === sheet ? null : sheet))
             }
@@ -548,20 +548,15 @@ export function SharedTourViewer({ token }: SharedTourViewerProps) {
           />
         )}
 
-        <MobileDisplaySheet
-          open={activeSheet === 'display'}
+        <MobileSceneSheet
+          open={activeSheet === 'scene'}
           onClose={() => setActiveSheet(null)}
+          project={project}
           rooms={rooms}
           floors={project.floors}
           activeFloor={activeFloor}
           variants={shareMeta?.allowVariantSwitch ? normalized.variants : []}
           activeVariant={activeVariant}
-        />
-        <MobileLightingSheet
-          open={activeSheet === 'lights'}
-          onClose={() => setActiveSheet(null)}
-          project={project}
-          activeFloor={activeFloor}
         />
       </div>
     </div>

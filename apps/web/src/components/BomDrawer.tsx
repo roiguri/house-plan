@@ -1,5 +1,5 @@
-import { useMemo } from 'react';
-import { ArrowRight, Download, ExternalLink, Package, X } from 'lucide-react';
+import { useMemo, useState } from 'react';
+import { ArrowRight, Check, Download, ExternalLink, MapPin, Package, X } from 'lucide-react';
 import {
   compareVariantsBom,
   computeVariantBom,
@@ -10,6 +10,7 @@ import {
   formatPriceCents,
   getActiveVariant,
   getFloorPlacedItems,
+  type BomScope,
 } from '@house-plan/shared';
 import { useEditorStore } from '../store/useEditorStore';
 import { CatalogThumbnail } from './CatalogThumbnail';
@@ -24,6 +25,9 @@ export function BomDrawer() {
   const pushToast = useEditorStore((s) => s.pushToast);
   const bomDrawerWidthPx = useEditorStore((s) => s.bomDrawerWidthPx);
   const setBomDrawerWidthPx = useEditorStore((s) => s.setBomDrawerWidthPx);
+  const startPlacingPlannedItem = useEditorStore((s) => s.startPlacingPlannedItem);
+  const markPlannedItemOwned = useEditorStore((s) => s.markPlannedItemOwned);
+  const [scope, setScope] = useState<BomScope>('to_buy');
 
   const normalized = useMemo(
     () => (project ? ensureProjectVariants(project) : null),
@@ -44,8 +48,8 @@ export function BomDrawer() {
 
   const bom = useMemo(() => {
     if (!activeVariant) return null;
-    return computeVariantBom(activeVariant, allFloorIssues);
-  }, [activeVariant, allFloorIssues]);
+    return computeVariantBom(activeVariant, allFloorIssues, { scope });
+  }, [activeVariant, allFloorIssues, scope]);
 
   const nextVariantComparison = useMemo(() => {
     if (!normalized || !activeVariant || !bom || normalized.variants.length < 2) return null;
@@ -129,17 +133,37 @@ export function BomDrawer() {
       </div>
 
       {/* Budget Summary Banner */}
-      <div className="border-b border-[#E5E2DC] bg-[#F7F6F3]/80 px-4 py-3">
+      <div className="space-y-2 border-b border-[#E5E2DC] bg-[#F7F6F3]/80 px-4 py-3">
+        <div className="grid grid-cols-3 gap-0.5 rounded-lg bg-[#EFECE6] p-0.5 text-[11px]">
+          {([
+            ['to_buy', `To Buy (${bom.toBuyCount})`],
+            ['to_buy_visible', 'Shown'],
+            ['owned', `Owned (${bom.ownedCount})`],
+          ] as const).map(([key, label]) => (
+            <button
+              key={key}
+              type="button"
+              onClick={() => setScope(key)}
+              className={`rounded-md py-1 font-semibold transition-colors ${
+                scope === key
+                  ? 'bg-[#FFFFFF] text-[#18181B] shadow-xs'
+                  : 'text-[#57534E] hover:text-[#18181B]'
+              }`}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
         <div className="flex items-center justify-between rounded-xl border border-[#E5E2DC] bg-[#FFFFFF] px-3 py-2.5">
           <div className="flex items-center gap-2 text-[12px] font-medium text-[#57534E]">
             <Package className="h-4 w-4 text-[#8C877E]" />
             <span className="font-mono-num">
-              {bom.totalItemCount} {bom.totalItemCount === 1 ? 'Item' : 'Items'} in Plan
+              {bom.totalItemCount} {bom.totalItemCount === 1 ? 'Item' : 'Items'}
             </span>
           </div>
           <div className="text-right">
             <div className="text-[10px] font-semibold tracking-[0.05em] text-[#8C877E] uppercase">
-              Total Est.
+              {scope === 'owned' ? 'Owned Est.' : scope === 'to_buy_visible' ? 'Shown Budget' : 'To Buy Total'}
             </div>
             <div className="font-mono-num text-[15px] font-semibold text-[#18181B]">
               {formatPriceCents(bom.totalPricedCents, bom.currency)}
@@ -233,14 +257,50 @@ export function BomDrawer() {
                 </div>
 
                 <div className="mt-2 flex items-center justify-between border-t border-[#E5E2DC]/60 pt-1.5">
-                  <div className="flex items-center gap-1.5">
+                  <div className="flex flex-wrap items-center gap-1.5">
                     <span className="font-mono-num rounded border border-[#E5E2DC] bg-[#F7F6F3] px-1.5 py-0.5 text-[10.5px] font-semibold text-[#18181B]">
                       ×{line.quantity}
                     </span>
+                    {!line.isPlaced && (
+                      <span className="rounded bg-[#FEF3C7] px-1.5 py-0.5 text-[10px] font-semibold text-[#92400E]">
+                        Unplaced
+                      </span>
+                    )}
+                    {line.planGroup && (
+                      <span className="rounded bg-[#EDF2FA] px-1.5 py-0.5 text-[10px] font-medium text-[#2F5FD0]">
+                        {line.planGroup}
+                      </span>
+                    )}
                     {line.hasConflict && (
                       <span className="rounded bg-[#C83232]/12 px-1.5 py-0.5 text-[10px] font-semibold text-[#C83232]">
                         Conflict
                       </span>
+                    )}
+                    {!line.isPlaced && line.plannedItemIds[0] && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          startPlacingPlannedItem(line.plannedItemIds[0]!);
+                          setBomDrawerOpen(false);
+                        }}
+                        className="inline-flex items-center gap-0.5 rounded bg-[#2F5FD0] px-1.5 py-0.5 text-[10px] font-semibold text-white hover:bg-[#254DB0]"
+                      >
+                        <MapPin className="h-2.5 w-2.5" />
+                        Place
+                      </button>
+                    )}
+                    {line.ownership === 'to_buy' && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          for (const id of line.itemIds) markPlannedItemOwned(id, 'placed');
+                          for (const id of line.plannedItemIds) markPlannedItemOwned(id, 'unplaced');
+                        }}
+                        className="inline-flex items-center gap-0.5 rounded border border-[#1E7F5C]/30 bg-[#1E7F5C]/10 px-1.5 py-0.5 text-[10px] font-semibold text-[#1E7F5C] hover:bg-[#1E7F5C]/20"
+                      >
+                        <Check className="h-2.5 w-2.5" />
+                        Owned
+                      </button>
                     )}
                   </div>
                   <span className="font-mono-num text-[12.5px] font-semibold text-[#18181B]">

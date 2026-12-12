@@ -9,6 +9,7 @@ import { z } from 'zod';
 import {
   CompanionInfoSchema,
   CurrencyCodeSchema,
+  ItemOwnershipSchema,
   MobileInboxItemSchema,
   MobileUploadKindSchema,
   type MobileInboxItem,
@@ -172,6 +173,10 @@ export function registerCompanionRoutes(
       Number.isFinite(priceNum) && priceNum >= 0 ? Math.round(priceNum * 100) : undefined;
     const curParsed = CurrencyCodeSchema.safeParse(fields.currency?.value ?? 'EUR');
     const currency = curParsed.success ? curParsed.data : 'EUR';
+    const ownershipParsed = ItemOwnershipSchema.safeParse(fields.ownership?.value);
+    const ownership = ownershipParsed.success ? ownershipParsed.data : undefined;
+    const planGroup = (fields.planGroup?.value ?? '').trim().slice(0, 60) || undefined;
+    const projectId = (fields.projectId?.value ?? '').trim() || undefined;
     const store = (fields.store?.value ?? '').trim() || undefined;
     const autoExtract = fields.autoExtract?.value === 'true';
 
@@ -202,6 +207,9 @@ export function registerCompanionRoutes(
       originalFileName,
       priceCents: proposal?.priceCents ?? priceCents,
       currency,
+      ownership,
+      planGroup,
+      projectId,
       store,
       proposal,
       status: 'pending',

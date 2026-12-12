@@ -13,6 +13,7 @@ interface MobileLightingSheetProps {
   onClose: () => void;
   project: Project;
   activeFloor: Floor;
+  embedded?: boolean;
 }
 
 function formatHours(hours: number): string {
@@ -40,6 +41,7 @@ export function MobileLightingSheet({
   onClose,
   project,
   activeFloor,
+  embedded = false,
 }: MobileLightingSheetProps) {
   const updateSunSettings = useEditorStore((s) => s.updateSunSettings);
   const setNorthAngleDeg = useEditorStore((s) => s.setNorthAngleDeg);
@@ -59,30 +61,8 @@ export function MobileLightingSheet({
     (item) => item.light !== undefined,
   );
 
-  return (
-    <div
-      data-testid="mobile-lighting-sheet"
-      className="pointer-events-auto absolute right-0 bottom-0 left-0 z-30 flex max-h-[58vh] flex-col rounded-t-2xl border-t border-[#E5E2DC] bg-[#FFFFFF]/98 shadow-2xl backdrop-blur-md"
-    >
-      <div className="flex shrink-0 flex-col items-center border-b border-[#EFECE6] px-4 pt-2 pb-2.5">
-        <div className="mb-2 h-1 w-10 rounded-full bg-[#D4D0C7]" />
-        <div className="flex w-full items-center justify-between">
-          <span className="inline-flex items-center gap-1.5 text-[13.5px] font-semibold text-[#18181B]">
-            <Sun className="h-4 w-4 text-[#D97706]" />
-            Lighting &amp; Sun
-          </span>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Close lighting sheet"
-            className="flex h-8 w-8 items-center justify-center rounded-full bg-[#F7F6F3] text-[#57534E]"
-          >
-            <X className="h-4 w-4" />
-          </button>
-        </div>
-      </div>
-
-      <div className="flex-1 space-y-4 overflow-y-auto px-4 py-3.5 pb-6">
+  const body = (
+    <div className="flex-1 space-y-4 overflow-y-auto px-4 py-3.5 pb-6">
         {/* 4 Time-of-Day Preset Cards */}
         <div className="grid grid-cols-4 gap-1.5">
           {TIME_PRESETS.map((p) => {
@@ -259,6 +239,33 @@ export function MobileLightingSheet({
           </div>
         )}
       </div>
+  );
+
+  if (embedded) return body;
+
+  return (
+    <div
+      data-testid="mobile-lighting-sheet"
+      className="pointer-events-auto absolute right-0 bottom-0 left-0 z-30 flex max-h-[58vh] flex-col rounded-t-2xl border-t border-[#E5E2DC] bg-[#FFFFFF]/98 shadow-2xl backdrop-blur-md"
+    >
+      <div className="flex shrink-0 flex-col items-center border-b border-[#EFECE6] px-4 pt-2 pb-2.5">
+        <div className="mb-2 h-1 w-10 rounded-full bg-[#D4D0C7]" />
+        <div className="flex w-full items-center justify-between">
+          <span className="inline-flex items-center gap-1.5 text-[13.5px] font-semibold text-[#18181B]">
+            <Sun className="h-4 w-4 text-[#D97706]" />
+            Lighting &amp; Sun
+          </span>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close lighting sheet"
+            className="flex h-8 w-8 items-center justify-center rounded-full bg-[#F7F6F3] text-[#57534E]"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+      </div>
+      {body}
     </div>
   );
 }

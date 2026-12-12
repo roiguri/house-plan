@@ -11,11 +11,15 @@ import {
   Wifi,
 } from 'lucide-react';
 import {
+  createPlannedItemFromCatalog,
+  ensureProjectVariants,
   formatArea,
   formatLength,
   formatPriceCents,
+  getActiveVariant,
   type DetectedSceneItem,
   type FaceTextures,
+  type ItemOwnership,
   type MobileInboxItem,
   type MobileUploadKind,
   type ProjectSummary,
@@ -32,10 +36,21 @@ type FurnitureStep = 'pick' | 'select_box' | 'strategy' | 'preview';
 
 const MOBILE_LAST_PROJECT_KEY = 'house-plan:mobileLastProjectId';
 
+function readInitialMobileTab(): 'snap' | 'projects' {
+  if (typeof window === 'undefined') return 'projects';
+  const tab = new URLSearchParams(window.location.search).get('tab');
+  return tab === 'snap' ? 'snap' : 'projects';
+}
+
 function readInitialMobileProjectId(): string | null {
   if (typeof window === 'undefined') return null;
-  const fromUrl = new URLSearchParams(window.location.search).get('project');
+  const params = new URLSearchParams(window.location.search);
+  const fromUrl = params.get('project');
   if (fromUrl) return fromUrl;
+  // If user explicitly navigated to Projects or Snap tab, stay there on refresh!
+  if (params.get('tab') === 'projects' || params.get('tab') === 'snap') {
+    return null;
+  }
   try {
     return window.localStorage.getItem(MOBILE_LAST_PROJECT_KEY);
   } catch {
@@ -46,11 +61,14 @@ function readInitialMobileProjectId(): string | null {
 export function MobileCompanionApp() {
   const pushToast = useEditorStore((s) => s.pushToast);
 
-  const [bottomTab, setBottomTab] = useState<'snap' | 'projects'>('projects');
+  const [bottomTab, setBottomTab] = useState<'snap' | 'projects'>(() => readInitialMobileTab());
   const [kind, setKind] = useState<MobileUploadKind>('furniture_photo');
   const [label, setLabel] = useState('');
   const [priceStr, setPriceStr] = useState('');
   const [storeName, setStoreName] = useState('');
+  const [snapOwnership, setSnapOwnership] = useState<ItemOwnership>('owned');
+  const [snapPlanGroup, setSnapPlanGroup] = useState('');
+  const [addToProjectPlan, setAddToProjectPlan] = useState(true);
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [busyMessage, setBusyMessage] = useState<string | null>(null);
@@ -89,7 +107,17 @@ export function MobileCompanionApp() {
       // Ignore storage quota / private mode
     }
     const url = new URL(window.location.href);
+    url.searchParams.delete('tab');
     url.searchParams.set('project', id);
+    window.history.replaceState(null, '', url.toString());
+  }, []);
+
+  const openMobileTab = useCallback((tab: 'snap' | 'projects') => {
+    setBottomTab(tab);
+    setViewingProjectId(null);
+    const url = new URL(window.location.href);
+    url.searchParams.delete('project');
+    url.searchParams.set('tab', tab);
     window.history.replaceState(null, '', url.toString());
   }, []);
 
@@ -103,6 +131,12 @@ export function MobileCompanionApp() {
       setProjects(projList);
       if (!autoOpenedOnceRef.current) {
         autoOpenedOnceRef.current = true;
+        const params = new URLSearchParams(window.location.search);
+        const explicitTab = params.get('tab');
+        if (explicitTab === 'projects' || explicitTab === 'snap') {
+          setViewingProjectId(null);
+          return;
+        }
         const preferred = readInitialMobileProjectId();
         const validPreferred = preferred && projList.some((p) => p.id === preferred) ? preferred : null;
         const firstId = validPreferred ?? projList[0]?.id ?? null;
@@ -222,9 +256,11 @@ export function MobileCompanionApp() {
       const heightMm = Math.max(10, Math.round((parseFloat(heightCmStr) || proposal.heightMm / 10) * 10));
       const parsedPrice = parseFloat(priceStr);
       const priceCents =
-        Number.isFinite(parsedPrice) && parsedPrice >= 0
+        snapOwnership === 'to_buy' && Number.isFinite(parsedPrice) && parsedPrice >= 0
           ? Math.round(parsedPrice * 100)
-          : proposal.priceCents;
+          : snapOwnership === 'to_buy'
+            ? proposal.priceCents
+            : undefined;
 
       const hasMappedFaces = Object.values(faceTextures).some(Boolean);
       const effectivePhotoUrl = customPhotoTextureUrl ?? proposal.photoTextureUrl;
@@ -248,6 +284,7 @@ export function MobileCompanionApp() {
         materialSpec: proposal.materialSpec,
         priceCents,
         currency: 'EUR',
+        ownership: snapOwnership,
         brand: proposal.brand,
         store: storeName.trim() || proposal.store,
         productUrl: proposal.productUrl,
@@ -259,7 +296,33 @@ export function MobileCompanionApp() {
         sourcePhotoUrl: uploadedPhotoUrl ?? proposal.sourcePhotoUrl,
         tags: ['mobile-capture'],
       });
-      pushToast('success', `Saved "${created.name}" to My Items!`);
+
+      if (snapOwnership === 'to_buy' && addToProjectPlan && lastProjectId) {
+        try {
+          const proj = await apiClient.getProject(lastProjectId);
+          const norm = ensureProjectVariants(proj);
+          const activeVar = getActiveVariant(norm);
+          const planned = createPlannedItemFromCatalog(
+            created,
+            `plan-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+            { planGroup: snapPlanGroup.trim() || undefined },
+          );
+          const updatedProj = {
+            ...norm,
+            variants: norm.variants.map((v) =>
+              v.id === activeVar.id
+                ? { ...v, plannedItems: [...(v.plannedItems ?? []), planned] }
+                : v,
+            ),
+          };
+          await apiClient.updateProject(updatedProj);
+          pushToast('success', `Saved "${created.name}" & added to Plan to Buy!`);
+        } catch {
+          pushToast('success', `Saved "${created.name}" to My Items!`);
+        }
+      } else {
+        pushToast('success', `Saved "${created.name}" to My Items!`);
+      }
       resetDraft();
     } catch (err) {
       pushToast('error', err instanceof Error ? err.message : 'Could not save to catalog.');
@@ -307,6 +370,13 @@ export function MobileCompanionApp() {
       fd.append('autoExtract', 'false');
       if (priceStr.trim()) fd.append('price', priceStr.trim());
       fd.append('currency', 'EUR');
+      fd.append('ownership', snapOwnership);
+      if (snapOwnership === 'to_buy' && snapPlanGroup.trim()) {
+        fd.append('planGroup', snapPlanGroup.trim());
+      }
+      if (snapOwnership === 'to_buy' && lastProjectId) {
+        fd.append('projectId', lastProjectId);
+      }
       if (storeName.trim()) fd.append('store', storeName.trim());
       fd.append('file', selectedFile, selectedFile.name || 'mobile-capture.jpg');
 
@@ -375,7 +445,11 @@ export function MobileCompanionApp() {
             </button>
           )}
           <a
-            href={lastProjectId ? `/?project=${encodeURIComponent(lastProjectId)}` : '/'}
+            href={
+              lastProjectId
+                ? `/?desktop=1&project=${encodeURIComponent(lastProjectId)}`
+                : '/?desktop=1'
+            }
             className="rounded-lg border border-[#E5E2DC] bg-[#F7F6F3] px-2.5 py-1 text-[11px] font-medium text-[#18181B] hover:border-[#2F5FD0]"
           >
             Desktop
@@ -741,33 +815,90 @@ export function MobileCompanionApp() {
                     ))}
                   </div>
 
-                  <div className="grid grid-cols-2 gap-2">
-                    <div>
-                      <label className="mb-0.5 block text-[10px] font-semibold text-[#57534E] uppercase">
-                        Price (€)
-                      </label>
-                      <input
-                        type="number"
-                        min="0"
-                        value={priceStr}
-                        onChange={(e) => setPriceStr(e.target.value)}
-                        placeholder="Optional"
-                        className="font-mono-num w-full rounded-lg border border-[#E5E2DC] bg-[#F7F6F3] px-2.5 py-1.5 text-[12.5px]"
-                      />
-                    </div>
-                    <div>
-                      <label className="mb-0.5 block text-[10px] font-semibold text-[#57534E] uppercase">
-                        Store
-                      </label>
-                      <input
-                        type="text"
-                        value={storeName}
-                        onChange={(e) => setStoreName(e.target.value)}
-                        placeholder="Optional"
-                        className="w-full rounded-lg border border-[#E5E2DC] bg-[#F7F6F3] px-2.5 py-1.5 text-[12.5px]"
-                      />
+                  <div>
+                    <label className="mb-1 block text-[10px] font-semibold text-[#57534E] uppercase">
+                      Ownership
+                    </label>
+                    <div className="grid grid-cols-2 gap-1 rounded-lg bg-[#EFECE6] p-0.5 text-[12px]">
+                      <button
+                        type="button"
+                        onClick={() => setSnapOwnership('owned')}
+                        className={`rounded-md py-1.5 font-semibold transition-colors ${
+                          snapOwnership === 'owned'
+                            ? 'bg-white text-[#1E7F5C] shadow-xs'
+                            : 'text-[#57534E]'
+                        }`}
+                      >
+                        My Item (Owned)
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setSnapOwnership('to_buy')}
+                        className={`rounded-md py-1.5 font-semibold transition-colors ${
+                          snapOwnership === 'to_buy'
+                            ? 'bg-white text-[#2F5FD0] shadow-xs'
+                            : 'text-[#57534E]'
+                        }`}
+                      >
+                        Plan to Buy
+                      </button>
                     </div>
                   </div>
+
+                  {snapOwnership === 'to_buy' && (
+                    <div className="space-y-2">
+                      <div className="grid grid-cols-2 gap-2">
+                        <div>
+                          <label className="mb-0.5 block text-[10px] font-semibold text-[#57534E] uppercase">
+                            Price (€)
+                          </label>
+                          <input
+                            type="number"
+                            min="0"
+                            value={priceStr}
+                            onChange={(e) => setPriceStr(e.target.value)}
+                            placeholder="Optional"
+                            className="font-mono-num w-full rounded-lg border border-[#E5E2DC] bg-[#F7F6F3] px-2.5 py-1.5 text-[12.5px]"
+                          />
+                        </div>
+                        <div>
+                          <label className="mb-0.5 block text-[10px] font-semibold text-[#57534E] uppercase">
+                            Store
+                          </label>
+                          <input
+                            type="text"
+                            value={storeName}
+                            onChange={(e) => setStoreName(e.target.value)}
+                            placeholder="Optional"
+                            className="w-full rounded-lg border border-[#E5E2DC] bg-[#F7F6F3] px-2.5 py-1.5 text-[12.5px]"
+                          />
+                        </div>
+                      </div>
+                      <div>
+                        <label className="mb-0.5 block text-[10px] font-semibold text-[#57534E] uppercase">
+                          Group (Optional)
+                        </label>
+                        <input
+                          type="text"
+                          value={snapPlanGroup}
+                          onChange={(e) => setSnapPlanGroup(e.target.value)}
+                          placeholder="e.g. Living Room, Option A"
+                          className="w-full rounded-lg border border-[#E5E2DC] bg-[#F7F6F3] px-2.5 py-1.5 text-[12.5px]"
+                        />
+                      </div>
+                      {lastProjectId && (
+                        <label className="flex items-center gap-2 text-[12px] text-[#57534E]">
+                          <input
+                            type="checkbox"
+                            checked={addToProjectPlan}
+                            onChange={(e) => setAddToProjectPlan(e.target.checked)}
+                            className="h-4 w-4 rounded border-[#D4D0C7] accent-[#2F5FD0]"
+                          />
+                          <span>Add to active project&apos;s Plan to Buy list</span>
+                        </label>
+                      )}
+                    </div>
+                  )}
 
                   <div className="grid grid-cols-2 gap-2 pt-1">
                     <button
@@ -1106,7 +1237,7 @@ export function MobileCompanionApp() {
       <nav className="fixed right-0 bottom-0 left-0 mx-auto flex max-w-md border-t border-[#E5E2DC] bg-[#FFFFFF] px-4 py-2">
         <button
           type="button"
-          onClick={() => setBottomTab('snap')}
+          onClick={() => openMobileTab('snap')}
           className={`flex flex-1 flex-col items-center gap-0.5 py-1 text-[11.5px] font-medium ${
             bottomTab === 'snap' ? 'text-[#18181B]' : 'text-[#8C877E]'
           }`}
@@ -1116,7 +1247,7 @@ export function MobileCompanionApp() {
         </button>
         <button
           type="button"
-          onClick={() => setBottomTab('projects')}
+          onClick={() => openMobileTab('projects')}
           className={`flex flex-1 flex-col items-center gap-0.5 py-1 text-[11.5px] font-medium ${
             bottomTab === 'projects' ? 'text-[#18181B]' : 'text-[#8C877E]'
           }`}
@@ -1130,16 +1261,14 @@ export function MobileCompanionApp() {
         <Mobile3DViewer
           projectId={viewingProjectId}
           onBack={() => {
-            setBottomTab('projects');
-            setViewingProjectId(null);
+            openMobileTab('projects');
             void apiClient
               .listProjects()
               .then((list) => setProjects(list))
               .catch(() => undefined);
           }}
           onOpenSnap={() => {
-            setBottomTab('snap');
-            setViewingProjectId(null);
+            openMobileTab('snap');
           }}
         />
       )}

@@ -4,6 +4,7 @@ import type { FastifyInstance } from 'fastify';
 import {
   CatalogItemSchema,
   CreateCatalogItemInputSchema,
+  getCatalogItemOwnership,
   STARTER_CATALOG_ITEMS,
   UpdateCatalogItemInputSchema,
   type CatalogItem,
@@ -87,9 +88,10 @@ function upsertCatalogRow(db: Database.Database, item: CatalogItem): void {
 }
 
 export function registerCatalogRoutes(app: FastifyInstance, db: Database.Database): void {
-  app.get<{ Querystring: { q?: string; category?: string } }>('/api/catalog', async (req) => {
+  app.get<{ Querystring: { q?: string; category?: string; ownership?: string } }>('/api/catalog', async (req) => {
     const queryText = (req.query.q ?? '').trim().toLowerCase();
     const categoryFilter = (req.query.category ?? '').trim();
+    const ownershipFilter = (req.query.ownership ?? '').trim();
 
     const rows =
       categoryFilter && categoryFilter !== 'all'
@@ -107,7 +109,10 @@ export function registerCatalogRoutes(app: FastifyInstance, db: Database.Databas
             )
             .all() as CatalogRow[]);
 
-    const items = rows.map((row) => JSON.parse(row.data_json) as CatalogItem);
+    let items = rows.map((row) => JSON.parse(row.data_json) as CatalogItem);
+    if (ownershipFilter === 'owned' || ownershipFilter === 'to_buy') {
+      items = items.filter((item) => getCatalogItemOwnership(item) === ownershipFilter);
+    }
     if (!queryText) {
       return items;
     }
@@ -186,6 +191,12 @@ export function registerCatalogRoutes(app: FastifyInstance, db: Database.Databas
           : parsedPatch.data.light !== undefined
             ? parsedPatch.data.light
             : existingItem.light,
+      priceCents:
+        parsedPatch.data.priceCents === null
+          ? undefined
+          : parsedPatch.data.priceCents !== undefined
+            ? parsedPatch.data.priceCents
+            : existingItem.priceCents,
       id: existingItem.id,
       isBuiltIn: existingItem.isBuiltIn,
       createdAt: existingItem.createdAt,

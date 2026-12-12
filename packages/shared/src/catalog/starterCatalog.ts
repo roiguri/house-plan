@@ -1,4 +1,10 @@
-import type { CatalogItem, PlacedItem, Point2DMm } from '../schemas.js';
+import {
+  getCatalogItemOwnership,
+  type CatalogItem,
+  type PlacedItem,
+  type PlannedItem,
+  type Point2DMm,
+} from '../schemas.js';
 
 const BUILTIN_TIMESTAMP = '2026-01-01T00:00:00.000Z';
 
@@ -1037,6 +1043,9 @@ export function createPlacedItemFromCatalog(
       | 'locked'
       | 'hostItemId'
       | 'hostSurfaceId'
+      | 'ownership'
+      | 'planGroup'
+      | 'visibleOnPlan'
     >
   > = {},
 ): PlacedItem {
@@ -1085,6 +1094,9 @@ export function createPlacedItemFromCatalog(
     materialSpec: catalogItem.materialSpec,
     priceCents: catalogItem.priceCents,
     currency: catalogItem.currency,
+    ownership: overrides.ownership ?? getCatalogItemOwnership(catalogItem),
+    ...(overrides.planGroup ? { planGroup: overrides.planGroup } : {}),
+    ...(overrides.visibleOnPlan !== undefined ? { visibleOnPlan: overrides.visibleOnPlan } : {}),
     brand: catalogItem.brand,
     store: catalogItem.store,
     productUrl: catalogItem.productUrl,
@@ -1098,5 +1110,108 @@ export function createPlacedItemFromCatalog(
     modelAsset: catalogItem.modelAsset ? { ...catalogItem.modelAsset } : undefined,
     pendingMeshJobId: catalogItem.pendingMeshJobId,
     locked: overrides.locked,
+  };
+}
+
+export function createPlannedItemFromCatalog(
+  catalogItem: CatalogItem,
+  id: string,
+  overrides: Partial<Pick<PlannedItem, 'planGroup' | 'priceCents' | 'currency' | 'store' | 'notes'>> = {},
+): PlannedItem {
+  return {
+    id,
+    catalogItemId: catalogItem.id,
+    name: catalogItem.name,
+    category: catalogItem.category,
+    recipe: catalogItem.recipe,
+    widthMm: catalogItem.widthMm,
+    depthMm: catalogItem.depthMm,
+    heightMm: catalogItem.heightMm,
+    ...(catalogItem.hangBelowMm !== undefined ? { hangBelowMm: catalogItem.hangBelowMm } : {}),
+    ...(catalogItem.stackSurfaces !== undefined
+      ? {
+          stackSurfaces: catalogItem.stackSurfaces.map((s) => ({
+            ...s,
+            rect: { ...s.rect },
+          })),
+        }
+      : {}),
+    ...(catalogItem.light !== undefined
+      ? {
+          light: {
+            ...catalogItem.light,
+            offsetMm: { ...catalogItem.light.offsetMm },
+          },
+        }
+      : {}),
+    ...(catalogItem.defaultOpenAmount !== undefined
+      ? { defaultOpenAmount: catalogItem.defaultOpenAmount }
+      : {}),
+    ...(catalogItem.noCollision !== undefined ? { noCollision: catalogItem.noCollision } : {}),
+    mountType: catalogItem.mountType,
+    defaultElevationMm: catalogItem.defaultElevationMm,
+    primaryColor: catalogItem.primaryColor,
+    accentColor: catalogItem.accentColor,
+    materialSpec: catalogItem.materialSpec,
+    priceCents: overrides.priceCents ?? catalogItem.priceCents,
+    currency: overrides.currency ?? catalogItem.currency,
+    ...(overrides.planGroup ? { planGroup: overrides.planGroup } : {}),
+    brand: catalogItem.brand,
+    store: overrides.store ?? catalogItem.store,
+    productUrl: catalogItem.productUrl,
+    notes: overrides.notes ?? catalogItem.notes,
+    clearanceZones: { ...catalogItem.clearanceZones },
+    renderMode: catalogItem.renderMode,
+    compoundParts: catalogItem.compoundParts?.map((part) => ({ ...part })),
+    photoTextureUrl: catalogItem.photoTextureUrl,
+    faceTextures: catalogItem.faceTextures ? { ...catalogItem.faceTextures } : undefined,
+    sourcePhotoUrl: catalogItem.sourcePhotoUrl,
+    modelAsset: catalogItem.modelAsset ? { ...catalogItem.modelAsset } : undefined,
+    pendingMeshJobId: catalogItem.pendingMeshJobId,
+  };
+}
+
+export function convertPlannedToPlacedItem(
+  planned: PlannedItem,
+  floorId: string,
+  position: Point2DMm,
+  overrides: Partial<Pick<PlacedItem, 'rotationDeg' | 'elevationMm' | 'hostItemId' | 'hostSurfaceId'>> = {},
+): PlacedItem {
+  const { defaultElevationMm, ...rest } = planned;
+  return {
+    ...rest,
+    floorId,
+    position: {
+      x: Math.round(position.x),
+      z: Math.round(position.z),
+    },
+    elevationMm: overrides.elevationMm ?? defaultElevationMm,
+    rotationDeg: overrides.rotationDeg ?? 0,
+    ...(overrides.hostItemId !== undefined ? { hostItemId: overrides.hostItemId } : {}),
+    ...(overrides.hostSurfaceId !== undefined ? { hostSurfaceId: overrides.hostSurfaceId } : {}),
+    ownership: 'to_buy',
+    visibleOnPlan: true,
+  };
+}
+
+export function convertPlacedToPlannedItem(placed: PlacedItem): PlannedItem {
+  const {
+    floorId: _floorId,
+    position: _position,
+    elevationMm,
+    rotationDeg: _rotationDeg,
+    lightOn: _lightOn,
+    lightLumensOverride: _lightLumensOverride,
+    openAmount: _openAmount,
+    hostItemId: _hostItemId,
+    hostSurfaceId: _hostSurfaceId,
+    ownership: _ownership,
+    visibleOnPlan: _visibleOnPlan,
+    locked: _locked,
+    ...rest
+  } = placed;
+  return {
+    ...rest,
+    defaultElevationMm: elevationMm,
   };
 }

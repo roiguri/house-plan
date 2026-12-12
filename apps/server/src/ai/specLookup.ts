@@ -8,6 +8,11 @@ export interface ProductSpecResult {
   note?: string;
 }
 
+export type ProductSpecLookupOutcome =
+  | { status: 'found'; result: ProductSpecResult }
+  | { status: 'not_found' }
+  | { status: 'failed'; reason: string };
+
 export interface ProductSpecLookupInput {
   brand?: string;
   model?: string;
@@ -30,9 +35,18 @@ export interface ResolvedDimensionsResult {
 }
 
 const DEFAULT_SPEC_MODEL = 'gemini-3.8-flash';
-const DEFAULT_TIMEOUT_MS = 20_000;
+const DEFAULT_TIMEOUT_MS = 60_000;
 const CACHE_TTL_MS = 30 * 24 * 60 * 60 * 1000; // 30 days
 const MISMATCH_THRESHOLD = 0.05; // 5%
+const BLOCKED_SOURCE_HOSTS = new Set(['vertexaisearch.cloud.google.com']);
+
+function resolveDefaultTimeoutMs(): number {
+  const raw = process.env.HOUSE_PLAN_SPEC_LOOKUP_TIMEOUT_MS?.trim();
+  if (!raw) return DEFAULT_TIMEOUT_MS;
+  const parsed = Number(raw);
+  if (!Number.isFinite(parsed) || parsed < 1_000) return DEFAULT_TIMEOUT_MS;
+  return Math.min(300_000, Math.round(parsed));
+}
 
 function normalizeToken(value?: string): string {
   return (value ?? '')
@@ -54,6 +68,19 @@ export function normalizeSpecCacheKey(input: {
   return `${brand}|${model}|${url}`;
 }
 
+function isBlockedSourceHost(hostname: string): boolean {
+  const lower = hostname.toLowerCase();
+  if (BLOCKED_SOURCE_HOSTS.has(lower)) return true;
+  for (const blocked of BLOCKED_SOURCE_HOSTS) {
+    if (lower.endsWith(`.${blocked}`)) return true;
+  }
+  return false;
+}
+
+/**
+ * Filters to valid https:// URLs, drops opaque Google grounding redirect hosts,
+ * preserves input priority order, deduplicates, and caps at maxCount.
+ */
 export function sanitizeHttpsUrls(urls: unknown[], maxCount = 5): string[] {
   const seen = new Set<string>();
   const out: string[] = [];
@@ -64,6 +91,7 @@ export function sanitizeHttpsUrls(urls: unknown[], maxCount = 5): string[] {
     try {
       const parsed = new URL(trimmed);
       if (parsed.protocol !== 'https:') continue;
+      if (isBlockedSourceHost(parsed.hostname)) continue;
       const href = parsed.href;
       if (!seen.has(href)) {
         seen.add(href);
@@ -111,7 +139,11 @@ function readCachedSpec(db: Database.Database | undefined, cacheKey: string): Pr
       db.prepare('DELETE FROM spec_cache WHERE cache_key = ?').run(cacheKey);
       return null;
     }
-    return JSON.parse(row.result_json) as ProductSpecResult;
+    const parsed = JSON.parse(row.result_json) as ProductSpecResult;
+    return {
+      ...parsed,
+      sources: sanitizeHttpsUrls(parsed.sources ?? [], 5),
+    };
   } catch {
     return null;
   }
@@ -152,9 +184,13 @@ function mockSpecLookup(input: ProductSpecLookupInput): ProductSpecResult | null
         heightMm: 880,
       },
       seatHeightMm: 460,
-      sources: [
-        'https://www.ikea.com/us/en/p/oerfjaell-swivel-chair-white-vissle-black-s79303071/',
-      ],
+      sources: sanitizeHttpsUrls(
+        [
+          input.productUrl,
+          'https://www.ikea.com/us/en/p/oerfjaell-swivel-chair-white-vissle-black-s79303071/',
+        ],
+        5,
+      ),
       note: 'Published height range 82–93 cm; using midpoint 88 cm.',
     };
   }
@@ -166,7 +202,10 @@ async function callGeminiGoogleSearchText(
   timeoutMs: number,
 ): Promise<{ text: string; groundingUrls: string[] }> {
   const apiKey = process.env.GEMINI_API_KEY?.trim();
-  const model = process.env.GEMINI_MODEL?.trim() || DEFAULT_SPEC_MODEL;
+  const model =
+    process.env.GEMINI_SPEC_MODEL?.trim() ||
+    process.env.GEMINI_MODEL?.trim() ||
+    DEFAULT_SPEC_MODEL;
   if (!apiKey) {
     throw new Error('GEMINI_API_KEY is not configured');
   }
@@ -191,14 +230,14 @@ async function callGeminiGoogleSearchText(
 
     if (!res.ok) {
       const errText = await res.text().catch(() => '');
-      throw new Error(`Gemini spec lookup HTTP ${res.status}: ${errText.slice(0, 200)}`);
+      throw new Error(`HTTP ${res.status}: ${errText.slice(0, 160)}`);
     }
 
     const data = (await res.json()) as {
       candidates?: Array<{
         content?: { parts?: Array<{ text?: string }> };
         groundingMetadata?: {
-          groundingChunks?: Array<{ web?: { uri?: string } }>;
+          groundingChunks?: Array<{ web?: { uri?: string; title?: string } }>;
         };
       }>;
     };
@@ -218,18 +257,49 @@ async function callGeminiGoogleSearchText(
   }
 }
 
+async function runWithTimeout<T>(fn: () => Promise<T>, timeoutMs: number): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      fn(),
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new Error('timeout')), timeoutMs);
+      }),
+    ]);
+  } finally {
+    if (timer !== undefined) clearTimeout(timer);
+  }
+}
+
+function classifyFailureReason(err: unknown): string {
+  if (err instanceof Error) {
+    if (
+      err.name === 'AbortError' ||
+      /abort|timeout|timed out/i.test(err.message)
+    ) {
+      return 'timeout';
+    }
+    const httpMatch = err.message.match(/HTTP\s+(\d{3})/i);
+    if (httpMatch) {
+      return `HTTP ${httpMatch[1]}`;
+    }
+    return err.message.slice(0, 80) || 'error';
+  }
+  return 'error';
+}
+
 export async function lookupProductSpecs(
   input: ProductSpecLookupInput,
-): Promise<ProductSpecResult | null> {
+): Promise<ProductSpecLookupOutcome> {
   const hasQuery = Boolean(
     (input.brand?.trim() && input.model?.trim()) || input.productUrl?.trim(),
   );
-  if (!hasQuery) return null;
+  if (!hasQuery) return { status: 'not_found' };
 
   const cacheKey = normalizeSpecCacheKey(input);
   const cached = readCachedSpec(input.db, cacheKey);
   if (cached) {
-    return cached;
+    return { status: 'found', result: cached };
   }
 
   const forceMock = process.env.HOUSE_PLAN_AI_MOCK === '1';
@@ -239,8 +309,9 @@ export async function lookupProductSpecs(
     const mocked = mockSpecLookup(input);
     if (mocked) {
       writeCachedSpec(input.db, cacheKey, mocked);
+      return { status: 'found', result: mocked };
     }
-    return mocked;
+    return { status: 'not_found' };
   }
 
   const queryLines = [
@@ -258,7 +329,8 @@ ${queryLines}
 Rules:
 - Convert all dimensions to integer millimetres (mm).
 - If a dimension is a range (for example an adjustable chair height like 82–93 cm), use the midpoint in mm and mention the published range in "note".
-- Only return dimensions you found from reliable product/manufacturer/retailer specifications; omit any axis you are unsure about.
+- Only return dimensions you found from reliable product/manufacturer/retailer specifications; set any unknown axis to null.
+- In "sources", include direct https:// manufacturer or retailer product page URLs (e.g. https://www.ikea.com/...), never temporary Google redirect links.
 - Return a single fenced JSON block:
 \`\`\`json
 {
@@ -272,19 +344,14 @@ Rules:
 \`\`\``;
 
   try {
-    const timeoutMs = input.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+    const timeoutMs = input.timeoutMs ?? resolveDefaultTimeoutMs();
     const response = input.callSearch
-      ? await Promise.race([
-          input.callSearch(prompt),
-          new Promise<never>((_, reject) =>
-            setTimeout(() => reject(new Error('Spec lookup timed out')), timeoutMs),
-          ),
-        ])
+      ? await runWithTimeout(() => input.callSearch!(prompt), timeoutMs)
       : await callGeminiGoogleSearchText(prompt, timeoutMs);
 
     const parsed = extractJsonBlock(response.text);
     if (!parsed || typeof parsed !== 'object') {
-      return null;
+      return { status: 'failed', reason: 'invalid response' };
     }
 
     const obj = parsed as Record<string, unknown>;
@@ -303,13 +370,14 @@ Rules:
       dims.depthMm === undefined &&
       dims.heightMm === undefined
     ) {
-      return null;
+      return { status: 'not_found' };
     }
 
     const jsonSources = Array.isArray(obj.sources) ? obj.sources : [];
     const groundingUrls = response.groundingUrls ?? [];
+    // Source priority: (a) user's productUrl, (b) model's JSON sources, (c) non-redirect grounding URIs
     const sources = sanitizeHttpsUrls(
-      [...groundingUrls, ...jsonSources, input.productUrl],
+      [input.productUrl, ...jsonSources, ...groundingUrls],
       5,
     );
     const note =
@@ -324,12 +392,13 @@ Rules:
       ...(note ? { note } : {}),
     };
     writeCachedSpec(input.db, cacheKey, result);
-    return result;
+    return { status: 'found', result };
   } catch (err) {
+    const reason = classifyFailureReason(err);
     console.warn(
-      `[ai:spec-lookup] non-fatal failure for "${cacheKey}": ${err instanceof Error ? err.message : String(err)}`,
+      `[ai:spec-lookup] non-fatal failure (${reason}) for "${cacheKey}": ${err instanceof Error ? err.message : String(err)}`,
     );
-    return null;
+    return { status: 'failed', reason };
   }
 }
 

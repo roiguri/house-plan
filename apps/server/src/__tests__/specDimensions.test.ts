@@ -85,9 +85,10 @@ describe('lookupProductSpecs', () => {
         model: 'ÖRFJÄLL swivel chair',
         db,
       });
-      expect(first).not.toBeNull();
-      expect(first!.dims).toEqual({ widthMm: 680, depthMm: 680, heightMm: 880 });
-      expect(first!.sources[0]).toContain('https://www.ikea.com/');
+      expect(first.status).toBe('found');
+      if (first.status !== 'found') throw new Error('expected found');
+      expect(first.result.dims).toEqual({ widthMm: 680, depthMm: 680, heightMm: 880 });
+      expect(first.result.sources[0]).toContain('https://www.ikea.com/');
 
       // Verify cached in SQLite
       const cachedRow = db
@@ -111,39 +112,74 @@ describe('lookupProductSpecs', () => {
     }
   });
 
-  it('parses fenced JSON + grounding URLs, filters non-https, and returns null on failure/timeout', async () => {
+  it('orders sources (productUrl -> JSON -> non-redirect grounding), drops Google redirects, caps at 5', async () => {
     const found = await lookupProductSpecs({
       brand: 'Hay',
       model: 'About A Chair AAC 22',
+      productUrl: 'https://hay.dk/aac22-user',
       callSearch: async () => ({
-        text: 'Here are the official specs:\n```json\n{"widthMm": 590, "depthMm": 520, "heightMm": 790, "sources": ["http://insecure.example.com", "https://hay.dk/aac22"]}\n```',
-        groundingUrls: ['https://hay.dk/products/aac22'],
+        text: 'Specs:\n```json\n{"widthMm": 590, "depthMm": 520, "heightMm": 790, "sources": ["http://insecure.example.com", "https://vertexaisearch.cloud.google.com/grounding-api-redirect/abc", "https://hay.dk/json-1", "https://hay.dk/json-2", "https://hay.dk/json-3"]}\n```',
+        groundingUrls: [
+          'https://vertexaisearch.cloud.google.com/grounding-api-redirect/xyz',
+          'https://retailer.example.com/aac22',
+          'https://extra.example.com/overflow',
+        ],
       }),
     });
-    expect(found).not.toBeNull();
-    expect(found!.dims).toEqual({ widthMm: 590, depthMm: 520, heightMm: 790 });
-    expect(found!.sources).toEqual([
-      'https://hay.dk/products/aac22',
-      'https://hay.dk/aac22',
+    expect(found.status).toBe('found');
+    if (found.status !== 'found') throw new Error('expected found');
+    expect(found.result.dims).toEqual({ widthMm: 590, depthMm: 520, heightMm: 790 });
+    expect(found.result.sources).toEqual([
+      'https://hay.dk/aac22-user',
+      'https://hay.dk/json-1',
+      'https://hay.dk/json-2',
+      'https://hay.dk/json-3',
+      'https://retailer.example.com/aac22',
     ]);
+
+    // When only redirect URLs exist, keep dims and return empty sources
+    const redirectOnly = await lookupProductSpecs({
+      brand: 'IKEA',
+      model: 'Redirect Test',
+      callSearch: async () => ({
+        text: '```json\n{"widthMm": 680, "depthMm": 680, "heightMm": 875, "sources": []}\n```',
+        groundingUrls: [
+          'https://vertexaisearch.cloud.google.com/grounding-api-redirect/only-redirect',
+        ],
+      }),
+    });
+    expect(redirectOnly.status).toBe('found');
+    if (redirectOnly.status !== 'found') throw new Error('expected found');
+    expect(redirectOnly.result.dims).toEqual({ widthMm: 680, depthMm: 680, heightMm: 875 });
+    expect(redirectOnly.result.sources).toEqual([]);
+  });
+
+  it('distinguishes not_found (all nulls) vs failed (error or timeout)', async () => {
+    const notFound = await lookupProductSpecs({
+      brand: 'Acme',
+      model: 'Ghost Chair',
+      callSearch: async () => ({
+        text: '```json\n{"widthMm": null, "depthMm": null, "heightMm": null, "sources": [], "note": null}\n```',
+      }),
+    });
+    expect(notFound).toEqual({ status: 'not_found' });
 
     const failed = await lookupProductSpecs({
       brand: 'Unknown',
       model: 'Widget',
       callSearch: async () => {
-        throw new Error('network down');
+        throw new Error('HTTP 503: service unavailable');
       },
     });
-    expect(failed).toBeNull();
+    expect(failed).toEqual({ status: 'failed', reason: 'HTTP 503' });
 
     const timedOut = await lookupProductSpecs({
       brand: 'Slow',
       model: 'Chair',
-      timeoutMs: 25,
-      callSearch: async () =>
-        new Promise((resolve) => setTimeout(() => resolve({ text: '{}' }), 200)),
+      timeoutMs: 50,
+      callSearch: async () => new Promise(() => {}),
     });
-    expect(timedOut).toBeNull();
+    expect(timedOut).toEqual({ status: 'failed', reason: 'timeout' });
   });
 });
 
@@ -212,60 +248,117 @@ describe('known width + estimated height repair flow', () => {
     expect(proposal.warnings).toBeUndefined();
   });
 
-  it('continues on photo estimate with a note when spec lookup fails', async () => {
+  it('snaps within-3% built dimensions to the resolved measured/spec target (Option A)', async () => {
     const proposal = await extractFurnitureFromPhoto({
+      selectedLabel: 'Swivel Chair',
+      preferredMode: 'shape_3d',
+      knownDimensions: { widthMm: 640 },
+      callJson: async () => ({
+        name: 'Swivel Chair',
+        category: 'seating',
+        recommendedMode: 'compound',
+        recipe: 'chair',
+        mountType: 'floor',
+        widthMm: 624,
+        depthMm: 600,
+        heightMm: 880,
+        defaultElevationMm: 0,
+        primaryColor: '#3E4147',
+        accentColor: '#8A8D93',
+        currency: 'EUR',
+        clearanceZones: {},
+        parts: [
+          {
+            label: 'Base',
+            shape: 'box',
+            size: { w: 624, h: 880, d: 600 }, // 624 vs 640 = 2.5% <= 3%
+            at: { x: 0, y: 440, z: 0 },
+            color: '#3E4147',
+          },
+        ],
+        confidencePct: 90,
+        dimensionAnchorsFound: 1,
+        reasoning: 'Extracted chair.',
+      }),
+    });
+
+    expect(proposal.widthMm).toBe(640);
+    expect(proposal.dimensionSource?.widthMm).toBe('measured');
+    expect(proposal.warnings).toBeUndefined();
+  });
+
+  it('continues on photo estimate with distinct failed vs not_found warnings', async () => {
+    const chairJson = {
+      name: 'Mystery Chair',
+      category: 'seating',
+      recommendedMode: 'compound',
+      recipe: 'chair',
+      mountType: 'floor',
+      widthMm: 500,
+      depthMm: 500,
+      heightMm: 800,
+      defaultElevationMm: 0,
+      primaryColor: '#D8D3CA',
+      accentColor: '#9E7954',
+      currency: 'EUR',
+      clearanceZones: {},
+      parts: [
+        {
+          label: 'Seat',
+          shape: 'rounded_box',
+          size: { w: 500, h: 40, d: 500 },
+          at: { x: 0, y: 450, z: 0 },
+          color: '#D8D3CA',
+        },
+        {
+          label: 'Leg',
+          shape: 'cylinder',
+          size: { w: 36, h: 430, d: 36 },
+          at: { x: 210, y: 215, z: 210 },
+          color: '#9E7954',
+          mirror: ['x', 'z'],
+        },
+      ],
+      confidencePct: 85,
+      dimensionAnchorsFound: 0,
+      reasoning: 'Estimated from photo.',
+    };
+
+    const timedOutProp = await extractFurnitureFromPhoto({
       selectedLabel: 'Mystery Chair',
       preferredMode: 'shape_3d',
       brand: 'UnknownBrand',
       model: 'NoSuchModel 999',
       lookupSpecs: true,
-      callSearch: async () => {
-        throw new Error('offline');
-      },
-      callJson: async () => ({
-        name: 'Mystery Chair',
-        category: 'seating',
-        recommendedMode: 'compound',
-        recipe: 'chair',
-        mountType: 'floor',
-        widthMm: 500,
-        depthMm: 500,
-        heightMm: 800,
-        defaultElevationMm: 0,
-        primaryColor: '#D8D3CA',
-        accentColor: '#9E7954',
-        currency: 'EUR',
-        clearanceZones: {},
-        parts: [
-          {
-            label: 'Seat',
-            shape: 'rounded_box',
-            size: { w: 500, h: 40, d: 500 },
-            at: { x: 0, y: 450, z: 0 },
-            color: '#D8D3CA',
-          },
-          {
-            label: 'Leg',
-            shape: 'cylinder',
-            size: { w: 36, h: 430, d: 36 },
-            at: { x: 210, y: 215, z: 210 },
-            color: '#9E7954',
-            mirror: ['x', 'z'],
-          },
-        ],
-        confidencePct: 85,
-        dimensionAnchorsFound: 0,
-        reasoning: 'Estimated from photo.',
-      }),
+      lookupTimeoutMs: 50,
+      callSearch: async () => new Promise(() => {}),
+      callJson: async () => chairJson,
     });
 
-    expect(proposal.dimensionSource).toEqual({
+    expect(timedOutProp.dimensionSource).toEqual({
       widthMm: 'estimated',
       depthMm: 'estimated',
       heightMm: 'estimated',
     });
-    expect(proposal.warnings?.some((w) => w.includes('Spec lookup'))).toBe(true);
-    expect(proposal.compoundParts.length).toBeGreaterThan(0);
+    expect(timedOutProp.warnings).toContain(
+      'Spec lookup failed (timeout); using the photo estimate.',
+    );
+
+    const notFoundProp = await extractFurnitureFromPhoto({
+      selectedLabel: 'Mystery Chair',
+      preferredMode: 'shape_3d',
+      brand: 'IKEA',
+      model: 'Nonexistent Model',
+      lookupSpecs: true,
+      callSearch: async () => ({
+        text: '```json\n{"widthMm": null, "depthMm": null, "heightMm": null, "sources": []}\n```',
+      }),
+      callJson: async () => chairJson,
+    });
+
+    expect(notFoundProp.warnings).toContain(
+      'No published dimensions found for IKEA Nonexistent Model; using the photo estimate.',
+    );
   });
 });
 

@@ -1440,6 +1440,29 @@ User hint: ${input.hintText ?? 'none'}.`;
   });
 }
 
+function snapAxisWithinTolerance(
+  builtMm: number,
+  targetMm: number | undefined,
+  tolerance = 0.03,
+): number {
+  if (targetMm === undefined || targetMm <= 0) return builtMm;
+  if (Math.abs(builtMm - targetMm) / targetMm <= tolerance) {
+    return targetMm;
+  }
+  return builtMm;
+}
+
+function formatSpecLookupWarning(
+  outcome: { status: 'not_found' } | { status: 'failed'; reason: string },
+  productLabel: string,
+  fallbackPhrase: string,
+): string {
+  if (outcome.status === 'failed') {
+    return `Spec lookup failed (${outcome.reason}); ${fallbackPhrase}.`;
+  }
+  return `No published dimensions found for ${productLabel}; ${fallbackPhrase}.`;
+}
+
 export async function extractFurnitureFromPhoto(input: {
   imageBuffer?: Buffer;
   mimeType?: string;
@@ -1455,6 +1478,7 @@ export async function extractFurnitureFromPhoto(input: {
   model?: string;
   productUrl?: string;
   lookupSpecs?: boolean;
+  lookupTimeoutMs?: number;
   db?: Database.Database;
   callJson?: GeminiJsonCaller;
   callSearch?: ProductSpecLookupInput['callSearch'];
@@ -1495,20 +1519,30 @@ export async function extractFurnitureFromPhoto(input: {
 
   // 1. Optional spec lookup (default true when brand+model or productUrl is given)
   const shouldLookup = input.lookupSpecs ?? hasProductIdentity;
-  let specResult: Awaited<ReturnType<typeof lookupProductSpecs>> = null;
+  let specResult:
+    | Extract<Awaited<ReturnType<typeof lookupProductSpecs>>, { status: 'found' }>['result']
+    | null = null;
   let lookupFailedWarning: string | undefined;
   if (shouldLookup && hasProductIdentity) {
-    specResult = await lookupProductSpecs({
+    const outcome = await lookupProductSpecs({
       brand: brandTrim,
       model: modelTrim,
       productUrl: productUrlTrim,
       hint: effectiveHint || undefined,
       db: input.db,
+      timeoutMs: input.lookupTimeoutMs,
       callSearch: input.callSearch,
     });
-    if (!specResult) {
-      lookupFailedWarning =
-        'Spec lookup did not find published dimensions; using photo estimate for unspecified axes.';
+    if (outcome.status === 'found') {
+      specResult = outcome.result;
+    } else {
+      const productLabel =
+        [brandTrim, modelTrim].filter(Boolean).join(' ') || productUrlTrim || 'this product';
+      lookupFailedWarning = formatSpecLookupWarning(
+        outcome,
+        productLabel,
+        'using the photo estimate',
+      );
     }
   }
 
@@ -1520,9 +1554,10 @@ export async function extractFurnitureFromPhoto(input: {
     resolved.knownDimensions.heightMm
       ? resolved.knownDimensions
       : undefined;
-  const specSources = specResult?.sources.length
+  const cleanedSpecSources = specResult?.sources.length
     ? sanitizeHttpsUrls(specResult.sources, 5)
-    : undefined;
+    : [];
+  const specSources = cleanedSpecSources.length > 0 ? cleanedSpecSources : undefined;
   const preBuildWarnings = [
     ...resolved.warnings,
     ...(lookupFailedWarning ? [lookupFailedWarning] : []),
@@ -1739,6 +1774,9 @@ User hint: ${effectiveHint || 'none'}.`;
 
   return VisionItemProposalSchema.parse({
     ...normalized,
+    widthMm: snapAxisWithinTolerance(normalized.widthMm, resolved.knownDimensions.widthMm),
+    depthMm: snapAxisWithinTolerance(normalized.depthMm, resolved.knownDimensions.depthMm),
+    heightMm: snapAxisWithinTolerance(normalized.heightMm, resolved.knownDimensions.heightMm),
     dimensionSource: resolved.dimensionSource,
     specSources,
     brand: brandTrim ?? normalized.brand,
@@ -2175,6 +2213,7 @@ export async function enhanceCatalogItemWithAi(input: {
   model?: string;
   productUrl?: string;
   lookupSpecs?: boolean;
+  lookupTimeoutMs?: number;
   db?: Database.Database;
   callJson?: GeminiJsonCaller;
   callSearch?: ProductSpecLookupInput['callSearch'];
@@ -2191,27 +2230,39 @@ export async function enhanceCatalogItemWithAi(input: {
   const hasLookupIdentity = Boolean((brandTrim && modelTrim) || productUrlTrim);
   const shouldLookup = input.lookupSpecs ?? hasExplicitProductIdentity;
 
-  let specResult: Awaited<ReturnType<typeof lookupProductSpecs>> = null;
+  let specResult:
+    | Extract<Awaited<ReturnType<typeof lookupProductSpecs>>, { status: 'found' }>['result']
+    | null = null;
   let lookupFailedWarning: string | undefined;
   if (shouldLookup && hasLookupIdentity) {
-    specResult = await lookupProductSpecs({
+    const outcome = await lookupProductSpecs({
       brand: brandTrim,
       model: modelTrim,
       productUrl: productUrlTrim,
       hint: [input.item.name, promptText].filter(Boolean).join(' · '),
       db: input.db,
+      timeoutMs: input.lookupTimeoutMs,
       callSearch: input.callSearch,
     });
-    if (!specResult) {
-      lookupFailedWarning =
-        'Spec lookup did not find published dimensions; using existing/estimated dimensions.';
+    if (outcome.status === 'found') {
+      specResult = outcome.result;
+    } else {
+      const productLabel =
+        [brandTrim, modelTrim].filter(Boolean).join(' ') || productUrlTrim || input.item.name;
+      lookupFailedWarning = formatSpecLookupWarning(
+        outcome,
+        productLabel,
+        'using existing/estimated dimensions',
+      );
     }
   }
 
   const resolved = resolveDimensions(input.knownDimensions, specResult?.dims);
-  const specSources = specResult?.sources.length
+  const cleanedSpecSources = specResult?.sources.length
     ? sanitizeHttpsUrls(specResult.sources, 5)
-    : input.item.specSources;
+    : [];
+  const specSources =
+    cleanedSpecSources.length > 0 ? cleanedSpecSources : input.item.specSources;
 
   // Per-axis target dimensions: explicit measured/spec overrides keepDimensions
   const targetKnown: KnownDimensions = {};

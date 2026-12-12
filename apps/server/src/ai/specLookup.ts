@@ -1,4 +1,5 @@
 import dns from 'node:dns/promises';
+import https from 'node:https';
 import net from 'node:net';
 import type Database from 'better-sqlite3';
 import type { DimensionAxisSource, DimensionSource, KnownDimensions } from '@house-plan/shared';
@@ -17,6 +18,24 @@ export type ProductSpecLookupOutcome =
 
 export type SpecThinkingLevel = 'low' | 'medium' | 'high';
 
+export type DnsLookupAllFn = (
+  hostname: string,
+) => Promise<Array<{ address: string; family: number }>>;
+
+export interface LinkHopResponse {
+  statusCode: number;
+  location?: string;
+  body: string;
+}
+
+export type LinkRequestFn = (opts: {
+  url: URL;
+  address: string;
+  family: number;
+  timeoutMs: number;
+  headers: Record<string, string>;
+}) => Promise<LinkHopResponse>;
+
 export interface ProductSpecLookupInput {
   brand?: string;
   model?: string;
@@ -26,12 +45,12 @@ export interface ProductSpecLookupInput {
   timeoutMs?: number;
   /** Optional test hook to override the Gemini Google Search grounding call. */
   callSearch?: (prompt: string) => Promise<{ text: string; groundingUrls?: string[] }>;
-  /** Optional test hook to override fetch for Gemini API or link verification. */
+  /** Optional test hook to override fetch for the Gemini API call. */
   fetchImpl?: typeof fetch;
-  /** Optional test hook to override link verification fetch specifically. */
-  linkFetchImpl?: typeof fetch;
-  /** Skip DNS resolution check (only for offline unit tests with mocked linkFetchImpl). */
-  skipDnsCheck?: boolean;
+  /** Optional test hook to override DNS lookup during source link verification. */
+  linkDnsLookup?: DnsLookupAllFn;
+  /** Optional test hook to override the single-hop HTTPS request during link verification. */
+  linkRequestImpl?: LinkRequestFn;
 }
 
 export interface ResolvedDimensionsResult {
@@ -48,9 +67,12 @@ const DEFAULT_SPEC_MODEL = 'gemini-3.8-flash';
 const DEFAULT_TIMEOUT_MS = 60_000;
 const LINK_CHECK_TIMEOUT_MS = 5_000;
 const LINK_CHECK_MAX_BYTES = 500 * 1024;
-const CACHE_TTL_MS = 30 * 24 * 60 * 60 * 1000; // 30 days
+const LINK_CHECK_MAX_REDIRECTS = 3;
+const CONFIRMED_CACHE_TTL_MS = 30 * 24 * 60 * 60 * 1000; // 30 days
+const UNCONFIRMED_CACHE_TTL_MS = 24 * 60 * 60 * 1000; // 1 day
 const MISMATCH_THRESHOLD = 0.05; // 5%
 const BLOCKED_SOURCE_HOSTS = new Set(['vertexaisearch.cloud.google.com']);
+const REDIRECT_STATUS_CODES = new Set([301, 302, 303, 307, 308]);
 const BROWSER_USER_AGENT =
   'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
 const UNCONFIRMED_SOURCE_NOTE =
@@ -160,7 +182,7 @@ function isBlockedSourceHost(hostname: string): boolean {
 
 export function isPrivateOrReservedIp(ip: string): boolean {
   const clean = ip.trim().toLowerCase();
-  // IPv4-mapped IPv6 (e.g. ::ffff:127.0.0.1 or ::ffff:7f00:1)
+  // IPv4-mapped IPv6 (e.g. ::ffff:127.0.0.1)
   if (clean.startsWith('::ffff:')) {
     const mapped = clean.slice('::ffff:'.length);
     if (net.isIPv4(mapped)) {
@@ -236,17 +258,36 @@ export function isSafePublicHttpsUrl(rawUrl: string): boolean {
   return host.includes('.');
 }
 
-async function hostResolvesPublicOnly(hostname: string): Promise<boolean> {
+/**
+ * Resolves a hostname and rejects if ANY returned address is private or reserved,
+ * returning the single checked address to connect to (closing DNS rebinding).
+ */
+async function resolveCheckedPublicAddress(
+  hostname: string,
+  dnsLookupAll: DnsLookupAllFn,
+): Promise<{ address: string; family: number } | null> {
   const clean = hostname.toLowerCase().replace(/^\[|\]$/g, '');
-  if (net.isIP(clean)) {
-    return !isPrivateOrReservedIp(clean);
+  const ipVersion = net.isIP(clean);
+  if (ipVersion) {
+    if (isPrivateOrReservedIp(clean)) return null;
+    return { address: clean, family: ipVersion };
   }
+
   try {
-    const records = await dns.lookup(clean, { all: true });
-    if (records.length === 0) return false;
-    return records.every((rec) => !isPrivateOrReservedIp(rec.address));
+    const records = await dnsLookupAll(clean);
+    if (!Array.isArray(records) || records.length === 0) return null;
+    for (const rec of records) {
+      if (!rec.address || isPrivateOrReservedIp(rec.address)) {
+        return null;
+      }
+    }
+    const first = records[0]!;
+    return {
+      address: first.address,
+      family: first.family || (net.isIPv6(first.address) ? 6 : 4),
+    };
   } catch {
-    return false;
+    return null;
   }
 }
 
@@ -300,40 +341,178 @@ function pageMatchesModel(pageText: string, model?: string, brand?: string): boo
   if (!normPage) return false;
   const tokens = extractModelMatchTokens(model, brand);
   if (tokens.length === 0) {
-    // Only productUrl provided (no model name) -> accept non-empty 200 page
     return normPage.length >= 20;
   }
   return tokens.every((tok) => normPage.includes(tok));
 }
 
-async function readResponseTextCapped(res: Response, maxBytes: number): Promise<string> {
-  if (!res.body) {
-    const txt = await res.text();
-    return txt.slice(0, maxBytes);
-  }
-  const reader = res.body.getReader();
-  const chunks: Uint8Array[] = [];
-  let received = 0;
-  try {
-    while (received < maxBytes) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      if (value) {
-        const remaining = maxBytes - received;
-        if (value.byteLength <= remaining) {
-          chunks.push(value);
-          received += value.byteLength;
-        } else {
-          chunks.push(value.subarray(0, remaining));
-          received += remaining;
-          break;
-        }
+function defaultHttpsSingleHopRequest(opts: {
+  url: URL;
+  address: string;
+  family: number;
+  timeoutMs: number;
+  headers: Record<string, string>;
+}): Promise<LinkHopResponse> {
+  return new Promise((resolve, reject) => {
+    const cleanHost = opts.url.hostname.replace(/^\[|\]$/g, '');
+    let settled = false;
+    const finish = (err: Error | null, res?: LinkHopResponse) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      if (err) reject(err);
+      else resolve(res!);
+    };
+
+    const pinnedLookup: net.LookupFunction = (_hostname, lookupOpts, cb) => {
+      if (typeof lookupOpts === 'object' && lookupOpts !== null && lookupOpts.all) {
+        cb(null, [{ address: opts.address, family: opts.family }]);
+      } else {
+        cb(null, opts.address, opts.family);
       }
+    };
+
+    const req = https.request(
+      {
+        protocol: 'https:',
+        hostname: cleanHost,
+        port: opts.url.port ? Number(opts.url.port) : 443,
+        path: `${opts.url.pathname}${opts.url.search}`,
+        method: 'GET',
+        agent: false,
+        servername: net.isIP(cleanHost) ? undefined : cleanHost,
+        lookup: pinnedLookup,
+        headers: opts.headers,
+      },
+      (res) => {
+        const statusCode = res.statusCode ?? 0;
+        const rawLoc = res.headers.location;
+        const location = Array.isArray(rawLoc) ? rawLoc[0] : rawLoc;
+
+        if (REDIRECT_STATUS_CODES.has(statusCode)) {
+          res.resume();
+          finish(null, { statusCode, location, body: '' });
+          return;
+        }
+
+        if (statusCode !== 200) {
+          res.resume();
+          finish(null, { statusCode, body: '' });
+          return;
+        }
+
+        const chunks: Buffer[] = [];
+        let received = 0;
+        res.on('data', (chunk: Buffer | string) => {
+          const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+          const remaining = LINK_CHECK_MAX_BYTES - received;
+          if (remaining <= 0) {
+            res.destroy();
+            return;
+          }
+          if (buf.byteLength <= remaining) {
+            chunks.push(buf);
+            received += buf.byteLength;
+          } else {
+            chunks.push(buf.subarray(0, remaining));
+            received += remaining;
+            res.destroy();
+          }
+        });
+        res.on('end', () => {
+          finish(null, {
+            statusCode,
+            body: Buffer.concat(chunks).toString('utf8'),
+          });
+        });
+        res.on('close', () => {
+          finish(null, {
+            statusCode,
+            body: Buffer.concat(chunks).toString('utf8'),
+          });
+        });
+        res.on('error', (err) => finish(err));
+      },
+    );
+
+    const timer = setTimeout(() => {
+      req.destroy(new Error('timeout'));
+      finish(new Error('timeout'));
+    }, Math.max(1, opts.timeoutMs));
+
+    req.on('error', (err) => finish(err));
+    req.end();
+  });
+}
+
+async function verifySingleSourceLink(
+  initialUrl: string,
+  opts: {
+    model?: string;
+    brand?: string;
+    dnsLookupAll: DnsLookupAllFn;
+    requestImpl: LinkRequestFn;
+    timeoutMs: number;
+  },
+): Promise<string | null> {
+  const deadline = Date.now() + opts.timeoutMs;
+  let currentUrl = initialUrl;
+
+  for (let hop = 0; hop <= LINK_CHECK_MAX_REDIRECTS; hop++) {
+    if (!isSafePublicHttpsUrl(currentUrl)) return null;
+    const parsed = new URL(currentUrl);
+    const remaining = deadline - Date.now();
+    if (remaining <= 0) return null;
+
+    const checkedAddr = await resolveCheckedPublicAddress(parsed.hostname, opts.dnsLookupAll);
+    if (!checkedAddr) return null;
+
+    const hopRemaining = deadline - Date.now();
+    if (hopRemaining <= 0) return null;
+
+    let res: LinkHopResponse;
+    try {
+      res = await runWithTimeout(
+        () =>
+          opts.requestImpl({
+            url: parsed,
+            address: checkedAddr.address,
+            family: checkedAddr.family,
+            timeoutMs: hopRemaining,
+            headers: {
+              'User-Agent': BROWSER_USER_AGENT,
+              Accept: 'text/html,application/xhtml+xml,text/plain;q=0.9,*/*;q=0.8',
+              'Accept-Encoding': 'identity',
+            },
+          }),
+        hopRemaining,
+      );
+    } catch {
+      return null;
     }
-  } finally {
-    await reader.cancel().catch(() => {});
+
+    if (REDIRECT_STATUS_CODES.has(res.statusCode)) {
+      if (hop >= LINK_CHECK_MAX_REDIRECTS) return null;
+      if (!res.location) return null;
+      let nextUrl: string;
+      try {
+        nextUrl = new URL(res.location, parsed).href;
+      } catch {
+        return null;
+      }
+      if (!isSafePublicHttpsUrl(nextUrl)) return null;
+      currentUrl = nextUrl;
+      continue;
+    }
+
+    if (res.statusCode !== 200) return null;
+    if (!pageMatchesModel(res.body.slice(0, LINK_CHECK_MAX_BYTES), opts.model, opts.brand)) {
+      return null;
+    }
+    return parsed.href;
   }
-  return Buffer.concat(chunks.map((c) => Buffer.from(c))).toString('utf8');
+
+  return null;
 }
 
 export async function verifySourceLinks(
@@ -341,59 +520,29 @@ export async function verifySourceLinks(
   opts: {
     model?: string;
     brand?: string;
-    fetchImpl?: typeof fetch;
-    skipDnsCheck?: boolean;
+    dnsLookupAll?: DnsLookupAllFn;
+    requestImpl?: LinkRequestFn;
     timeoutMs?: number;
   },
 ): Promise<string[]> {
   const safeCandidates = sanitizeHttpsUrls(candidateUrls, 5);
   if (safeCandidates.length === 0) return [];
 
-  const doFetch = opts.fetchImpl ?? fetch;
+  const dnsLookupAll: DnsLookupAllFn =
+    opts.dnsLookupAll ?? ((host) => dns.lookup(host, { all: true }));
+  const requestImpl = opts.requestImpl ?? defaultHttpsSingleHopRequest;
   const timeoutMs = opts.timeoutMs ?? LINK_CHECK_TIMEOUT_MS;
 
   const checked = await Promise.all(
-    safeCandidates.map(async (url): Promise<string | null> => {
-      if (!isSafePublicHttpsUrl(url)) return null;
-      if (!opts.skipDnsCheck) {
-        const host = new URL(url).hostname;
-        const okDns = await hostResolvesPublicOnly(host);
-        if (!okDns) return null;
-      }
-
-      const controller = new AbortController();
-      try {
-        return await runWithTimeout(async () => {
-          const res = await doFetch(url, {
-            method: 'GET',
-            redirect: 'follow',
-            signal: controller.signal,
-            headers: {
-              'User-Agent': BROWSER_USER_AGENT,
-              Accept: 'text/html,application/xhtml+xml,text/plain;q=0.9,*/*;q=0.8',
-            },
-          });
-          if (res.status !== 200) return null;
-
-          const finalUrl = res.url && res.url.length > 0 ? res.url : url;
-          if (!isSafePublicHttpsUrl(finalUrl)) return null;
-          if (!opts.skipDnsCheck && finalUrl !== url) {
-            const finalHost = new URL(finalUrl).hostname;
-            const okFinalDns = await hostResolvesPublicOnly(finalHost);
-            if (!okFinalDns) return null;
-          }
-
-          const body = await readResponseTextCapped(res, LINK_CHECK_MAX_BYTES);
-          if (!pageMatchesModel(body, opts.model, opts.brand)) {
-            return null;
-          }
-          return new URL(finalUrl).href;
-        }, timeoutMs);
-      } catch {
-        controller.abort();
-        return null;
-      }
-    }),
+    safeCandidates.map((url) =>
+      verifySingleSourceLink(url, {
+        model: opts.model,
+        brand: opts.brand,
+        dnsLookupAll,
+        requestImpl,
+        timeoutMs,
+      }),
+    ),
   );
 
   return sanitizeHttpsUrls(checked, 5);
@@ -421,6 +570,10 @@ function extractJsonBlock(text: string): unknown {
   }
 }
 
+interface StoredSpecCachePayload extends ProductSpecResult {
+  ttlMs?: number;
+}
+
 function readCachedSpec(db: Database.Database | undefined, cacheKey: string): ProductSpecResult | null {
   if (!db) return null;
   try {
@@ -428,15 +581,25 @@ function readCachedSpec(db: Database.Database | undefined, cacheKey: string): Pr
       .prepare('SELECT result_json, created_at FROM spec_cache WHERE cache_key = ?')
       .get(cacheKey) as { result_json: string; created_at: string } | undefined;
     if (!row) return null;
+    const parsed = JSON.parse(row.result_json) as StoredSpecCachePayload;
+    const sources = sanitizeHttpsUrls(parsed.sources ?? [], 5);
+    const ttlMs =
+      typeof parsed.ttlMs === 'number' && Number.isFinite(parsed.ttlMs) && parsed.ttlMs > 0
+        ? parsed.ttlMs
+        : sources.length > 0
+          ? CONFIRMED_CACHE_TTL_MS
+          : UNCONFIRMED_CACHE_TTL_MS;
+
     const ageMs = Date.now() - Date.parse(row.created_at);
-    if (!Number.isFinite(ageMs) || ageMs > CACHE_TTL_MS) {
+    if (!Number.isFinite(ageMs) || ageMs > ttlMs) {
       db.prepare('DELETE FROM spec_cache WHERE cache_key = ?').run(cacheKey);
       return null;
     }
-    const parsed = JSON.parse(row.result_json) as ProductSpecResult;
     return {
-      ...parsed,
-      sources: sanitizeHttpsUrls(parsed.sources ?? [], 5),
+      ...(parsed.dims ? { dims: parsed.dims } : {}),
+      ...(parsed.seatHeightMm !== undefined ? { seatHeightMm: parsed.seatHeightMm } : {}),
+      sources,
+      ...(parsed.note ? { note: parsed.note } : {}),
     };
   } catch {
     return null;
@@ -450,13 +613,17 @@ function writeCachedSpec(
 ): void {
   if (!db) return;
   try {
+    const payload: StoredSpecCachePayload = {
+      ...result,
+      ttlMs: result.sources.length > 0 ? CONFIRMED_CACHE_TTL_MS : UNCONFIRMED_CACHE_TTL_MS,
+    };
     db.prepare(
       `INSERT INTO spec_cache (cache_key, result_json, created_at)
        VALUES (?, ?, ?)
        ON CONFLICT(cache_key) DO UPDATE SET
          result_json = excluded.result_json,
          created_at = excluded.created_at`,
-    ).run(cacheKey, JSON.stringify(result), new Date().toISOString());
+    ).run(cacheKey, JSON.stringify(payload), new Date().toISOString());
   } catch {
     // Non-fatal cache write failure
   }
@@ -698,16 +865,16 @@ Rules:
       5,
     );
 
-    // Verify each candidate link before storing (GET, 5s timeout, 200 + model name in first ~500 KB)
+    // Verify each candidate link before storing (node:https + safe DNS lookup + manual redirects)
     const shouldVerifyLinks = Boolean(
-      input.linkFetchImpl || (!input.callSearch && geminiConfigured),
+      input.linkRequestImpl || input.linkDnsLookup || (!input.callSearch && geminiConfigured),
     );
     const verifiedSources = shouldVerifyLinks
       ? await verifySourceLinks(candidateSources, {
           model: input.model,
           brand: input.brand,
-          fetchImpl: input.linkFetchImpl,
-          skipDnsCheck: input.skipDnsCheck,
+          dnsLookupAll: input.linkDnsLookup,
+          requestImpl: input.linkRequestImpl,
         })
       : candidateSources;
 

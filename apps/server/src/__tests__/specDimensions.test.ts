@@ -1,20 +1,26 @@
 import fs from 'node:fs';
+import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
   CatalogItemSchema,
   EnhanceCatalogItemProposalSchema,
+  STARTER_CATALOG_ITEMS,
   VisionItemProposalSchema,
+  type CatalogItem,
 } from '@house-plan/shared';
 import { buildServer, type AppInstance } from '../app.js';
 import { openDatabase } from '../db/database.js';
-import { extractFurnitureFromPhoto } from '../ai/providers.js';
+import { enhanceCatalogItemWithAi, extractFurnitureFromPhoto } from '../ai/providers.js';
 import {
   callGeminiGoogleSearchText,
   lookupProductSpecs,
+  normalizeSpecCacheKey,
   resolveDimensions,
   verifySourceLinks,
+  type DnsLookupAllFn,
+  type LinkRequestFn,
 } from '../ai/specLookup.js';
 
 describe('resolveDimensions', () => {
@@ -256,80 +262,221 @@ describe('lookupProductSpecs', () => {
     }
   });
 
-  it('verifies source links (200 + model name kept with final URL; 404/no-model/timeout dropped; private/http never fetched)', async () => {
-    const fetchedUrls: string[] = [];
-    const mockLinkFetch = (async (url: unknown) => {
-      const u = String(url);
-      fetchedUrls.push(u);
-      if (u.includes('good-redirect')) {
-        const res = new Response('<html><body>IKEA Orfjall Swivel Chair 68x68 cm</body></html>', {
-          status: 200,
-        });
-        Object.defineProperty(res, 'url', {
-          value: 'https://www.ikea.com/us/en/p/orfjall-swivel-chair-final/',
-        });
-        return res;
-      }
-      if (u.includes('brand-only')) {
-        return new Response('<html><body>IKEA generic furniture catalog page</body></html>', {
-          status: 200,
-        });
-      }
-      if (u.includes('missing-404')) {
-        return new Response('Not found', { status: 404 });
-      }
-      if (u.includes('slow-timeout')) {
-        return new Promise<Response>(() => {});
-      }
-      return new Response('Not found', { status: 404 });
-    }) as typeof fetch;
+  it('verifies source links safely: blocks private/mixed DNS, blocks 302->private, follows <=3 public redirects, rejects 4 redirects', async () => {
+    // Real local listener to prove private/redirected requests record 0 hits
+    let localHits = 0;
+    const localServer = http.createServer((_req, res) => {
+      localHits++;
+      res.writeHead(200, { 'Content-Type': 'text/plain' });
+      res.end('IKEA Orfjall secret local page');
+    });
+    await new Promise<void>((resolve) => localServer.listen(0, '127.0.0.1', resolve));
+    const addr = localServer.address();
+    const localPort = typeof addr === 'object' && addr ? addr.port : 0;
 
-    const kept = await verifySourceLinks(
-      [
-        'https://www.ikea.com/good-redirect',
-        'https://www.ikea.com/brand-only',
-        'https://www.ikea.com/missing-404',
-        'https://www.ikea.com/slow-timeout',
-        'http://www.ikea.com/insecure-http',
-        'https://192.168.7.100/admin',
-        'https://127.0.0.1:3001/api/health',
-        'https://100.82.100.71/secret',
-        'https://apps-host.tail86864a.ts.net/api',
-      ],
-      {
+    try {
+      const dnsMap: Record<string, Array<{ address: string; family: number }>> = {
+        'www.ikea.com': [{ address: '93.184.216.34', family: 4 }],
+        'public.example.com': [{ address: '93.184.216.34', family: 4 }],
+        'rebind-loopback.example.com': [{ address: '127.0.0.1', family: 4 }],
+        'rebind-10.example.com': [{ address: '10.0.0.5', family: 4 }],
+        'rebind-192.example.com': [{ address: '192.168.1.10', family: 4 }],
+        'rebind-v6-loopback.example.com': [{ address: '::1', family: 6 }],
+        'rebind-v6-ula.example.com': [{ address: 'fd00::1', family: 6 }],
+        'mixed-dns.example.com': [
+          { address: '93.184.216.34', family: 4 },
+          { address: '10.0.0.5', family: 4 },
+        ],
+      };
+      const fakeDns: DnsLookupAllFn = async (host) => dnsMap[host] ?? [];
+
+      const requestedUrls: string[] = [];
+      const mockReq: LinkRequestFn = async ({ url }) => {
+        const href = url.href;
+        requestedUrls.push(href);
+        if (href === 'https://public.example.com/to-private') {
+          return {
+            statusCode: 302,
+            location: `http://127.0.0.1:${localPort}/secret`,
+            body: '',
+          };
+        }
+        if (href === 'https://public.example.com/to-good') {
+          return {
+            statusCode: 302,
+            location: 'https://www.ikea.com/us/en/p/orfjall-swivel-chair-final/',
+            body: '',
+          };
+        }
+        if (href === 'https://www.ikea.com/us/en/p/orfjall-swivel-chair-final/') {
+          return {
+            statusCode: 200,
+            body: '<html><body>IKEA Orfjall Swivel Chair 68x68 cm</body></html>',
+          };
+        }
+        if (href === 'https://public.example.com/hop-1') {
+          return { statusCode: 302, location: 'https://public.example.com/hop-2', body: '' };
+        }
+        if (href === 'https://public.example.com/hop-2') {
+          return { statusCode: 302, location: 'https://public.example.com/hop-3', body: '' };
+        }
+        if (href === 'https://public.example.com/hop-3') {
+          return { statusCode: 302, location: 'https://public.example.com/hop-4', body: '' };
+        }
+        if (href === 'https://public.example.com/hop-4') {
+          return { statusCode: 302, location: 'https://public.example.com/hop-5', body: '' };
+        }
+        if (href === 'https://www.ikea.com/brand-only') {
+          return { statusCode: 200, body: '<html><body>IKEA generic catalog</body></html>' };
+        }
+        if (href === 'https://www.ikea.com/missing-404') {
+          return { statusCode: 404, body: 'Not found' };
+        }
+        if (href === 'https://www.ikea.com/slow-timeout') {
+          return new Promise(() => {});
+        }
+        return { statusCode: 404, body: '' };
+      };
+
+      // 1. Private & mixed DNS addresses are rejected before connecting (0 requests)
+      const privateBlocked = await verifySourceLinks(
+        [
+          `https://rebind-loopback.example.com:${localPort}/a`,
+          'https://rebind-10.example.com/b',
+          'https://rebind-192.example.com/c',
+          'https://rebind-v6-loopback.example.com/d',
+          'https://rebind-v6-ula.example.com/e',
+        ],
+        {
+          brand: 'IKEA',
+          model: 'ÖRFJÄLL swivel chair',
+          dnsLookupAll: fakeDns,
+          requestImpl: mockReq,
+          timeoutMs: 200,
+        },
+      );
+      expect(privateBlocked).toEqual([]);
+      expect(requestedUrls).toEqual([]);
+      expect(localHits).toBe(0);
+
+      // Mixed DNS (public + private) is also rejected before connecting
+      const mixedBlocked = await verifySourceLinks(['https://mixed-dns.example.com/item'], {
         brand: 'IKEA',
         model: 'ÖRFJÄLL swivel chair',
-        fetchImpl: mockLinkFetch,
-        skipDnsCheck: true,
-        timeoutMs: 50,
-      },
-    );
+        dnsLookupAll: fakeDns,
+        requestImpl: mockReq,
+        timeoutMs: 200,
+      });
+      expect(mixedBlocked).toEqual([]);
+      expect(requestedUrls).toEqual([]);
 
-    expect(kept).toEqual(['https://www.ikea.com/us/en/p/orfjall-swivel-chair-final/']);
-    // Private IPs, Tailscale hosts, and http:// must NEVER be fetched
-    expect(fetchedUrls.some((u) => u.includes('192.168.'))).toBe(false);
-    expect(fetchedUrls.some((u) => u.includes('127.0.0.1'))).toBe(false);
-    expect(fetchedUrls.some((u) => u.includes('100.82.'))).toBe(false);
-    expect(fetchedUrls.some((u) => u.includes('.ts.net'))).toBe(false);
-    expect(fetchedUrls.some((u) => u.startsWith('http://'))).toBe(false);
+      // 2. 302 -> http://127.0.0.1:<port>/ is rejected before connecting; 302 -> https:// public is followed; 4 redirects rejected
+      const kept = await verifySourceLinks(
+        [
+          'https://public.example.com/to-private',
+          'https://public.example.com/to-good',
+          'https://public.example.com/hop-1',
+          'https://www.ikea.com/brand-only',
+          'https://www.ikea.com/slow-timeout',
+        ],
+        {
+          brand: 'IKEA',
+          model: 'ÖRFJÄLL swivel chair',
+          dnsLookupAll: fakeDns,
+          requestImpl: mockReq,
+          timeoutMs: 80,
+        },
+      );
+      expect(kept).toEqual(['https://www.ikea.com/us/en/p/orfjall-swivel-chair-final/']);
+      expect(localHits).toBe(0);
+      expect(requestedUrls.some((u) => u.includes('127.0.0.1'))).toBe(false);
 
-    // When all links fail verification, keep dims, leave sources empty, and add unconfirmed note
-    const allDropped = await lookupProductSpecs({
-      brand: 'IKEA',
-      model: 'ÖRFJÄLL swivel chair',
-      callSearch: async () => ({
-        text: '```json\n{"widthMm": 680, "depthMm": 680, "heightMm": 875, "sources": ["https://www.ikea.com/missing-404"]}\n```',
-      }),
-      linkFetchImpl: mockLinkFetch,
-      skipDnsCheck: true,
-    });
-    expect(allDropped.status).toBe('found');
-    if (allDropped.status !== 'found') throw new Error('expected found');
-    expect(allDropped.result.dims).toEqual({ widthMm: 680, depthMm: 680, heightMm: 875 });
-    expect(allDropped.result.sources).toEqual([]);
-    expect(allDropped.result.note).toContain(
-      'Published size from model knowledge; no source page confirmed.',
-    );
+      // 3. When all links fail verification, keep dims, leave sources empty, and add unconfirmed note
+      const allDropped = await lookupProductSpecs({
+        brand: 'IKEA',
+        model: 'ÖRFJÄLL swivel chair',
+        callSearch: async () => ({
+          text: '```json\n{"widthMm": 680, "depthMm": 680, "heightMm": 875, "sources": ["https://www.ikea.com/missing-404"]}\n```',
+        }),
+        linkDnsLookup: fakeDns,
+        linkRequestImpl: mockReq,
+      });
+      expect(allDropped.status).toBe('found');
+      if (allDropped.status !== 'found') throw new Error('expected found');
+      expect(allDropped.result.dims).toEqual({ widthMm: 680, depthMm: 680, heightMm: 875 });
+      expect(allDropped.result.sources).toEqual([]);
+      expect(allDropped.result.note).toContain(
+        'Published size from model knowledge; no source page confirmed.',
+      );
+    } finally {
+      await new Promise<void>((resolve) => localServer.close(() => resolve()));
+    }
+  });
+
+  it('expires unconfirmed spec_cache entries after 1 day while keeping confirmed entries for 30 days', async () => {
+    const db = openDatabase(':memory:');
+    try {
+      const unconfirmedKey = normalizeSpecCacheKey({ brand: 'IKEA', model: 'Unconfirmed Chair' });
+      const confirmedKey = normalizeSpecCacheKey({ brand: 'IKEA', model: 'Confirmed Chair' });
+      const twoDaysAgo = new Date(Date.now() - 2 * 24 * 60 * 60 * 1000).toISOString();
+
+      db.prepare(
+        'INSERT INTO spec_cache (cache_key, result_json, created_at) VALUES (?, ?, ?)',
+      ).run(
+        unconfirmedKey,
+        JSON.stringify({
+          dims: { widthMm: 600, depthMm: 600, heightMm: 800 },
+          sources: [],
+          note: 'Published size from model knowledge; no source page confirmed.',
+        }),
+        twoDaysAgo,
+      );
+      db.prepare(
+        'INSERT INTO spec_cache (cache_key, result_json, created_at) VALUES (?, ?, ?)',
+      ).run(
+        confirmedKey,
+        JSON.stringify({
+          dims: { widthMm: 680, depthMm: 680, heightMm: 880 },
+          sources: ['https://www.ikea.com/us/en/p/confirmed-chair/'],
+        }),
+        twoDaysAgo,
+      );
+
+      // Unconfirmed entry older than 1 day -> cache miss (calls callSearch)
+      let searchCalls = 0;
+      const refreshed = await lookupProductSpecs({
+        brand: 'IKEA',
+        model: 'Unconfirmed Chair',
+        db,
+        callSearch: async () => {
+          searchCalls++;
+          return {
+            text: '```json\n{"widthMm": 610, "depthMm": 610, "heightMm": 810, "sources": []}\n```',
+          };
+        },
+      });
+      expect(searchCalls).toBe(1);
+      expect(refreshed.status).toBe('found');
+      if (refreshed.status === 'found') {
+        expect(refreshed.result.dims?.widthMm).toBe(610);
+      }
+
+      // Confirmed entry 2 days old (< 30 days) -> cache hit (0 search calls)
+      const cachedHit = await lookupProductSpecs({
+        brand: 'IKEA',
+        model: 'Confirmed Chair',
+        db,
+        callSearch: async () => {
+          throw new Error('should not call search on valid 30-day confirmed cache');
+        },
+      });
+      expect(cachedHit.status).toBe('found');
+      if (cachedHit.status === 'found') {
+        expect(cachedHit.result.dims?.widthMm).toBe(680);
+      }
+    } finally {
+      db.close();
+    }
   });
 });
 
@@ -484,6 +631,54 @@ describe('known width + estimated height repair flow', () => {
     // Depth warning dropped, height warning kept
     expect(proposal.warnings?.some((w) => w.includes('deep'))).toBe(false);
     expect(proposal.warnings?.some((w) => w.includes('700 mm tall') && w.includes('875 mm'))).toBe(
+      true,
+    );
+  });
+
+  it('never changes item size in enhanceCatalogItemWithAi when keepDimensions is true even if build is >15% off', async () => {
+    const existingItem: CatalogItem = {
+      ...STARTER_CATALOG_ITEMS[0]!,
+      id: 'cat-keep-dims-test',
+      name: 'Measured Sideboard',
+      category: 'storage',
+      recipe: 'sideboard',
+      widthMm: 800,
+      depthMm: 450,
+      heightMm: 750,
+      dimensionSource: { widthMm: 'measured', depthMm: 'measured', heightMm: 'spec' },
+    };
+
+    const proposal = await enhanceCatalogItemWithAi({
+      item: existingItem,
+      prompt: 'Add brass handles',
+      keepDimensions: true,
+      images: [],
+      callJson: async () => ({
+        name: 'Measured Sideboard (Enhanced)',
+        renderMode: 'compound',
+        recipe: 'sideboard',
+        widthMm: 1000, // 25% off (> 15%)
+        depthMm: 450,
+        heightMm: 750,
+        primaryColor: '#C7A27C',
+        accentColor: '#C49E5A',
+        materialSpec: 'Oak & Brass',
+        parts: [
+          {
+            label: 'Carcass',
+            shape: 'rounded_box',
+            size: { w: 1000, h: 750, d: 450 },
+            at: { x: 0, y: 375, z: 0 },
+            color: '#C7A27C',
+          },
+        ],
+        reasoning: 'Added brass trim.',
+      }),
+    });
+
+    expect(proposal.widthMm).toBe(800);
+    expect(proposal.dimensionSource?.widthMm).toBe('measured');
+    expect(proposal.warnings?.some((w) => w.includes('1000 mm wide') && w.includes('800 mm'))).toBe(
       true,
     );
   });

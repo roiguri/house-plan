@@ -2563,12 +2563,46 @@ Return strictly valid JSON matching:
         ? converted.heightMm
         : Math.max(20, Math.round(Number(cleaned.heightMm) || input.item.heightMm)),
   };
+  // Apply the 15% rule ONLY to axes with explicit measured/spec targets;
+  // axes held by keepDimensions always keep input.item[axis], existing source, and any warning.
   const reconciled = reconcileBuiltDimensions(
     builtDims,
-    targetKnown,
+    resolved.knownDimensions,
     finalDimensionSource,
     partWarnings,
   );
+  const outWidthMm =
+    resolved.knownDimensions.widthMm !== undefined
+      ? reconciled.widthMm
+      : input.keepDimensions
+        ? input.item.widthMm
+        : reconciled.widthMm;
+  const outDepthMm =
+    resolved.knownDimensions.depthMm !== undefined
+      ? reconciled.depthMm
+      : input.keepDimensions
+        ? input.item.depthMm
+        : reconciled.depthMm;
+  const outHeightMm =
+    resolved.knownDimensions.heightMm !== undefined
+      ? reconciled.heightMm
+      : input.keepDimensions
+        ? input.item.heightMm
+        : reconciled.heightMm;
+  const outDimensionSource: DimensionSource = {
+    widthMm:
+      resolved.knownDimensions.widthMm !== undefined
+        ? reconciled.dimensionSource.widthMm
+        : finalDimensionSource.widthMm,
+    depthMm:
+      resolved.knownDimensions.depthMm !== undefined
+        ? reconciled.dimensionSource.depthMm
+        : finalDimensionSource.depthMm,
+    heightMm:
+      resolved.knownDimensions.heightMm !== undefined
+        ? reconciled.dimensionSource.heightMm
+        : finalDimensionSource.heightMm,
+  };
   const combinedWarnings = [...preBuildWarnings, ...reconciled.filteredPartWarnings];
 
   return EnhanceCatalogItemProposalSchema.parse({
@@ -2578,10 +2612,10 @@ Return strictly valid JSON matching:
         : `${input.item.name} (Enhanced)`,
     renderMode: validParts.length > 0 ? 'compound' : 'parametric',
     recipe: input.item.recipe,
-    widthMm: reconciled.widthMm,
-    depthMm: reconciled.depthMm,
-    heightMm: reconciled.heightMm,
-    dimensionSource: reconciled.dimensionSource,
+    widthMm: outWidthMm,
+    depthMm: outDepthMm,
+    heightMm: outHeightMm,
+    dimensionSource: outDimensionSource,
     specSources,
     brand: brandTrim,
     productUrl: productUrlTrim,

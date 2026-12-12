@@ -164,6 +164,19 @@ const MIGRATIONS: Migration[] = [
       }
     },
   },
+  {
+    version: 8,
+    name: 'add_spec_cache',
+    sql: `
+      CREATE TABLE IF NOT EXISTS spec_cache (
+        cache_key TEXT PRIMARY KEY,
+        result_json TEXT NOT NULL,
+        created_at TEXT NOT NULL
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_spec_cache_created_at ON spec_cache(created_at);
+    `,
+  },
 ];
 
 export function runMigrations(db: Database.Database): void {

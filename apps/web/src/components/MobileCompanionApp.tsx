@@ -26,6 +26,13 @@ import {
   type VisionItemProposal,
 } from '@house-plan/shared';
 import { apiClient } from '../api/client';
+import {
+  DimensionProvenanceSummary,
+  KnownDetailsSection,
+  createEmptyKnownDetails,
+  knownDetailsToApiPayload,
+  type KnownDetailsState,
+} from './KnownDetailsSection';
 import { useEditorStore } from '../store/useEditorStore';
 import { CatalogThumbnail } from './CatalogThumbnail';
 import { FacePhotoMapper, SingleSurfacePhotoMapper } from './FacePhotoMapper';
@@ -79,6 +86,9 @@ export function MobileCompanionApp() {
   const [detectedItems, setDetectedItems] = useState<DetectedSceneItem[]>([]);
   const [selectedBoxIndex, setSelectedBoxIndex] = useState(0);
   const [proposal, setProposal] = useState<VisionItemProposal | null>(null);
+  const [knownDetails, setKnownDetails] = useState<KnownDetailsState>(() =>
+    createEmptyKnownDetails(),
+  );
   const [mountTypeOverride, setMountTypeOverride] = useState<'floor' | 'wall' | 'surface' | 'ceiling'>('floor');
   const [previewMapperTab, setPreviewMapperTab] = useState<'none' | 'surface' | 'faces'>('none');
   const [customPhotoTextureUrl, setCustomPhotoTextureUrl] = useState<string | undefined>(undefined);
@@ -228,6 +238,7 @@ export function MobileCompanionApp() {
         bboxNorm: chosen?.bboxNorm,
         selectedLabel: chosen?.label,
         surfaceQuadNorm: chosen?.surfaceQuadNorm,
+        ...knownDetailsToApiPayload(knownDetails),
       });
       setProposal(extracted);
       setLabel(extracted.name);
@@ -267,6 +278,25 @@ export function MobileCompanionApp() {
       const effectiveRenderMode =
         hasMappedFaces || customPhotoTextureUrl ? 'photo_mapped' : proposal.recommendedMode;
 
+      const finalDimensionSource = {
+        widthMm:
+          Math.abs(widthMm - proposal.widthMm) > 5
+            ? ('measured' as const)
+            : proposal.dimensionSource?.widthMm,
+        depthMm:
+          Math.abs(depthMm - proposal.depthMm) > 5
+            ? ('measured' as const)
+            : proposal.dimensionSource?.depthMm,
+        heightMm:
+          Math.abs(heightMm - proposal.heightMm) > 5
+            ? ('measured' as const)
+            : proposal.dimensionSource?.heightMm,
+      };
+      const hasAnySource =
+        finalDimensionSource.widthMm ||
+        finalDimensionSource.depthMm ||
+        finalDimensionSource.heightMm;
+
       const created = await apiClient.createCatalogItem({
         name: label.trim() || proposal.name,
         category: proposal.category,
@@ -274,6 +304,8 @@ export function MobileCompanionApp() {
         widthMm,
         depthMm,
         heightMm,
+        dimensionSource: hasAnySource ? finalDimensionSource : undefined,
+        specSources: proposal.specSources,
         mountType: mountTypeOverride,
         defaultElevationMm:
           mountTypeOverride === 'wall'
@@ -567,6 +599,12 @@ export function MobileCompanionApp() {
                     </div>
                   )}
 
+                  <KnownDetailsSection
+                    value={knownDetails}
+                    onChange={setKnownDetails}
+                    compact
+                  />
+
                   <button
                     type="button"
                     disabled={Boolean(busyMessage)}
@@ -662,6 +700,10 @@ export function MobileCompanionApp() {
                         Using Gemini&apos;s sculpted 3D CAD mesh ({proposal.compoundParts?.length ?? 0} parts).
                         Switch to <strong>Flat Surface</strong> for rugs/artwork or <strong>Box Faces</strong> to AI-extract cabinet/fridge faces.
                       </div>
+                      <DimensionProvenanceSummary
+                        dimensionSource={proposal.dimensionSource}
+                        specSources={proposal.specSources}
+                      />
                       {proposal.warnings && proposal.warnings.length > 0 && (
                         <div className="rounded-lg border border-[#D97706]/35 bg-[#FEF3C7]/60 px-2.5 py-2 text-[11px] text-[#92400E]">
                           <div className="font-semibold">

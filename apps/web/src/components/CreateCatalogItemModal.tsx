@@ -5,6 +5,8 @@ import {
   ArrowLeft,
   Box,
   Check,
+  ChevronDown,
+  ChevronRight,
   ImagePlus,
   Loader2,
   RotateCcw,
@@ -29,6 +31,7 @@ import {
   type CompoundPart,
   type CurrencyCode,
   type DetectedSceneItem,
+  type DimensionSource,
   type FaceTextures,
   type ItemLight,
   type ItemOwnership,
@@ -49,6 +52,14 @@ import { cropBBoxToPng, loadHtmlImage, rectifyQuadToPng } from '../utils/imageRe
 import { CatalogThumbnail } from './CatalogThumbnail';
 import { FacePhotoMapper } from './FacePhotoMapper';
 import { LengthInput } from './LengthInput';
+import {
+  DimensionProvenanceBadge,
+  DimensionProvenanceSummary,
+  KnownDetailsSection,
+  createEmptyKnownDetails,
+  knownDetailsToApiPayload,
+  type KnownDetailsState,
+} from './KnownDetailsSection';
 import { PhotoRegionSelector } from './PhotoRegionSelector';
 
 type StudioTab = 'photo' | 'dimensions' | 'mesh3d';
@@ -162,6 +173,11 @@ export function CreateCatalogItemModal() {
   const [widthMm, setWidthMm] = useState(1600);
   const [depthMm, setDepthMm] = useState(850);
   const [heightMm, setHeightMm] = useState(800);
+  const [dimensionSource, setDimensionSource] = useState<DimensionSource | undefined>(undefined);
+  const [specSources, setSpecSources] = useState<string[] | undefined>(undefined);
+  const [knownDetails, setKnownDetails] = useState<KnownDetailsState>(() =>
+    createEmptyKnownDetails(),
+  );
   const [defaultElevationMm, setDefaultElevationMm] = useState(0);
   const [frontClearanceMm, setFrontClearanceMm] = useState(450);
   const [primaryColor, setPrimaryColor] = useState('#E4DDD2');
@@ -179,6 +195,7 @@ export function CreateCatalogItemModal() {
   const [photoTextureUrl, setPhotoTextureUrl] = useState<string | undefined>(undefined);
   const [faceTextures, setFaceTextures] = useState<FaceTextures>({});
   const [showFaceMapper, setShowFaceMapper] = useState(false);
+  const [showMoreDetails, setShowMoreDetails] = useState(false);
   const [compoundParts, setCompoundParts] = useState<CompoundPart[] | undefined>(undefined);
   const [itemLight, setItemLight] = useState<ItemLight | undefined>(undefined);
   const [hintText, setHintText] = useState('');
@@ -206,7 +223,6 @@ export function CreateCatalogItemModal() {
   const [markedQuad, setMarkedQuad] = useState<NormalizedQuad2D | undefined>(undefined);
   const [desiredStyle, setDesiredStyle] = useState<'photo_mapped' | 'shape_3d'>('photo_mapped');
   const [activeProposal, setActiveProposal] = useState<VisionItemProposal | null>(null);
-  const [markCropPreviewUrl, setMarkCropPreviewUrl] = useState<string | null>(null);
   const [savedItemIndices, setSavedItemIndices] = useState<Set<number>>(() => new Set());
   const [sceneSummary, setSceneSummary] = useState<string | null>(null);
   const [activeQuad, setActiveQuad] = useState<NormalizedQuad2D | null>(null);
@@ -252,6 +268,8 @@ export function CreateCatalogItemModal() {
       setWidthMm(prop.widthMm);
       setDepthMm(prop.depthMm);
       setHeightMm(prop.heightMm);
+      setDimensionSource(prop.dimensionSource);
+      setSpecSources(prop.specSources);
       setDefaultElevationMm(prop.defaultElevationMm);
       setFrontClearanceMm(prop.clearanceZones.frontMm ?? 0);
       setPrimaryColor(prop.primaryColor);
@@ -311,6 +329,14 @@ export function CreateCatalogItemModal() {
       setWidthMm(editingItem.widthMm);
       setDepthMm(editingItem.depthMm);
       setHeightMm(editingItem.heightMm);
+      setDimensionSource(editingItem.dimensionSource);
+      setSpecSources(editingItem.specSources);
+      setKnownDetails(
+        createEmptyKnownDetails({
+          brand: editingItem.brand,
+          productUrl: editingItem.productUrl,
+        }),
+      );
       setDefaultElevationMm(editingItem.defaultElevationMm);
       setFrontClearanceMm(editingItem.clearanceZones.frontMm ?? 0);
       setPrimaryColor(editingItem.primaryColor);
@@ -350,7 +376,6 @@ export function CreateCatalogItemModal() {
       setMarkedQuad(undefined);
       setDesiredStyle(editingItem.renderMode === 'photo_mapped' ? 'photo_mapped' : 'shape_3d');
       setActiveProposal(null);
-      setMarkCropPreviewUrl(null);
       setSavedItemIndices(new Set());
       setSceneSummary(null);
       setActiveQuad(null);
@@ -401,7 +426,6 @@ export function CreateCatalogItemModal() {
         setMarkedQuad(undefined);
         setDesiredStyle('photo_mapped');
         setActiveProposal(null);
-        setMarkCropPreviewUrl(null);
         setSavedItemIndices(new Set());
         setSceneSummary(null);
         setActiveQuad(null);
@@ -428,6 +452,10 @@ export function CreateCatalogItemModal() {
       setWidthMm(1600);
       setDepthMm(850);
       setHeightMm(800);
+      setDimensionSource(undefined);
+      setSpecSources(undefined);
+      setKnownDetails(createEmptyKnownDetails());
+      setShowMoreDetails(false);
       setDefaultElevationMm(0);
       setFrontClearanceMm(450);
       setPrimaryColor('#E4DDD2');
@@ -454,7 +482,6 @@ export function CreateCatalogItemModal() {
       setMarkedQuad(undefined);
       setDesiredStyle('photo_mapped');
       setActiveProposal(null);
-      setMarkCropPreviewUrl(null);
       setSavedItemIndices(new Set());
       setSceneSummary(null);
       setActiveQuad(null);
@@ -502,39 +529,6 @@ export function CreateCatalogItemModal() {
       cancelled = true;
     };
   }, [open, editingItem, prefill]);
-
-  useEffect(() => {
-    if (!open || photoStage !== 'mark' || !sourcePhotoUrl || !markedBBox) {
-      setMarkCropPreviewUrl(null);
-      return;
-    }
-
-    let cancelled = false;
-    const timer = window.setTimeout(async () => {
-      try {
-        let img =
-          loadedSourceImgRef.current?.url === sourcePhotoUrl
-            ? loadedSourceImgRef.current.img
-            : null;
-        if (!img) {
-          img = await loadHtmlImage(sourcePhotoUrl);
-          if (cancelled) return;
-          loadedSourceImgRef.current = { url: sourcePhotoUrl, img };
-        }
-        const cropped = await cropBBoxToPng(img, markedBBox, 0.02, 420);
-        if (!cancelled) {
-          setMarkCropPreviewUrl(cropped.dataUrl);
-        }
-      } catch {
-        if (!cancelled) setMarkCropPreviewUrl(null);
-      }
-    }, 75);
-
-    return () => {
-      cancelled = true;
-      window.clearTimeout(timer);
-    };
-  }, [open, photoStage, sourcePhotoUrl, markedBBox]);
 
   useEffect(() => {
     if (
@@ -727,9 +721,19 @@ export function CreateCatalogItemModal() {
           : sceneItem?.label,
         preferredMode: desiredStyle,
         hintText: overrideHint ?? (hintText.trim() || undefined),
+        ...knownDetailsToApiPayload(knownDetails),
       });
-      applyProposalToForm(prop, sourcePhotoUrl, Boolean(aiCleanedByIdx[targetIdx]));
+      applyProposalToForm(
+        {
+          ...prop,
+          brand: prop.brand ?? (knownDetails.brand.trim() || undefined),
+          productUrl: prop.productUrl ?? (knownDetails.productUrl.trim() || undefined),
+        },
+        sourcePhotoUrl,
+        Boolean(aiCleanedByIdx[targetIdx]),
+      );
       setPhotoStage('review');
+      setShowMoreDetails(false);
       pushToast(
         'success',
         `Extracted "${prop.name}" (${prop.widthMm / 10}×${prop.depthMm / 10}×${prop.heightMm / 10} cm).`,
@@ -774,14 +778,6 @@ export function CreateCatalogItemModal() {
       setRenderMode(compoundParts && compoundParts.length > 0 ? 'compound' : 'parametric');
       setPhotoTextureUrl(undefined);
     }
-  };
-
-  const handleRescanPhoto = async () => {
-    if (photoStage === 'review') {
-      await handleExtractMarkedItem(hintText.trim() || name);
-      return;
-    }
-    await handleRedetectScene();
   };
 
   const handleModelFileUpload = async (file: File) => {
@@ -876,6 +872,8 @@ export function CreateCatalogItemModal() {
         widthMm,
         depthMm,
         heightMm,
+        dimensionSource,
+        specSources,
         mountType,
         defaultElevationMm: mountType === 'wall' ? Math.max(0, defaultElevationMm || 1250) : 0,
         primaryColor,
@@ -1010,6 +1008,10 @@ export function CreateCatalogItemModal() {
     modelAsset,
   };
 
+  const isStep1 =
+    !editingItem &&
+    ((tab === 'photo' && photoStage !== 'review') || (tab === 'mesh3d' && !modelAsset));
+
   return (
     <div
       className="fixed inset-0 z-50 flex items-center justify-center bg-[#18181B]/30 p-2 sm:p-3 backdrop-blur-[1.5px]"
@@ -1018,36 +1020,62 @@ export function CreateCatalogItemModal() {
       <div
         role="dialog"
         aria-modal="true"
-        aria-label={editingItem ? 'Edit Catalog Item' : 'Create Catalog Item'}
+        aria-label={editingItem ? 'Edit Catalog Item' : 'Add Catalog Item'}
         onClick={(e) => e.stopPropagation()}
-        className="flex max-h-[92vh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl border border-[#E5E2DC] bg-[#FFFFFF]"
+        className={`flex max-h-[92vh] w-full flex-col overflow-hidden rounded-2xl border border-[#E5E2DC] bg-[#FFFFFF] ${
+          isStep1 ? 'max-w-2xl' : 'max-w-4xl'
+        }`}
         style={{ boxShadow: 'var(--shadow-modal)' }}
       >
         {/* Modal Header */}
-        <div className="flex items-center justify-between border-b border-[#E5E2DC] px-3.5 py-3 sm:px-5 sm:py-3.5">
+        <div className="flex items-center justify-between border-b border-[#E5E2DC] px-4 py-3 sm:px-5 sm:py-3.5">
           <div className="flex min-w-0 items-center gap-2.5">
             <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[#E5E2DC] bg-[#F7F6F3] text-[#18181B]">
               <Sparkles className="h-4 w-4" />
             </div>
             <div className="min-w-0">
-              <h2 className="truncate text-[14.5px] font-semibold tracking-[-0.01em] text-[#18181B] sm:text-[15.5px]">
-                {editingItem ? 'Edit Catalog Item' : 'Quick Item Studio'}
-              </h2>
+              <div className="flex items-center gap-2">
+                <h2 className="truncate text-[14.5px] font-semibold tracking-[-0.01em] text-[#18181B] sm:text-[15.5px]">
+                  {editingItem ? 'Edit Catalog Item' : 'Add Catalog Item'}
+                </h2>
+                {!editingItem && (
+                  <span className="rounded-full bg-[#F7F6F3] px-2 py-0.5 text-[10.5px] font-medium text-[#57534E]">
+                    {isStep1 ? 'Step 1 of 2' : 'Step 2 of 2'}
+                  </span>
+                )}
+              </div>
               <p className="hidden text-[11.5px] text-[#57534E] sm:block">
-                Turn photos, specifications, or 3D meshes into millimeter-exact furniture
+                {editingItem
+                  ? 'Review dimensions, finish, and placement details'
+                  : isStep1
+                    ? tab === 'mesh3d'
+                      ? 'Import a .glb or .obj 3D model'
+                      : sourcePhotoUrl
+                        ? 'Select the item in the photo and build its 3D model'
+                        : 'Upload a photo to build a millimeter-accurate 3D item'
+                    : 'Review the 3D preview and essential details before saving'}
               </p>
             </div>
           </div>
 
           <div className="flex shrink-0 items-center gap-2">
-            <span className="font-mono-num hidden items-center gap-1.5 rounded-full border border-[#E5E2DC] bg-[#F7F6F3] px-2.5 py-0.5 text-[10.5px] font-medium text-[#57534E] sm:inline-flex">
-              <span
-                className={`h-1.5 w-1.5 rounded-full ${
-                  aiStatus?.geminiConfigured ? 'bg-[#1E7F5C]' : 'bg-[#B45309]'
-                }`}
-              />
-              {aiStatus?.geminiConfigured ? 'GEMINI_VISION_READY' : 'OFFLINE_MOCK_READY'}
-            </span>
+            {!editingItem && !isStep1 && (
+              <button
+                type="button"
+                onClick={() => {
+                  if (tab === 'photo' && sourcePhotoUrl) {
+                    setPhotoStage('mark');
+                  } else {
+                    setTab('photo');
+                    setPhotoStage(sourcePhotoUrl ? 'mark' : 'upload');
+                  }
+                }}
+                className="inline-flex items-center gap-1 rounded-md border border-[#E5E2DC] bg-[#F7F6F3] px-2.5 py-1 text-[11px] font-medium text-[#2F5FD0] hover:border-[#2F5FD0]"
+              >
+                <ArrowLeft className="h-3 w-3" />
+                {tab === 'photo' && sourcePhotoUrl ? 'Back to Photo' : 'Start from Photo'}
+              </button>
+            )}
             <button
               type="button"
               onClick={closeCreateCatalogModal}
@@ -1059,102 +1087,38 @@ export function CreateCatalogItemModal() {
           </div>
         </div>
 
-        {/* Studio Mode Tabs */}
-        <div className="flex items-center justify-between overflow-x-auto border-b border-[#E5E2DC] bg-[#F7F6F3]/60 px-3 py-2 sm:px-5">
-          <div className="flex items-center gap-1 rounded-lg bg-[#EFECE6] p-0.5">
-            <button
-              type="button"
-              onClick={() => setTab('photo')}
-              className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1 text-[12px] font-medium transition-all ${
-                tab === 'photo'
-                  ? 'bg-[#FFFFFF] text-[#18181B] shadow-xs'
-                  : 'text-[#57534E] hover:text-[#18181B]'
-              }`}
-            >
-              <Sparkles className="h-3.5 w-3.5" />
-              From Photo / Spec
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setTab('dimensions');
-                if (renderMode === 'mesh_glb') setRenderMode('parametric');
-              }}
-              className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1 text-[12px] font-medium transition-all ${
-                tab === 'dimensions'
-                  ? 'bg-[#FFFFFF] text-[#18181B] shadow-xs'
-                  : 'text-[#57534E] hover:text-[#18181B]'
-              }`}
-            >
-              <Ruler className="h-3.5 w-3.5" />
-              From Dimensions
-            </button>
-            <button
-              type="button"
-              onClick={() => setTab('mesh3d')}
-              className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1 text-[12px] font-medium transition-all ${
-                tab === 'mesh3d'
-                  ? 'bg-[#FFFFFF] text-[#18181B] shadow-xs'
-                  : 'text-[#57534E] hover:text-[#18181B]'
-              }`}
-            >
-              <Box className="h-3.5 w-3.5" />
-              3D Mesh (.glb / AI)
-            </button>
-          </div>
-          {proposalMeta && (
-            <span className="font-mono-num hidden text-[11px] font-medium text-[#1E7F5C] sm:inline">
-              Extracted in {proposalMeta.extractedInMs} ms · {proposalMeta.confidencePct}% conf
-            </span>
-          )}
-        </div>
-
         {/* Body */}
         <form onSubmit={(e) => void handleSubmit(e, 'place')} className="flex flex-1 flex-col overflow-y-auto">
-          <div className="grid flex-1 grid-cols-1 gap-5 p-5 md:grid-cols-12">
-            {/* Left Column: Inputs & Controls */}
-            <div className="space-y-3.5 md:col-span-7">
-              {tab === 'photo' && (
-                <div className="space-y-2.5 rounded-xl border border-[#E5E2DC] bg-[#F7F6F3]/65 p-3">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="text-[11px] font-semibold tracking-[0.06em] text-[#57534E] uppercase">
-                      {photoStage === 'mark'
-                        ? 'Step 1 · Mark Item & Choose 3D Style'
-                        : photoStage === 'review'
-                          ? 'Step 2 · Focused Review & Crop'
-                          : 'Source Photo / Spec Sheet'}
-                    </span>
-                    {photoStage === 'review' && sourcePhotoUrl ? (
-                      <button
-                        type="button"
-                        onClick={() => setPhotoStage('mark')}
-                        className="inline-flex items-center gap-1 rounded border border-[#E5E2DC] bg-[#FFFFFF] px-2 py-0.5 text-[10.5px] font-medium text-[#2F5FD0] hover:border-[#2F5FD0]"
-                      >
-                        <ArrowLeft className="h-3 w-3" /> Mark Another Item
-                      </button>
-                    ) : (
-                      sceneSummary && (
-                        <span className="truncate text-[10.5px] font-medium text-[#57534E]">
-                          {sceneSummary}
-                        </span>
-                      )
-                    )}
-                  </div>
-
-                  <div className="flex items-center gap-3">
-                    <label className="flex flex-1 cursor-pointer items-center justify-center gap-2 rounded-lg border border-dashed border-[#D4D0C7] bg-[#FFFFFF] px-3 py-2 text-[12px] font-medium text-[#18181B] transition-colors hover:border-[#2F5FD0]">
-                      {detecting || extracting ? (
-                        <Loader2 className="h-4 w-4 animate-spin text-[#2F5FD0]" />
-                      ) : (
-                        <ImagePlus className="h-4 w-4 text-[#57534E]" />
-                      )}
-                      <span>
-                        {detecting
-                          ? 'Detecting items…'
-                          : sourcePhotoUrl
-                            ? 'Replace Photo / Screenshot'
-                            : 'Upload Store or Phone Photo'}
-                      </span>
+          {isStep1 ? (
+            /* ── STEP 1: Single-Focus Start / Extract View ── */
+            <div className="flex flex-1 flex-col gap-4 p-5">
+              {tab === 'photo' ? (
+                !sourcePhotoUrl ? (
+                  <div className="space-y-4">
+                    <label
+                      onDragOver={(e) => e.preventDefault()}
+                      onDrop={(e) => {
+                        e.preventDefault();
+                        const f = e.dataTransfer.files?.[0];
+                        if (f) void handlePhotoUpload(f, f.name);
+                      }}
+                      className="flex min-h-[220px] cursor-pointer flex-col items-center justify-center gap-3 rounded-2xl border-2 border-dashed border-[#D4D0C7] bg-[#F7F6F3]/75 px-6 py-10 text-center transition-colors hover:border-[#2F5FD0] hover:bg-[#EDF2FA]/30"
+                    >
+                      <div className="flex h-12 w-12 items-center justify-center rounded-xl border border-[#E5E2DC] bg-[#FFFFFF] text-[#18181B] shadow-xs">
+                        {detecting || extracting ? (
+                          <Loader2 className="h-5 w-5 animate-spin text-[#2F5FD0]" />
+                        ) : (
+                          <ImagePlus className="h-5 w-5 text-[#2F5FD0]" />
+                        )}
+                      </div>
+                      <div className="space-y-1">
+                        <div className="text-[14px] font-semibold text-[#18181B]">
+                          {detecting ? 'Detecting items in photo…' : 'Drop or upload a photo'}
+                        </div>
+                        <p className="text-[12px] text-[#57534E]">
+                          Store screenshot, room photo, or spec sheet (PNG, JPG, WebP)
+                        </p>
+                      </div>
                       <input
                         type="file"
                         accept="image/png,image/jpeg,image/webp"
@@ -1166,35 +1130,63 @@ export function CreateCatalogItemModal() {
                         }}
                       />
                     </label>
-                  </div>
 
-                  <div className="flex gap-1.5">
-                    <input
-                      type="text"
-                      value={hintText}
-                      onChange={(e) => setHintText(e.target.value)}
-                      placeholder="Optional hint or dimensions (e.g. 'Oak sideboard 180×45×78 cm')"
-                      className="min-w-0 flex-1 rounded-lg border border-[#E5E2DC] bg-[#FFFFFF] px-2.5 py-1 text-[12px] text-[#18181B]"
-                    />
-                    <button
-                      type="button"
-                      disabled={detecting || extracting || !sourcePhotoUrl}
-                      onClick={() => void handleRescanPhoto()}
-                      className="shrink-0 rounded-lg border border-[#E5E2DC] bg-[#FFFFFF] px-2.5 py-1 text-[11.5px] font-medium text-[#2F5FD0] hover:border-[#2F5FD0] disabled:opacity-45"
-                    >
-                      {detecting
-                        ? 'Detecting…'
-                        : extracting
-                          ? 'Scanning…'
-                          : photoStage === 'mark'
-                            ? 'Re-detect'
-                            : 'Scan'}
-                    </button>
+                    <div className="flex flex-wrap items-center justify-center gap-4 text-[12px] text-[#57534E]">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setTab('dimensions');
+                          if (renderMode === 'mesh_glb') setRenderMode('parametric');
+                        }}
+                        className="inline-flex items-center gap-1.5 font-medium text-[#57534E] underline-offset-4 hover:text-[#18181B] hover:underline"
+                      >
+                        <Ruler className="h-3.5 w-3.5" />
+                        Create from dimensions
+                      </button>
+                      <span className="text-[#D4D0C7]">·</span>
+                      <button
+                        type="button"
+                        onClick={() => setTab('mesh3d')}
+                        className="inline-flex items-center gap-1.5 font-medium text-[#57534E] underline-offset-4 hover:text-[#18181B] hover:underline"
+                      >
+                        <Box className="h-3.5 w-3.5" />
+                        Import .glb / .obj
+                      </button>
+                    </div>
                   </div>
+                ) : (
+                  <div className="space-y-3.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-[12px] font-medium text-[#57534E]">
+                        {sceneSummary || 'Select or adjust the box around your item'}
+                      </span>
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          disabled={detecting || extracting}
+                          onClick={() => void handleRedetectScene()}
+                          className="rounded-md border border-[#E5E2DC] bg-[#FFFFFF] px-2.5 py-1 text-[11px] font-medium text-[#57534E] hover:border-[#2F5FD0] hover:text-[#2F5FD0] disabled:opacity-45"
+                        >
+                          {detecting ? 'Detecting…' : 'Re-detect'}
+                        </button>
+                        <label className="cursor-pointer rounded-md border border-[#E5E2DC] bg-[#FFFFFF] px-2.5 py-1 text-[11px] font-medium text-[#57534E] hover:border-[#2F5FD0] hover:text-[#2F5FD0]">
+                          Replace photo
+                          <input
+                            type="file"
+                            accept="image/png,image/jpeg,image/webp"
+                            className="hidden"
+                            onChange={(e) => {
+                              const f = e.target.files?.[0];
+                              if (f) void handlePhotoUpload(f, f.name);
+                              e.target.value = '';
+                            }}
+                          />
+                        </label>
+                      </div>
+                    </div>
 
-                  {sourcePhotoUrl && (
                     <PhotoRegionSelector
-                      stage={photoStage === 'mark' ? 'mark' : 'review'}
+                      stage="mark"
                       photoUrl={sourcePhotoUrl}
                       items={detectedSceneItems}
                       selectedIndex={selectedItemIdx}
@@ -1204,11 +1196,6 @@ export function CreateCatalogItemModal() {
                         const chosen = detectedSceneItems[idx];
                         if (chosen) {
                           applyDetectedSelection(chosen, idx);
-                          if (photoStage === 'review') {
-                            setActiveProposal(null);
-                            setProposalMeta(null);
-                            setPhotoStage('mark');
-                          }
                         }
                       }}
                       markedBBox={markedBBox}
@@ -1217,215 +1204,107 @@ export function CreateCatalogItemModal() {
                         setIsCustomMark(isCustom);
                         setMarkedQuad(undefined);
                       }}
-                      showQuadHandles={renderMode === 'photo_mapped'}
+                      showQuadHandles={false}
                       activeQuad={activeQuad}
-                      activeBBox={
-                        activeProposal?.bboxNorm ??
-                        markedBBox ??
-                        (activeQuad ? bboxFromQuadNorm(activeQuad) : undefined)
-                      }
-                      onChangeQuad={(next) => {
-                        setActiveQuad(next);
-                        setExtractionMode('quad');
-                      }}
-                      onResetQuad={() => {
-                        setActiveQuad(
-                          defaultQuadForProposal(activeProposal, markedBBox) ??
-                            quadFromBBoxNorm({ xMin: 0.08, yMin: 0.08, xMax: 0.92, yMax: 0.92 }),
-                        );
-                        setExtractionMode('quad');
-                      }}
-                      onUseFullImage={() => {
-                        setActiveQuad([
-                          { x: 0, y: 0 },
-                          { x: 1, y: 0 },
-                          { x: 1, y: 1 },
-                          { x: 0, y: 1 },
-                        ]);
-                        setExtractionMode('quad');
-                      }}
-                      isOccluded={activeProposal?.isOccluded ?? selectedSceneItem?.isOccluded}
-                      occlusionNote={activeProposal?.occlusionNote ?? selectedSceneItem?.occlusionNote}
+                      activeBBox={markedBBox}
+                      onChangeQuad={setActiveQuad}
+                      onResetQuad={() => {}}
+                      onUseFullImage={() => {}}
+                      isOccluded={selectedSceneItem?.isOccluded}
+                      occlusionNote={selectedSceneItem?.occlusionNote}
                       extractionMode={extractionMode}
                       cleaningImage={cleaningImage}
                       hasAiCleanResult={Boolean(activeAiClean)}
-                      canRunAiClean={Boolean(sourcePhotoUrl)}
+                      canRunAiClean={false}
                       aiCleanError={aiCleanError}
-                      onTriggerAiClean={() => {
-                        const targetBBox = activeProposal?.bboxNorm ?? markedBBox;
-                        const targetOcclusion =
-                          activeProposal?.occlusionNote ?? selectedSceneItem?.occlusionNote;
-                        const fallbackItem: VisionItemProposal = activeProposal ?? {
-                          name: name.trim() || 'Extracted Furniture',
-                          category,
-                          recommendedMode: renderMode === 'photo_mapped' ? 'photo_mapped' : 'parametric',
-                          recipe,
-                          mountType,
-                          widthMm,
-                          depthMm,
-                          heightMm,
-                          defaultElevationMm,
-                          primaryColor,
-                          accentColor,
-                          currency,
-                          clearanceZones: {},
-                          compoundParts: [],
-                          bboxNorm: targetBBox,
-                          isOccluded: Boolean(selectedSceneItem?.isOccluded),
-                          occlusionNote: targetOcclusion,
-                          confidencePct: 85,
-                          dimensionAnchorsFound: 0,
-                          reasoning: '',
-                          provider: 'mock',
-                          extractedInMs: 1,
-                        };
-                        void runAiCleanExtract(aiKeyIdx, fallbackItem, sourcePhotoUrl);
-                      }}
+                      onTriggerAiClean={() => {}}
                       onSelectExtractionMode={setExtractionMode}
                     />
-                  )}
 
-                  {sourcePhotoUrl && (
-                    <div className="space-y-2 rounded-lg border border-[#E5E2DC] bg-[#FFFFFF] p-2.5">
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <span className="text-[11px] font-semibold text-[#57534E]">3D Style</span>
-                        <div className="inline-flex rounded-lg bg-[#EFECE6] p-0.5">
-                          <button
-                            type="button"
-                            onClick={() => handleStyleSwitch('photo_mapped')}
-                            className={`rounded-md px-2.5 py-1 text-[11px] font-medium transition-colors ${
-                              desiredStyle === 'photo_mapped'
-                                ? 'bg-[#FFFFFF] text-[#18181B] shadow-xs'
-                                : 'text-[#57534E] hover:text-[#18181B]'
-                            }`}
-                          >
-                            Photo-Textured 3D
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => handleStyleSwitch('shape_3d')}
-                            className={`rounded-md px-2.5 py-1 text-[11px] font-medium transition-colors ${
-                              desiredStyle === 'shape_3d'
-                                ? 'bg-[#FFFFFF] text-[#18181B] shadow-xs'
-                                : 'text-[#57534E] hover:text-[#18181B]'
-                            }`}
-                          >
-                            3D Shape Only
-                          </button>
-                        </div>
-                      </div>
+                    <KnownDetailsSection
+                      value={knownDetails}
+                      onChange={setKnownDetails}
+                      compact
+                    />
 
-                      {photoStage === 'mark' && (
-                        <button
-                          type="button"
-                          disabled={extracting || detecting || !markedBBox}
-                          onClick={() => void handleExtractMarkedItem()}
-                          className="flex w-full items-center justify-center gap-2 rounded-lg bg-[#1C1917] px-3 py-2 text-[12px] font-semibold text-white transition-colors hover:bg-[#2F5FD0] disabled:opacity-50"
-                        >
-                          {extracting ? (
-                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                          ) : (
-                            <Sparkles className="h-3.5 w-3.5 text-[#FBBF24]" />
-                          )}
-                          {extracting ? 'Extracting Selected Item…' : 'Extract Selected Item'}
-                        </button>
-                      )}
-                    </div>
-                  )}
-
-                  {aiStatus && !aiStatus.geminiConfigured && (
-                    <p className="text-[11px] leading-snug text-[#57534E]">
-                      Uploaded images apply directly as real textures for <code>rug</code>, <code>wall_art</code>, and <code>mirror</code> recipes offline; add <code>GEMINI_API_KEY</code> in <code>.env</code> for live AI extraction from any furniture photo.
-                    </p>
-                  )}
-                </div>
-              )}
-
-              {tab === 'mesh3d' && (
-                <div className="space-y-3 rounded-xl border border-[#E5E2DC] bg-[#F7F6F3]/65 p-3">
-                  <div className="flex items-center justify-between">
-                    <span className="text-[11px] font-semibold tracking-[0.06em] text-[#57534E] uppercase">
-                      Mesh Source &amp; Exact Scaling
-                    </span>
-                    <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg bg-[#1C1917] px-2.5 py-1 text-[11.5px] font-medium text-white hover:bg-[#2F2A27]">
-                      {uploadingModel ? (
-                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    <button
+                      type="button"
+                      disabled={extracting || detecting || !markedBBox}
+                      onClick={() => void handleExtractMarkedItem()}
+                      className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#1C1917] px-4 py-2.5 text-[13px] font-semibold text-white transition-colors hover:bg-[#2F5FD0] disabled:opacity-50"
+                    >
+                      {extracting ? (
+                        <Loader2 className="h-4 w-4 animate-spin" />
                       ) : (
-                        <Upload className="h-3.5 w-3.5" />
+                        <Sparkles className="h-4 w-4 text-[#FBBF24]" />
                       )}
-                      <span>Upload .glb / .obj</span>
-                      <input
-                        type="file"
-                        accept=".glb,.obj,model/gltf-binary"
-                        className="hidden"
-                        onChange={(e) => {
-                          const f = e.target.files?.[0];
-                          if (f) void handleModelFileUpload(f);
-                          e.target.value = '';
-                        }}
-                      />
-                    </label>
+                      {extracting ? 'Building 3D Item…' : 'Build 3D Item'}
+                    </button>
                   </div>
-
-                  {modelAsset ? (
-                    <div className="space-y-2 rounded-lg border border-[#E5E2DC] bg-[#FFFFFF] p-2.5">
-                      <div className="flex items-center justify-between text-[12px]">
-                        <span className="truncate font-semibold text-[#18181B]">
-                          {modelAsset.originalFileName}
-                        </span>
-                        <span className="font-mono-num shrink-0 rounded bg-[#1E7F5C]/12 px-2 py-0.5 text-[10.5px] font-semibold text-[#1E7F5C]">
-                          Ready · {(modelAsset.triangleCount ?? 0).toLocaleString()} tris
-                        </span>
-                      </div>
-
-                      <div className="grid grid-cols-2 gap-1.5 pt-1">
-                        {(['lock_aspect', 'exact_box'] as MeshScaleMode[]).map((mode) => (
-                          <button
-                            key={mode}
-                            type="button"
-                            onClick={() => setModelAsset({ ...modelAsset, scaleMode: mode })}
-                            className={`rounded-md py-1 text-[11.5px] font-medium transition-colors ${
-                              modelAsset.scaleMode === mode
-                                ? 'bg-[#1C1917] text-white'
-                                : 'border border-[#E5E2DC] bg-[#F7F6F3] text-[#57534E]'
-                            }`}
-                          >
-                            {mode === 'lock_aspect' ? 'Lock Aspect Ratio' : 'Exact 3-Axis Fit'}
-                          </button>
-                        ))}
-                      </div>
-
-                      <div className="space-y-1 border-t border-[#E5E2DC]/60 pt-2 text-[11px] text-[#1E7F5C]">
-                        <div className="flex items-center justify-between font-semibold">
-                          <span>Normalization Checks</span>
-                          <span className="rounded bg-[#1E7F5C]/12 px-1.5 py-0.5 text-[10px]">
-                            3/3 Passed
-                          </span>
-                        </div>
-                        <div className="flex items-center gap-1.5 text-[#57534E]">
-                          <Check className="h-3 w-3 text-[#1E7F5C]" /> Bottom grounded to Y = 0 cm
-                        </div>
-                        <div className="flex items-center gap-1.5 text-[#57534E]">
-                          <Check className="h-3 w-3 text-[#1E7F5C]" /> Centered on X/Z pivot ({modelAsset.frontYawDeg}° yaw)
-                        </div>
-                        {meshWarnings.map((w, idx) => (
-                          <div key={idx} className="text-[#B45309]">
-                            ⚠ {w}
-                          </div>
-                        ))}
-                      </div>
+                )
+              ) : (
+                /* Import .glb / .obj focused start view */
+                <div className="space-y-4">
+                  <label className="flex min-h-[220px] cursor-pointer flex-col items-center justify-center gap-3 rounded-2xl border-2 border-dashed border-[#D4D0C7] bg-[#F7F6F3]/75 px-6 py-10 text-center transition-colors hover:border-[#2F5FD0] hover:bg-[#EDF2FA]/30">
+                    <div className="flex h-12 w-12 items-center justify-center rounded-xl border border-[#E5E2DC] bg-[#FFFFFF] text-[#18181B] shadow-xs">
+                      {uploadingModel ? (
+                        <Loader2 className="h-5 w-5 animate-spin text-[#2F5FD0]" />
+                      ) : (
+                        <Upload className="h-5 w-5 text-[#2F5FD0]" />
+                      )}
                     </div>
-                  ) : (
-                    <div className="rounded-lg border border-dashed border-[#D4D0C7] bg-[#FFFFFF] p-3 text-[12px] text-[#57534E]">
-                      Upload a <code>.glb</code> or <code>.obj</code> model above to orient &amp; scale it in the Turntable, or upload a photo in <strong>From Photo / Spec</strong> and enable async HD 3D mesh generation.
+                    <div className="space-y-1">
+                      <div className="text-[14px] font-semibold text-[#18181B]">
+                        {uploadingModel ? 'Inspecting 3D mesh…' : 'Upload a .glb or .obj model'}
+                      </div>
+                      <p className="text-[12px] text-[#57534E]">
+                        Automatically grounded to Y = 0 and centered on X/Z
+                      </p>
                     </div>
-                  )}
+                    <input
+                      type="file"
+                      accept=".glb,.obj,model/gltf-binary"
+                      className="hidden"
+                      onChange={(e) => {
+                        const f = e.target.files?.[0];
+                        if (f) void handleModelFileUpload(f);
+                        e.target.value = '';
+                      }}
+                    />
+                  </label>
+
+                  <div className="flex flex-wrap items-center justify-center gap-4 text-[12px] text-[#57534E]">
+                    <button
+                      type="button"
+                      onClick={() => setTab('photo')}
+                      className="inline-flex items-center gap-1.5 font-medium text-[#57534E] underline-offset-4 hover:text-[#18181B] hover:underline"
+                    >
+                      <Sparkles className="h-3.5 w-3.5" />
+                      Start from a photo
+                    </button>
+                    <span className="text-[#D4D0C7]">·</span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setTab('dimensions');
+                        if (renderMode === 'mesh_glb') setRenderMode('parametric');
+                      }}
+                      className="inline-flex items-center gap-1.5 font-medium text-[#57534E] underline-offset-4 hover:text-[#18181B] hover:underline"
+                    >
+                      <Ruler className="h-3.5 w-3.5" />
+                      Create from dimensions
+                    </button>
+                  </div>
                 </div>
               )}
-
-              {/* Common Identity & Dimensions */}
-              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-                <div className="sm:col-span-2">
+            </div>
+          ) : (
+            /* ── STEP 2: Review & Save (2 Columns: 5 Essentials + Live 3D Preview) ── */
+            <div className="grid flex-1 grid-cols-1 gap-5 p-5 md:grid-cols-12">
+              {/* Left Column: 5 Essentials + Collapsed More Details */}
+              <div className="space-y-4 md:col-span-7">
+                {/* 1. Name */}
+                <div>
                   <label className="mb-1 block text-[11.5px] font-medium text-[#57534E]">
                     Item Name
                   </label>
@@ -1439,690 +1318,945 @@ export function CreateCatalogItemModal() {
                   />
                 </div>
 
-                <div>
-                  <label className="mb-1 block text-[11.5px] font-medium text-[#57534E]">
-                    Category
-                  </label>
-                  <select
-                    value={category}
-                    onChange={(e) => {
-                      const nextCat = e.target.value as CatalogCategory;
-                      const hasGlow = Boolean(compoundParts?.some((p) => p.role === 'glow'));
-                      if (nextCat !== 'lighting' && (itemLight || hasGlow)) {
-                        const ok = window.confirm(
-                          'Changing category away from lighting will remove this item’s light source and glow parts. Continue?',
-                        );
-                        if (!ok) return;
-                        setItemLight(undefined);
-                        if (hasGlow && compoundParts) {
-                          setCompoundParts(
-                            compoundParts.map((p) =>
-                              p.role === 'glow' ? { ...p, role: undefined } : p,
-                            ),
-                          );
-                        }
-                      }
-                      setCategory(nextCat);
-                    }}
-                    className="w-full rounded-lg border border-[#E5E2DC] bg-[#F7F6F3] px-2.5 py-1.5 text-[12.5px] font-medium capitalize text-[#18181B]"
-                  >
-                    {CatalogCategorySchema.options.map((c) => (
-                      <option key={c} value={c}>
-                        {c}
-                      </option>
-                    ))}
-                  </select>
+                {/* 2. W × D × H compact 3-column row with provenance badges */}
+                <div className="space-y-1.5 rounded-xl border border-[#E5E2DC] bg-[#F7F6F3]/60 p-3">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[11px] font-semibold tracking-[0.06em] text-[#57534E] uppercase">
+                      Dimensions
+                    </span>
+                    {specSources?.[0] && (
+                      <a
+                        href={specSources[0]}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="text-[10.5px] font-medium text-[#2F5FD0] hover:underline"
+                      >
+                        Source spec ↗
+                      </a>
+                    )}
+                  </div>
+                  <div className="grid grid-cols-3 gap-2">
+                    <div className="space-y-1">
+                      <LengthInput
+                        label="Width"
+                        valueMm={widthMm}
+                        unitSystem={unitSystem}
+                        minMm={100}
+                        maxMm={6000}
+                        stepMm={10}
+                        onChangeMm={(v) => {
+                          setWidthMm(v);
+                          setDimensionSource((prev) => ({ ...prev, widthMm: 'measured' }));
+                        }}
+                      />
+                      {dimensionSource?.widthMm && (
+                        <div className="flex justify-end">
+                          <DimensionProvenanceBadge
+                            source={dimensionSource.widthMm}
+                            specUrl={specSources?.[0]}
+                          />
+                        </div>
+                      )}
+                    </div>
+                    <div className="space-y-1">
+                      <LengthInput
+                        label="Depth"
+                        valueMm={depthMm}
+                        unitSystem={unitSystem}
+                        minMm={20}
+                        maxMm={4000}
+                        stepMm={10}
+                        onChangeMm={(v) => {
+                          setDepthMm(v);
+                          setDimensionSource((prev) => ({ ...prev, depthMm: 'measured' }));
+                        }}
+                      />
+                      {dimensionSource?.depthMm && (
+                        <div className="flex justify-end">
+                          <DimensionProvenanceBadge
+                            source={dimensionSource.depthMm}
+                            specUrl={specSources?.[0]}
+                          />
+                        </div>
+                      )}
+                    </div>
+                    <div className="space-y-1">
+                      <LengthInput
+                        label="Height"
+                        valueMm={heightMm}
+                        unitSystem={unitSystem}
+                        minMm={15}
+                        maxMm={3500}
+                        stepMm={10}
+                        onChangeMm={(v) => {
+                          setHeightMm(v);
+                          setDimensionSource((prev) => ({ ...prev, heightMm: 'measured' }));
+                        }}
+                      />
+                      {dimensionSource?.heightMm && (
+                        <div className="flex justify-end">
+                          <DimensionProvenanceBadge
+                            source={dimensionSource.heightMm}
+                            specUrl={specSources?.[0]}
+                          />
+                        </div>
+                      )}
+                    </div>
+                  </div>
                 </div>
 
-                {category === 'lighting' && (
-                  <div className="col-span-2 space-y-2 rounded-lg border border-[#E5E2DC] bg-[#F7F6F3]/80 p-2.5">
-                    <div className="flex items-center justify-between">
-                      <span className="text-[11px] font-semibold uppercase tracking-wide text-[#57534E]">
-                        Light Source
-                      </span>
+                {/* 3. Category & 4. Ownership */}
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <div>
+                    <label className="mb-1 block text-[11.5px] font-medium text-[#57534E]">
+                      Category
+                    </label>
+                    <select
+                      value={category}
+                      onChange={(e) => {
+                        const nextCat = e.target.value as CatalogCategory;
+                        const hasGlow = Boolean(compoundParts?.some((p) => p.role === 'glow'));
+                        if (nextCat !== 'lighting' && (itemLight || hasGlow)) {
+                          const ok = window.confirm(
+                            'Changing category away from lighting will remove this item’s light source and glow parts. Continue?',
+                          );
+                          if (!ok) return;
+                          setItemLight(undefined);
+                          if (hasGlow && compoundParts) {
+                            setCompoundParts(
+                              compoundParts.map((p) =>
+                                p.role === 'glow' ? { ...p, role: undefined } : p,
+                              ),
+                            );
+                          }
+                        }
+                        setCategory(nextCat);
+                      }}
+                      className="w-full rounded-lg border border-[#E5E2DC] bg-[#F7F6F3] px-2.5 py-1.5 text-[12.5px] font-medium capitalize text-[#18181B]"
+                    >
+                      {CatalogCategorySchema.options.map((c) => (
+                        <option key={c} value={c}>
+                          {c}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="mb-1 block text-[11.5px] font-medium text-[#57534E]">
+                      Ownership
+                    </label>
+                    <div className="grid grid-cols-2 gap-1 rounded-lg bg-[#EFECE6] p-0.5 text-[12px]">
                       <button
                         type="button"
-                        onClick={() => {
-                          if (itemLight) {
-                            setItemLight(undefined);
-                          } else {
-                            setItemLight({
-                              kind: 'point',
-                              offsetMm: { x: 0, y: Math.round(heightMm * 0.65), z: 0 },
-                              lumens: 400,
-                              kelvin: 2700,
-                              beamAngleDeg: 60,
-                              aimPitchDeg: -90,
-                            });
-                          }
-                        }}
-                        className={`rounded-md px-2 py-0.5 text-[11px] font-semibold ${
-                          itemLight
-                            ? 'border border-[#C83232]/25 bg-[#C83232]/8 text-[#C83232]'
-                            : 'bg-[#1C1917] text-white'
+                        onClick={() => setOwnership('owned')}
+                        className={`rounded-md py-1.5 font-semibold transition-colors ${
+                          ownership === 'owned'
+                            ? 'bg-[#FFFFFF] text-[#1E7F5C] shadow-xs'
+                            : 'text-[#57534E] hover:text-[#18181B]'
                         }`}
                       >
-                        {itemLight ? 'Remove Light' : '+ Add Light'}
+                        Owned
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setOwnership('to_buy')}
+                        className={`rounded-md py-1.5 font-semibold transition-colors ${
+                          ownership === 'to_buy'
+                            ? 'bg-[#FFFFFF] text-[#2F5FD0] shadow-xs'
+                            : 'text-[#57534E] hover:text-[#18181B]'
+                        }`}
+                      >
+                        Plan to Buy
                       </button>
                     </div>
-                    {itemLight && (
-                      <div className="grid grid-cols-3 gap-2 text-[11px]">
-                        <label className="flex flex-col gap-0.5">
-                          <span className="text-[#57534E]">Kind</span>
+                  </div>
+                </div>
+
+                {/* Price + Currency ONLY when Plan to Buy is selected */}
+                {ownership === 'to_buy' && (
+                  <div className="grid grid-cols-2 gap-2.5">
+                    <div>
+                      <label className="mb-1 block text-[11.5px] font-medium text-[#57534E]">
+                        Price
+                      </label>
+                      <input
+                        type="number"
+                        min="0"
+                        step="1"
+                        value={priceStr}
+                        onChange={(e) => setPriceStr(e.target.value)}
+                        placeholder="Optional"
+                        className="font-mono-num w-full rounded-lg border border-[#E5E2DC] bg-[#F7F6F3] px-2.5 py-1.5 text-[12.5px] text-[#18181B]"
+                      />
+                    </div>
+                    <div>
+                      <label className="mb-1 block text-[11.5px] font-medium text-[#57534E]">
+                        Currency
+                      </label>
+                      <select
+                        value={currency}
+                        onChange={(e) => setCurrency(e.target.value as CurrencyCode)}
+                        className="w-full rounded-lg border border-[#E5E2DC] bg-[#F7F6F3] px-2.5 py-1.5 text-[12.5px] text-[#18181B]"
+                      >
+                        <option value="EUR">EUR (€)</option>
+                        <option value="USD">USD ($)</option>
+                        <option value="GBP">GBP (£)</option>
+                        <option value="ILS">ILS (₪)</option>
+                      </select>
+                    </div>
+                  </div>
+                )}
+
+                {/* 5. Collapsed "More details" Accordion */}
+                <div className="rounded-xl border border-[#E5E2DC] bg-[#F7F6F3]/60">
+                  <button
+                    type="button"
+                    onClick={() => setShowMoreDetails((prev) => !prev)}
+                    className="flex w-full items-center justify-between px-3.5 py-2.5 text-left text-[12px] font-semibold text-[#18181B] hover:bg-[#EFECE6]/60"
+                  >
+                    <span className="inline-flex items-center gap-1.5">
+                      {showMoreDetails ? (
+                        <ChevronDown className="h-3.5 w-3.5 text-[#57534E]" />
+                      ) : (
+                        <ChevronRight className="h-3.5 w-3.5 text-[#57534E]" />
+                      )}
+                      More details
+                    </span>
+                    <span className="text-[11px] font-normal text-[#8C877E]">
+                      Placement, finish, brand, 3D options{category === 'lighting' ? ', light' : ''}
+                    </span>
+                  </button>
+
+                  {showMoreDetails && (
+                    <div className="space-y-3.5 border-t border-[#E5E2DC] p-3.5">
+                      {/* Placement: Mount type, elevation, front clearance */}
+                      <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                        <div>
+                          <label className="mb-1 block text-[11px] font-medium text-[#57534E]">
+                            Mount Type
+                          </label>
                           <select
-                            value={itemLight.kind}
-                            onChange={(e) =>
-                              setItemLight({
-                                ...itemLight,
-                                kind: e.target.value as 'point' | 'spot',
-                              })
-                            }
-                            className="rounded border border-[#E5E2DC] bg-white px-1.5 py-1 text-[11.5px] text-[#18181B]"
+                            value={mountType}
+                            onChange={(e) => setMountType(e.target.value as MountType)}
+                            className="w-full rounded-lg border border-[#E5E2DC] bg-[#FFFFFF] px-2.5 py-1.5 text-[12px] font-medium text-[#18181B]"
                           >
-                            <option value="point">Point</option>
-                            <option value="spot">Spot</option>
+                            {MountTypeSchema.options.map((m) => (
+                              <option key={m} value={m}>
+                                {m === 'floor'
+                                  ? 'Floor'
+                                  : m === 'surface'
+                                    ? 'Tabletop / Surface'
+                                    : m === 'ceiling'
+                                      ? 'Ceiling-Mounted'
+                                      : 'Wall-Mounted'}
+                              </option>
+                            ))}
                           </select>
-                        </label>
-                        <label className="flex flex-col gap-0.5">
-                          <span className="text-[#57534E]">Lumens</span>
-                          <input
-                            type="number"
-                            min={50}
-                            max={15000}
-                            step={50}
-                            value={itemLight.lumens}
-                            onChange={(e) =>
-                              setItemLight({
-                                ...itemLight,
-                                lumens: Math.max(50, Math.min(15000, Math.round(Number(e.target.value) || 400))),
-                              })
-                            }
-                            className="rounded border border-[#E5E2DC] bg-white px-1.5 py-1 font-mono text-[11.5px] tabular-nums text-[#18181B]"
+                        </div>
+                        <LengthInput
+                          label="Front Clear"
+                          valueMm={frontClearanceMm}
+                          unitSystem={unitSystem}
+                          minMm={0}
+                          maxMm={2000}
+                          stepMm={50}
+                          onChangeMm={setFrontClearanceMm}
+                        />
+                        {mountType === 'wall' && (
+                          <LengthInput
+                            label="Mount Elev."
+                            valueMm={defaultElevationMm || 1250}
+                            unitSystem={unitSystem}
+                            minMm={0}
+                            maxMm={2600}
+                            stepMm={50}
+                            onChangeMm={setDefaultElevationMm}
                           />
-                        </label>
-                        <label className="flex flex-col gap-0.5">
-                          <span className="text-[#57534E]">Kelvin (K)</span>
-                          <input
-                            type="number"
-                            min={1800}
-                            max={6500}
-                            step={100}
-                            value={itemLight.kelvin}
-                            onChange={(e) =>
-                              setItemLight({
-                                ...itemLight,
-                                kelvin: Math.max(1800, Math.min(6500, Math.round(Number(e.target.value) || 2700))),
-                              })
-                            }
-                            className="rounded border border-[#E5E2DC] bg-white px-1.5 py-1 font-mono text-[11.5px] tabular-nums text-[#18181B]"
-                          />
-                        </label>
-                        <label className="flex flex-col gap-0.5">
-                          <span className="text-[#57534E]">Offset X (mm)</span>
-                          <input
-                            type="number"
-                            min={-Math.floor(widthMm / 2)}
-                            max={Math.floor(widthMm / 2)}
-                            value={itemLight.offsetMm.x}
-                            onChange={(e) =>
-                              setItemLight({
-                                ...itemLight,
-                                offsetMm: {
-                                  ...itemLight.offsetMm,
-                                  x: Math.round(Number(e.target.value) || 0),
-                                },
-                              })
-                            }
-                            className="rounded border border-[#E5E2DC] bg-white px-1.5 py-1 font-mono text-[11.5px] tabular-nums text-[#18181B]"
-                          />
-                        </label>
-                        <label className="flex flex-col gap-0.5">
-                          <span className="text-[#57534E]">Offset Y (mm)</span>
-                          <input
-                            type="number"
-                            min={0}
-                            max={heightMm}
-                            value={itemLight.offsetMm.y}
-                            onChange={(e) =>
-                              setItemLight({
-                                ...itemLight,
-                                offsetMm: {
-                                  ...itemLight.offsetMm,
-                                  y: Math.round(Number(e.target.value) || 0),
-                                },
-                              })
-                            }
-                            className="rounded border border-[#E5E2DC] bg-white px-1.5 py-1 font-mono text-[11.5px] tabular-nums text-[#18181B]"
-                          />
-                        </label>
-                        <label className="flex flex-col gap-0.5">
-                          <span className="text-[#57534E]">Offset Z (mm)</span>
-                          <input
-                            type="number"
-                            min={-Math.floor(depthMm / 2)}
-                            max={Math.floor(depthMm / 2)}
-                            value={itemLight.offsetMm.z}
-                            onChange={(e) =>
-                              setItemLight({
-                                ...itemLight,
-                                offsetMm: {
-                                  ...itemLight.offsetMm,
-                                  z: Math.round(Number(e.target.value) || 0),
-                                },
-                              })
-                            }
-                            className="rounded border border-[#E5E2DC] bg-white px-1.5 py-1 font-mono text-[11.5px] tabular-nums text-[#18181B]"
-                          />
-                        </label>
-                        {itemLight.kind === 'spot' && (
-                          <>
-                            <label className="flex flex-col gap-0.5">
-                              <span className="text-[#57534E]">Beam (°)</span>
-                              <input
-                                type="number"
-                                min={15}
-                                max={180}
-                                value={itemLight.beamAngleDeg}
-                                onChange={(e) =>
-                                  setItemLight({
-                                    ...itemLight,
-                                    beamAngleDeg: Math.max(15, Math.min(180, Number(e.target.value) || 60)),
-                                  })
-                                }
-                                className="rounded border border-[#E5E2DC] bg-white px-1.5 py-1 font-mono text-[11.5px] tabular-nums text-[#18181B]"
-                              />
-                            </label>
-                            <label className="flex flex-col gap-0.5">
-                              <span className="text-[#57534E]">Aim Pitch (°)</span>
-                              <input
-                                type="number"
-                                min={-90}
-                                max={90}
-                                value={itemLight.aimPitchDeg}
-                                onChange={(e) =>
-                                  setItemLight({
-                                    ...itemLight,
-                                    aimPitchDeg: Math.max(-90, Math.min(90, Number(e.target.value) || -90)),
-                                  })
-                                }
-                                className="rounded border border-[#E5E2DC] bg-white px-1.5 py-1 font-mono text-[11.5px] tabular-nums text-[#18181B]"
-                              />
-                            </label>
-                          </>
                         )}
+                      </div>
+
+                      {/* Colors / Material finish & material spec */}
+                      <div className="space-y-2">
+                        <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#E5E2DC] bg-[#FFFFFF] px-3 py-2">
+                          <span className="text-[11.5px] font-medium text-[#57534E]">
+                            Material Finish
+                          </span>
+                          <div className="flex items-center gap-1.5">
+                            {COLOR_PRESETS.map((preset) => (
+                              <button
+                                key={preset.label}
+                                type="button"
+                                title={preset.label}
+                                onClick={() => {
+                                  setPrimaryColor(preset.primary);
+                                  setAccentColor(preset.accent);
+                                }}
+                                className="h-5 w-5 rounded-full border border-[#D4D0C7]"
+                                style={{ backgroundColor: preset.primary }}
+                              />
+                            ))}
+                            <input
+                              type="color"
+                              aria-label="Primary color"
+                              value={primaryColor}
+                              onChange={(e) => setPrimaryColor(e.target.value)}
+                              className="h-6 w-6 cursor-pointer rounded border border-[#E5E2DC] bg-transparent p-0"
+                            />
+                            <input
+                              type="color"
+                              aria-label="Accent color"
+                              value={accentColor}
+                              onChange={(e) => setAccentColor(e.target.value)}
+                              className="h-6 w-6 cursor-pointer rounded border border-[#E5E2DC] bg-transparent p-0"
+                            />
+                          </div>
+                        </div>
+                        <input
+                          type="text"
+                          value={materialSpec}
+                          onChange={(e) => setMaterialSpec(e.target.value)}
+                          placeholder="Material / finish spec (optional)"
+                          className="w-full rounded-lg border border-[#E5E2DC] bg-[#FFFFFF] px-2.5 py-1.5 text-[12px] text-[#18181B]"
+                        />
+                      </div>
+
+                      {/* Brand / Store / Product URL */}
+                      <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                        <div>
+                          <label className="mb-0.5 block text-[11px] font-medium text-[#57534E]">
+                            Brand
+                          </label>
+                          <input
+                            type="text"
+                            value={brand}
+                            onChange={(e) => setBrand(e.target.value)}
+                            placeholder="e.g. IKEA"
+                            className="w-full rounded-lg border border-[#E5E2DC] bg-[#FFFFFF] px-2.5 py-1.5 text-[12px] text-[#18181B]"
+                          />
+                        </div>
+                        <div>
+                          <label className="mb-0.5 block text-[11px] font-medium text-[#57534E]">
+                            Store
+                          </label>
+                          <input
+                            type="text"
+                            value={store}
+                            onChange={(e) => setStore(e.target.value)}
+                            placeholder="Optional"
+                            className="w-full rounded-lg border border-[#E5E2DC] bg-[#FFFFFF] px-2.5 py-1.5 text-[12px] text-[#18181B]"
+                          />
+                        </div>
+                        <div className="sm:col-span-2">
+                          <label className="mb-0.5 block text-[11px] font-medium text-[#57534E]">
+                            Product URL
+                          </label>
+                          <input
+                            type="url"
+                            value={productUrl}
+                            onChange={(e) => setProductUrl(e.target.value)}
+                            placeholder="https://..."
+                            className="w-full rounded-lg border border-[#E5E2DC] bg-[#FFFFFF] px-2.5 py-1.5 text-[12px] text-[#18181B]"
+                          />
+                        </div>
+                      </div>
+
+                      {/* 3D Style, Photo Crop/Clean, Face Mapper & Recipe Override */}
+                      <div className="space-y-2.5 border-t border-[#E5E2DC]/80 pt-3">
+                        {sourcePhotoUrl && (
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <span className="text-[11px] font-semibold text-[#57534E]">3D Style</span>
+                            <div className="inline-flex rounded-lg bg-[#EFECE6] p-0.5">
+                              <button
+                                type="button"
+                                onClick={() => handleStyleSwitch('photo_mapped')}
+                                className={`rounded-md px-2.5 py-1 text-[11px] font-medium transition-colors ${
+                                  desiredStyle === 'photo_mapped'
+                                    ? 'bg-[#FFFFFF] text-[#18181B] shadow-xs'
+                                    : 'text-[#57534E] hover:text-[#18181B]'
+                                }`}
+                              >
+                                Photo-Textured 3D
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleStyleSwitch('shape_3d')}
+                                className={`rounded-md px-2.5 py-1 text-[11px] font-medium transition-colors ${
+                                  desiredStyle === 'shape_3d'
+                                    ? 'bg-[#FFFFFF] text-[#18181B] shadow-xs'
+                                    : 'text-[#57534E] hover:text-[#18181B]'
+                                }`}
+                              >
+                                3D Shape Only
+                              </button>
+                            </div>
+                          </div>
+                        )}
+
+                        {sourcePhotoUrl && renderMode === 'photo_mapped' && (
+                          <PhotoRegionSelector
+                            stage="review"
+                            photoUrl={sourcePhotoUrl}
+                            items={detectedSceneItems}
+                            selectedIndex={selectedItemIdx}
+                            isCustomSelected={isCustomMark}
+                            savedIndices={savedItemIndices}
+                            onSelectItem={(idx) => {
+                              const chosen = detectedSceneItems[idx];
+                              if (chosen) {
+                                applyDetectedSelection(chosen, idx);
+                                setActiveProposal(null);
+                                setProposalMeta(null);
+                                setPhotoStage('mark');
+                              }
+                            }}
+                            markedBBox={markedBBox}
+                            onChangeMarkedBBox={(bbox, isCustom) => {
+                              setMarkedBBox(bbox);
+                              setIsCustomMark(isCustom);
+                              setMarkedQuad(undefined);
+                            }}
+                            showQuadHandles
+                            activeQuad={activeQuad}
+                            activeBBox={
+                              activeProposal?.bboxNorm ??
+                              markedBBox ??
+                              (activeQuad ? bboxFromQuadNorm(activeQuad) : undefined)
+                            }
+                            onChangeQuad={(next) => {
+                              setActiveQuad(next);
+                              setExtractionMode('quad');
+                            }}
+                            onResetQuad={() => {
+                              setActiveQuad(
+                                defaultQuadForProposal(activeProposal, markedBBox) ??
+                                  quadFromBBoxNorm({ xMin: 0.08, yMin: 0.08, xMax: 0.92, yMax: 0.92 }),
+                              );
+                              setExtractionMode('quad');
+                            }}
+                            onUseFullImage={() => {
+                              setActiveQuad([
+                                { x: 0, y: 0 },
+                                { x: 1, y: 0 },
+                                { x: 1, y: 1 },
+                                { x: 0, y: 1 },
+                              ]);
+                              setExtractionMode('quad');
+                            }}
+                            isOccluded={activeProposal?.isOccluded ?? selectedSceneItem?.isOccluded}
+                            occlusionNote={activeProposal?.occlusionNote ?? selectedSceneItem?.occlusionNote}
+                            extractionMode={extractionMode}
+                            cleaningImage={cleaningImage}
+                            hasAiCleanResult={Boolean(activeAiClean)}
+                            canRunAiClean={Boolean(sourcePhotoUrl)}
+                            aiCleanError={aiCleanError}
+                            onTriggerAiClean={() => {
+                              const targetBBox = activeProposal?.bboxNorm ?? markedBBox;
+                              const targetOcclusion =
+                                activeProposal?.occlusionNote ?? selectedSceneItem?.occlusionNote;
+                              const fallbackItem: VisionItemProposal = activeProposal ?? {
+                                name: name.trim() || 'Extracted Furniture',
+                                category,
+                                recommendedMode: 'photo_mapped',
+                                recipe,
+                                mountType,
+                                widthMm,
+                                depthMm,
+                                heightMm,
+                                defaultElevationMm,
+                                primaryColor,
+                                accentColor,
+                                currency,
+                                clearanceZones: {},
+                                compoundParts: [],
+                                bboxNorm: targetBBox,
+                                isOccluded: Boolean(selectedSceneItem?.isOccluded),
+                                occlusionNote: targetOcclusion,
+                                confidencePct: 85,
+                                dimensionAnchorsFound: 0,
+                                reasoning: '',
+                                provider: 'mock',
+                                extractedInMs: 1,
+                              };
+                              void runAiCleanExtract(aiKeyIdx, fallbackItem, sourcePhotoUrl);
+                            }}
+                            onSelectExtractionMode={setExtractionMode}
+                          />
+                        )}
+
+                        {!modelAsset && (
+                          <div className="space-y-2">
+                            <button
+                              type="button"
+                              onClick={() => setShowFaceMapper((prev) => !prev)}
+                              className="flex w-full items-center justify-between rounded-lg border border-[#E5E2DC] bg-[#FFFFFF] px-3 py-1.5 text-[11.5px] font-medium text-[#18181B] hover:border-[#2F5FD0]"
+                            >
+                              <span>
+                                Map Individual Faces (Front / Sides / Top)
+                                {Object.values(faceTextures).filter(Boolean).length > 0 && (
+                                  <span className="ml-1.5 rounded-full bg-[#1E7F5C]/12 px-1.5 py-0.5 text-[10px] text-[#1E7F5C]">
+                                    {Object.values(faceTextures).filter(Boolean).length} mapped
+                                  </span>
+                                )}
+                              </span>
+                              <span className="text-[11px] text-[#2F5FD0]">
+                                {showFaceMapper ? 'Hide' : 'Open'}
+                              </span>
+                            </button>
+                            {showFaceMapper && (
+                              <FacePhotoMapper
+                                sourcePhotoUrl={sourcePhotoUrl}
+                                itemName={name}
+                                recipe={recipe}
+                                widthMm={widthMm}
+                                depthMm={depthMm}
+                                heightMm={heightMm}
+                                faceTextures={faceTextures}
+                                onChangeFaceTextures={(next) => {
+                                  setFaceTextures(next);
+                                  if (Object.values(next).some((v) => Boolean(v))) {
+                                    setRenderMode('photo_mapped');
+                                  }
+                                }}
+                              />
+                            )}
+                          </div>
+                        )}
+
+                        <div>
+                          <label className="mb-1 block text-[11px] font-medium text-[#57534E]">
+                            3D Geometry Recipe (override)
+                          </label>
+                          <select
+                            value={recipe}
+                            onChange={(e) => {
+                              const next = e.target.value as ParametricRecipe;
+                              setRecipe(next);
+                              if (
+                                (next === 'rug' ||
+                                  next === 'wall_art' ||
+                                  next === 'mirror' ||
+                                  desiredStyle === 'photo_mapped') &&
+                                sourcePhotoUrl
+                              ) {
+                                setRenderMode('photo_mapped');
+                                setDesiredStyle('photo_mapped');
+                                setPhotoTextureUrl(sourcePhotoUrl);
+                                setExtractionMode('quad');
+                                setActiveQuad(
+                                  (prev) =>
+                                    prev ??
+                                    defaultQuadForProposal(activeProposal, markedBBox) ??
+                                    quadFromBBoxNorm({ xMin: 0.08, yMin: 0.08, xMax: 0.92, yMax: 0.92 }),
+                                );
+                                if (next === 'rug') {
+                                  setHeightMm(20);
+                                  setMountType('floor');
+                                  setFrontClearanceMm(0);
+                                } else if (next === 'wall_art' || next === 'mirror') {
+                                  setMountType('wall');
+                                  setDefaultElevationMm(1200);
+                                  setFrontClearanceMm(0);
+                                }
+                              } else {
+                                if (renderMode === 'compound' || renderMode === 'photo_mapped') {
+                                  setRenderMode('parametric');
+                                }
+                                if (renderMode === 'photo_mapped') {
+                                  setPhotoTextureUrl(undefined);
+                                }
+                              }
+                            }}
+                            className="w-full rounded-lg border border-[#E5E2DC] bg-[#FFFFFF] px-2.5 py-1.5 text-[12px] font-medium text-[#18181B]"
+                          >
+                            {ParametricRecipeSchema.options.map((r) => (
+                              <option key={r} value={r}>
+                                {r.replace(/_/g, ' ')}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+
+                        {modelAsset && (
+                          <div className="space-y-2 rounded-lg border border-[#E5E2DC] bg-[#FFFFFF] p-2.5">
+                            <div className="flex items-center justify-between text-[11.5px]">
+                              <span className="truncate font-semibold text-[#18181B]">
+                                {modelAsset.originalFileName}
+                              </span>
+                              <span className="font-mono-num shrink-0 rounded bg-[#1E7F5C]/12 px-2 py-0.5 text-[10px] font-semibold text-[#1E7F5C]">
+                                {(modelAsset.triangleCount ?? 0).toLocaleString()} tris
+                              </span>
+                            </div>
+                            <div className="grid grid-cols-2 gap-1.5">
+                              {(['lock_aspect', 'exact_box'] as MeshScaleMode[]).map((mode) => (
+                                <button
+                                  key={mode}
+                                  type="button"
+                                  onClick={() => setModelAsset({ ...modelAsset, scaleMode: mode })}
+                                  className={`rounded-md py-1 text-[11px] font-medium transition-colors ${
+                                    modelAsset.scaleMode === mode
+                                      ? 'bg-[#1C1917] text-white'
+                                      : 'border border-[#E5E2DC] bg-[#F7F6F3] text-[#57534E]'
+                                  }`}
+                                >
+                                  {mode === 'lock_aspect' ? 'Lock Aspect Ratio' : 'Exact 3-Axis Fit'}
+                                </button>
+                              ))}
+                            </div>
+                            <div className="flex items-center gap-2 text-[10.5px] text-[#57534E]">
+                              <Check className="h-3 w-3 text-[#1E7F5C]" /> Grounded Y = 0 · Centered X/Z ({modelAsset.frontYawDeg}°)
+                            </div>
+                            {meshWarnings.map((w, idx) => (
+                              <div key={idx} className="text-[10.5px] text-[#B45309]">
+                                ⚠ {w}
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+
+                      {/* Lighting Settings (when category === 'lighting') */}
+                      {category === 'lighting' && (
+                        <div className="space-y-2 border-t border-[#E5E2DC]/80 pt-3">
+                          <div className="flex items-center justify-between">
+                            <span className="text-[11px] font-semibold uppercase tracking-wide text-[#57534E]">
+                              Light Source
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                if (itemLight) {
+                                  setItemLight(undefined);
+                                } else {
+                                  setItemLight({
+                                    kind: 'point',
+                                    offsetMm: { x: 0, y: Math.round(heightMm * 0.65), z: 0 },
+                                    lumens: 400,
+                                    kelvin: 2700,
+                                    beamAngleDeg: 60,
+                                    aimPitchDeg: -90,
+                                  });
+                                }
+                              }}
+                              className={`rounded-md px-2 py-0.5 text-[11px] font-semibold ${
+                                itemLight
+                                  ? 'border border-[#C83232]/25 bg-[#C83232]/8 text-[#C83232]'
+                                  : 'bg-[#1C1917] text-white'
+                              }`}
+                            >
+                              {itemLight ? 'Remove Light' : '+ Add Light'}
+                            </button>
+                          </div>
+                          {itemLight && (
+                            <div className="grid grid-cols-3 gap-2 text-[11px]">
+                              <label className="flex flex-col gap-0.5">
+                                <span className="text-[#57534E]">Kind</span>
+                                <select
+                                  value={itemLight.kind}
+                                  onChange={(e) =>
+                                    setItemLight({
+                                      ...itemLight,
+                                      kind: e.target.value as 'point' | 'spot',
+                                    })
+                                  }
+                                  className="rounded border border-[#E5E2DC] bg-white px-1.5 py-1 text-[11.5px] text-[#18181B]"
+                                >
+                                  <option value="point">Point</option>
+                                  <option value="spot">Spot</option>
+                                </select>
+                              </label>
+                              <label className="flex flex-col gap-0.5">
+                                <span className="text-[#57534E]">Lumens</span>
+                                <input
+                                  type="number"
+                                  min={50}
+                                  max={15000}
+                                  step={50}
+                                  value={itemLight.lumens}
+                                  onChange={(e) =>
+                                    setItemLight({
+                                      ...itemLight,
+                                      lumens: Math.max(50, Math.min(15000, Math.round(Number(e.target.value) || 400))),
+                                    })
+                                  }
+                                  className="rounded border border-[#E5E2DC] bg-white px-1.5 py-1 font-mono text-[11.5px] tabular-nums text-[#18181B]"
+                                />
+                              </label>
+                              <label className="flex flex-col gap-0.5">
+                                <span className="text-[#57534E]">Kelvin (K)</span>
+                                <input
+                                  type="number"
+                                  min={1800}
+                                  max={6500}
+                                  step={100}
+                                  value={itemLight.kelvin}
+                                  onChange={(e) =>
+                                    setItemLight({
+                                      ...itemLight,
+                                      kelvin: Math.max(1800, Math.min(6500, Math.round(Number(e.target.value) || 2700))),
+                                    })
+                                  }
+                                  className="rounded border border-[#E5E2DC] bg-white px-1.5 py-1 font-mono text-[11.5px] tabular-nums text-[#18181B]"
+                                />
+                              </label>
+                              <label className="flex flex-col gap-0.5">
+                                <span className="text-[#57534E]">Offset X (mm)</span>
+                                <input
+                                  type="number"
+                                  min={-Math.floor(widthMm / 2)}
+                                  max={Math.floor(widthMm / 2)}
+                                  value={itemLight.offsetMm.x}
+                                  onChange={(e) =>
+                                    setItemLight({
+                                      ...itemLight,
+                                      offsetMm: {
+                                        ...itemLight.offsetMm,
+                                        x: Math.round(Number(e.target.value) || 0),
+                                      },
+                                    })
+                                  }
+                                  className="rounded border border-[#E5E2DC] bg-white px-1.5 py-1 font-mono text-[11.5px] tabular-nums text-[#18181B]"
+                                />
+                              </label>
+                              <label className="flex flex-col gap-0.5">
+                                <span className="text-[#57534E]">Offset Y (mm)</span>
+                                <input
+                                  type="number"
+                                  min={0}
+                                  max={heightMm}
+                                  value={itemLight.offsetMm.y}
+                                  onChange={(e) =>
+                                    setItemLight({
+                                      ...itemLight,
+                                      offsetMm: {
+                                        ...itemLight.offsetMm,
+                                        y: Math.round(Number(e.target.value) || 0),
+                                      },
+                                    })
+                                  }
+                                  className="rounded border border-[#E5E2DC] bg-white px-1.5 py-1 font-mono text-[11.5px] tabular-nums text-[#18181B]"
+                                />
+                              </label>
+                              <label className="flex flex-col gap-0.5">
+                                <span className="text-[#57534E]">Offset Z (mm)</span>
+                                <input
+                                  type="number"
+                                  min={-Math.floor(depthMm / 2)}
+                                  max={Math.floor(depthMm / 2)}
+                                  value={itemLight.offsetMm.z}
+                                  onChange={(e) =>
+                                    setItemLight({
+                                      ...itemLight,
+                                      offsetMm: {
+                                        ...itemLight.offsetMm,
+                                        z: Math.round(Number(e.target.value) || 0),
+                                      },
+                                    })
+                                  }
+                                  className="rounded border border-[#E5E2DC] bg-white px-1.5 py-1 font-mono text-[11.5px] tabular-nums text-[#18181B]"
+                                />
+                              </label>
+                              {itemLight.kind === 'spot' && (
+                                <>
+                                  <label className="flex flex-col gap-0.5">
+                                    <span className="text-[#57534E]">Beam (°)</span>
+                                    <input
+                                      type="number"
+                                      min={15}
+                                      max={180}
+                                      value={itemLight.beamAngleDeg}
+                                      onChange={(e) =>
+                                        setItemLight({
+                                          ...itemLight,
+                                          beamAngleDeg: Math.max(15, Math.min(180, Number(e.target.value) || 60)),
+                                        })
+                                      }
+                                      className="rounded border border-[#E5E2DC] bg-white px-1.5 py-1 font-mono text-[11.5px] tabular-nums text-[#18181B]"
+                                    />
+                                  </label>
+                                  <label className="flex flex-col gap-0.5">
+                                    <span className="text-[#57534E]">Aim Pitch (°)</span>
+                                    <input
+                                      type="number"
+                                      min={-90}
+                                      max={90}
+                                      value={itemLight.aimPitchDeg}
+                                      onChange={(e) =>
+                                        setItemLight({
+                                          ...itemLight,
+                                          aimPitchDeg: Math.max(-90, Math.min(90, Number(e.target.value) || -90)),
+                                        })
+                                      }
+                                      className="rounded border border-[#E5E2DC] bg-white px-1.5 py-1 font-mono text-[11.5px] tabular-nums text-[#18181B]"
+                                    />
+                                  </label>
+                                </>
+                              )}
+                            </div>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              {/* Right Column: Live 3D Preview & Vision Analysis */}
+              <div className="flex flex-col gap-3 md:col-span-5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[11px] font-semibold tracking-[0.06em] text-[#57534E] uppercase">
+                    {modelAsset ? 'Orientation Turntable' : 'Live 3D Preview'}
+                  </span>
+                  <span className="font-mono-num shrink-0 whitespace-nowrap rounded bg-[#F7F6F3] px-2 py-0.5 text-[10.5px] font-medium text-[#2F5FD0]">
+                    {formatLength(widthMm, unitSystem)} × {formatLength(depthMm, unitSystem)} ×{' '}
+                    {formatLength(heightMm, unitSystem)}
+                  </span>
+                </div>
+
+                <div className="relative flex h-64 w-full items-center justify-center overflow-hidden rounded-xl border border-[#E5E2DC] bg-[#F7F6F3]">
+                  {modelAsset ? (
+                    <TurntableViewport
+                      modelAsset={modelAsset}
+                      widthMm={widthMm}
+                      depthMm={depthMm}
+                      heightMm={heightMm}
+                    />
+                  ) : (
+                    <div className="flex h-full w-full items-center justify-center p-4">
+                      <CatalogThumbnail item={previewSpec} alt={name} className="h-full w-full" />
+                    </div>
+                  )}
+                  {renderMode === 'photo_mapped' &&
+                    extractionMode === 'ai_clean' &&
+                    activeAiClean && (
+                      <span className="absolute top-2 left-2 rounded-full border border-[#1E7F5C]/30 bg-[#FFFFFF]/92 px-2 py-0.5 text-[10px] font-semibold text-[#1E7F5C] shadow-xs">
+                        AI De-Occluded Texture
+                      </span>
+                    )}
+                  {renderMode === 'photo_mapped' &&
+                    extractionMode === 'quad' &&
+                    rectifiedPreviewUrl && (
+                      <span className="absolute top-2 left-2 rounded-full border border-[#2F5FD0]/30 bg-[#FFFFFF]/92 px-2 py-0.5 text-[10px] font-semibold text-[#2F5FD0] shadow-xs">
+                        4-Corner Dewarped
+                      </span>
+                    )}
+                </div>
+
+                {modelAsset && (
+                  <div className="grid grid-cols-4 gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setModelAsset({
+                          ...modelAsset,
+                          frontYawDeg: (modelAsset.frontYawDeg - 90 + 360) % 360,
+                        })
+                      }
+                      className="inline-flex items-center justify-center gap-1 rounded-lg border border-[#E5E2DC] bg-[#FFFFFF] py-1.5 text-[11.5px] font-medium text-[#18181B] hover:bg-[#F7F6F3]"
+                    >
+                      <RotateCcw className="h-3.5 w-3.5" /> -90°
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setModelAsset({
+                          ...modelAsset,
+                          frontYawDeg: (modelAsset.frontYawDeg + 90) % 360,
+                        })
+                      }
+                      className="inline-flex items-center justify-center gap-1 rounded-lg border border-[#E5E2DC] bg-[#FFFFFF] py-1.5 text-[11.5px] font-medium text-[#18181B] hover:bg-[#F7F6F3]"
+                    >
+                      <RotateCw className="h-3.5 w-3.5" /> +90°
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setModelAsset({ ...modelAsset, zUpFix: !modelAsset.zUpFix })}
+                      className={`rounded-lg border py-1.5 text-[11.5px] font-medium transition-colors ${
+                        modelAsset.zUpFix
+                          ? 'border-[#2F5FD0] bg-[#EDF2FA] text-[#2F5FD0]'
+                          : 'border-[#E5E2DC] bg-[#FFFFFF] text-[#57534E]'
+                      }`}
+                    >
+                      Fix Z-Up
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setModelAsset({
+                          ...modelAsset,
+                          frontYawDeg: 0,
+                          zUpFix: false,
+                          scaleMode: 'exact_box',
+                        })
+                      }
+                      className="rounded-lg border border-[#E5E2DC] bg-[#FFFFFF] py-1.5 text-[11.5px] font-medium text-[#57534E] hover:bg-[#F7F6F3]"
+                    >
+                      Reset
+                    </button>
+                  </div>
+                )}
+
+                {proposalMeta && (
+                  <div className="rounded-xl border border-[#E5E2DC] bg-[#FFFFFF] p-3 text-[11.5px] text-[#57534E]">
+                    <div className="mb-1 flex items-center justify-between">
+                      <span className="font-semibold text-[#18181B]">Vision Analysis</span>
+                      <span className="font-mono-num text-[10px] font-medium text-[#1E7F5C]">
+                        {(proposalMeta.extractedInMs / 1000).toFixed(1)} s · {proposalMeta.confidencePct}%
+                      </span>
+                    </div>
+                    <p className="leading-relaxed">{proposalMeta.reasoning}</p>
+                    <DimensionProvenanceSummary
+                      dimensionSource={dimensionSource}
+                      specSources={specSources}
+                    />
+                    {activeProposal?.warnings && activeProposal.warnings.length > 0 && (
+                      <div
+                        data-testid="proposal-warnings"
+                        className="mt-2 rounded-lg border border-[#D97706]/35 bg-[#FEF3C7]/60 px-2.5 py-2 text-[11px] text-[#92400E]"
+                      >
+                        <div className="font-semibold">
+                          {activeProposal.warnings.length}{' '}
+                          {activeProposal.warnings.length === 1 ? 'warning' : 'warnings'}
+                        </div>
+                        <ul className="mt-1 list-disc space-y-0.5 pl-4">
+                          {activeProposal.warnings.slice(0, 5).map((w, idx) => (
+                            <li key={idx} className="leading-snug">
+                              {w}
+                            </li>
+                          ))}
+                        </ul>
                       </div>
                     )}
                   </div>
                 )}
 
-                <div>
-                  <label className="mb-1 block text-[11.5px] font-medium text-[#57534E]">
-                    3D Geometry Recipe
-                  </label>
-                  <select
-                    value={recipe}
-                    onChange={(e) => {
-                      const next = e.target.value as ParametricRecipe;
-                      setRecipe(next);
-                      if (
-                        (next === 'rug' ||
-                          next === 'wall_art' ||
-                          next === 'mirror' ||
-                          desiredStyle === 'photo_mapped') &&
-                        sourcePhotoUrl
-                      ) {
-                        setRenderMode('photo_mapped');
-                        setDesiredStyle('photo_mapped');
-                        setPhotoTextureUrl(sourcePhotoUrl);
-                        setExtractionMode('quad');
-                        setActiveQuad(
-                          (prev) =>
-                            prev ??
-                            defaultQuadForProposal(activeProposal, markedBBox) ??
-                            quadFromBBoxNorm({ xMin: 0.08, yMin: 0.08, xMax: 0.92, yMax: 0.92 }),
-                        );
-                        if (next === 'rug') {
-                          setHeightMm(20);
-                          setMountType('floor');
-                          setFrontClearanceMm(0);
-                        } else if (next === 'wall_art' || next === 'mirror') {
-                          setMountType('wall');
-                          setDefaultElevationMm(1200);
-                          setFrontClearanceMm(0);
-                        }
-                      } else {
-                        if (renderMode === 'compound' || renderMode === 'photo_mapped') {
-                          setRenderMode('parametric');
-                        }
-                        if (renderMode === 'photo_mapped') {
-                          setPhotoTextureUrl(undefined);
-                        }
-                      }
-                    }}
-                    className="w-full rounded-lg border border-[#E5E2DC] bg-[#F7F6F3] px-2.5 py-1.5 text-[12.5px] font-medium text-[#18181B]"
-                  >
-                    {ParametricRecipeSchema.options.map((r) => (
-                      <option key={r} value={r}>
-                        {r.replace(/_/g, ' ')}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              </div>
-
-              <div className="space-y-2 rounded-xl border border-[#E5E2DC] bg-[#F7F6F3]/60 p-3">
-                <div className="flex items-center justify-between">
-                  <span className="text-[11px] font-semibold tracking-[0.06em] text-[#57534E] uppercase">
-                    Dimensions &amp; Placement
-                  </span>
-                  <select
-                    value={mountType}
-                    onChange={(e) => setMountType(e.target.value as MountType)}
-                    className="rounded border border-[#E5E2DC] bg-[#FFFFFF] px-2 py-0.5 text-[11.5px] font-medium text-[#18181B]"
-                  >
-                    {MountTypeSchema.options.map((m) => (
-                      <option key={m} value={m}>
-                        {m === 'floor'
-                          ? 'Floor'
-                          : m === 'surface'
-                            ? 'Tabletop / Surface'
-                            : m === 'ceiling'
-                              ? 'Ceiling-Mounted'
-                              : 'Wall-Mounted'}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                  <LengthInput
-                    label="Width (X)"
-                    valueMm={widthMm}
-                    unitSystem={unitSystem}
-                    minMm={100}
-                    maxMm={6000}
-                    stepMm={10}
-                    onChangeMm={setWidthMm}
-                  />
-                  <LengthInput
-                    label="Depth (Z)"
-                    valueMm={depthMm}
-                    unitSystem={unitSystem}
-                    minMm={20}
-                    maxMm={4000}
-                    stepMm={10}
-                    onChangeMm={setDepthMm}
-                  />
-                  <LengthInput
-                    label="Height (Y)"
-                    valueMm={heightMm}
-                    unitSystem={unitSystem}
-                    minMm={15}
-                    maxMm={3500}
-                    stepMm={10}
-                    onChangeMm={setHeightMm}
-                  />
-                  <LengthInput
-                    label="Front Clear"
-                    valueMm={frontClearanceMm}
-                    unitSystem={unitSystem}
-                    minMm={0}
-                    maxMm={2000}
-                    stepMm={50}
-                    onChangeMm={setFrontClearanceMm}
-                  />
-                  {mountType === 'wall' && (
-                    <LengthInput
-                      label="Mount Elev."
-                      valueMm={defaultElevationMm || 1250}
-                      unitSystem={unitSystem}
-                      minMm={0}
-                      maxMm={2600}
-                      stepMm={50}
-                      onChangeMm={setDefaultElevationMm}
-                    />
-                  )}
-                </div>
-              </div>
-
-              <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#E5E2DC] px-3 py-2">
-                <span className="text-[11.5px] font-medium text-[#57534E]">Material Finish</span>
-                <div className="flex items-center gap-1.5">
-                  {COLOR_PRESETS.map((preset) => (
-                    <button
-                      key={preset.label}
-                      type="button"
-                      title={preset.label}
-                      onClick={() => {
-                        setPrimaryColor(preset.primary);
-                        setAccentColor(preset.accent);
-                      }}
-                      className="h-5 w-5 rounded-full border border-[#D4D0C7]"
-                      style={{ backgroundColor: preset.primary }}
-                    />
-                  ))}
-                  <input
-                    type="color"
-                    aria-label="Primary color"
-                    value={primaryColor}
-                    onChange={(e) => setPrimaryColor(e.target.value)}
-                    className="h-6 w-6 cursor-pointer rounded border border-[#E5E2DC] bg-transparent p-0"
-                  />
-                  <input
-                    type="color"
-                    aria-label="Accent color"
-                    value={accentColor}
-                    onChange={(e) => setAccentColor(e.target.value)}
-                    className="h-6 w-6 cursor-pointer rounded border border-[#E5E2DC] bg-transparent p-0"
-                  />
-                </div>
-              </div>
-
-              <div>
-                <label className="mb-1 block text-[11.5px] font-medium text-[#57534E]">
-                  Ownership
-                </label>
-                <div className="grid grid-cols-2 gap-1 rounded-lg bg-[#EFECE6] p-0.5 text-[12px]">
-                  <button
-                    type="button"
-                    onClick={() => setOwnership('owned')}
-                    className={`rounded-md py-1.5 font-semibold transition-colors ${
-                      ownership === 'owned'
-                        ? 'bg-[#FFFFFF] text-[#1E7F5C] shadow-xs'
-                        : 'text-[#57534E] hover:text-[#18181B]'
-                    }`}
-                  >
-                    My Item (Owned)
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setOwnership('to_buy')}
-                    className={`rounded-md py-1.5 font-semibold transition-colors ${
-                      ownership === 'to_buy'
-                        ? 'bg-[#FFFFFF] text-[#2F5FD0] shadow-xs'
-                        : 'text-[#57534E] hover:text-[#18181B]'
-                    }`}
-                  >
-                    Plan to Buy
-                  </button>
-                </div>
-              </div>
-
-              <div className="grid grid-cols-3 gap-2">
-                <div>
-                  <label className="mb-1 block text-[11.5px] font-medium text-[#57534E]">Price</label>
-                  <input
-                    type="number"
-                    min="0"
-                    step="1"
-                    value={priceStr}
-                    onChange={(e) => setPriceStr(e.target.value)}
-                    placeholder="Optional"
-                    className="font-mono-num w-full rounded-lg border border-[#E5E2DC] bg-[#F7F6F3] px-2.5 py-1.5 text-[12.5px] text-[#18181B]"
-                  />
-                </div>
-                <div>
-                  <label className="mb-1 block text-[11.5px] font-medium text-[#57534E]">
-                    Currency
-                  </label>
-                  <select
-                    value={currency}
-                    onChange={(e) => setCurrency(e.target.value as CurrencyCode)}
-                    className="w-full rounded-lg border border-[#E5E2DC] bg-[#F7F6F3] px-2.5 py-1.5 text-[12.5px] text-[#18181B]"
-                  >
-                    <option value="EUR">EUR (€)</option>
-                    <option value="USD">USD ($)</option>
-                    <option value="GBP">GBP (£)</option>
-                    <option value="ILS">ILS (₪)</option>
-                  </select>
-                </div>
-                <div>
-                  <label className="mb-1 block text-[11.5px] font-medium text-[#57534E]">
-                    Brand / Store
-                  </label>
-                  <input
-                    type="text"
-                    value={brand}
-                    onChange={(e) => setBrand(e.target.value)}
-                    placeholder="e.g. Nordic Studio"
-                    className="w-full rounded-lg border border-[#E5E2DC] bg-[#F7F6F3] px-2.5 py-1.5 text-[12.5px] text-[#18181B]"
-                  />
-                </div>
-                <div className="col-span-3 grid grid-cols-2 gap-2">
-                  <input
-                    type="text"
-                    value={materialSpec}
-                    onChange={(e) => setMaterialSpec(e.target.value)}
-                    placeholder="Material / finish spec (optional)"
-                    className="rounded-lg border border-[#E5E2DC] bg-[#F7F6F3] px-2.5 py-1.5 text-[12px] text-[#18181B]"
-                  />
-                  <input
-                    type="url"
-                    value={productUrl}
-                    onChange={(e) => setProductUrl(e.target.value)}
-                    placeholder="Product link URL (optional)"
-                    className="rounded-lg border border-[#E5E2DC] bg-[#F7F6F3] px-2.5 py-1.5 text-[12px] text-[#18181B]"
-                  />
-                </div>
-              </div>
-            </div>
-
-            {/* Right Column: Live 3D / Turntable Preview & AI Upgrade Toggle */}
-            <div className="flex flex-col gap-3 md:col-span-5">
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-[11px] font-semibold tracking-[0.06em] text-[#57534E] uppercase">
-                  {tab === 'mesh3d' && modelAsset
-                    ? 'Orientation Turntable'
-                    : tab === 'photo' && photoStage === 'mark'
-                      ? 'Marked Region Preview'
-                      : 'Instant 3D Parametric Preview'}
-                </span>
-                <span className="font-mono-num shrink-0 whitespace-nowrap rounded bg-[#F7F6F3] px-2 py-0.5 text-[10.5px] font-medium text-[#2F5FD0]">
-                  {formatLength(widthMm, unitSystem)} × {formatLength(depthMm, unitSystem)} ×{' '}
-                  {formatLength(heightMm, unitSystem)}
-                </span>
-              </div>
-
-              <div className="relative flex h-64 w-full items-center justify-center overflow-hidden rounded-xl border border-[#E5E2DC] bg-[#F7F6F3]">
-                {tab === 'mesh3d' && modelAsset ? (
-                  <TurntableViewport
-                    modelAsset={modelAsset}
-                    widthMm={widthMm}
-                    depthMm={depthMm}
-                    heightMm={heightMm}
-                  />
-                ) : tab === 'photo' && photoStage === 'mark' && markCropPreviewUrl ? (
-                  <div className="flex h-full w-full items-center justify-center p-4">
-                    <img
-                      src={markCropPreviewUrl}
-                      alt={name || 'Marked region'}
-                      className="max-h-full max-w-full rounded object-contain shadow-xs"
-                    />
-                  </div>
-                ) : (
-                  <div className="flex h-full w-full items-center justify-center p-4">
-                    <CatalogThumbnail item={previewSpec} alt={name} className="h-full w-full" />
-                  </div>
-                )}
-                {photoStage === 'mark' && tab === 'photo' && markCropPreviewUrl && (
-                  <span className="absolute top-2 left-2 rounded-full border border-[#1E7F5C]/30 bg-[#FFFFFF]/92 px-2 py-0.5 text-[10px] font-semibold text-[#1E7F5C] shadow-xs">
-                    Marked Crop
-                  </span>
-                )}
-                {photoStage !== 'mark' &&
-                  renderMode === 'photo_mapped' &&
-                  extractionMode === 'ai_clean' &&
-                  activeAiClean && (
-                    <span className="absolute top-2 left-2 rounded-full border border-[#1E7F5C]/30 bg-[#FFFFFF]/92 px-2 py-0.5 text-[10px] font-semibold text-[#1E7F5C] shadow-xs">
-                      AI De-Occluded Texture
-                    </span>
-                  )}
-                {photoStage !== 'mark' &&
-                  renderMode === 'photo_mapped' &&
-                  extractionMode === 'quad' &&
-                  rectifiedPreviewUrl && (
-                    <span className="absolute top-2 left-2 rounded-full border border-[#2F5FD0]/30 bg-[#FFFFFF]/92 px-2 py-0.5 text-[10px] font-semibold text-[#2F5FD0] shadow-xs">
-                      4-Corner Dewarped
-                    </span>
-                  )}
-              </div>
-
-              {tab === 'photo' && photoStage === 'mark' && (
-                <div className="rounded-xl border border-[#E5E2DC] bg-[#FFFFFF] p-3 text-[11.5px] leading-relaxed text-[#57534E]">
-                  Mark or adjust the box on the photo, choose{' '}
-                  <strong className="text-[#18181B]">Photo-Textured 3D</strong> or{' '}
-                  <strong className="text-[#18181B]">3D Shape Only</strong>, then click{' '}
-                  <strong className="text-[#18181B]">Extract Selected Item</strong>.
-                </div>
-              )}
-
-              {/* Per-Face (פאה) 4-Corner Photo Mapping for Rectangular Items */}
-              {tab !== 'mesh3d' && (
-                <div className="space-y-2">
-                  <button
-                    type="button"
-                    onClick={() => setShowFaceMapper((prev) => !prev)}
-                    className="flex w-full items-center justify-between rounded-lg border border-[#E5E2DC] bg-[#FFFFFF] px-3 py-2 text-[11.5px] font-semibold text-[#18181B] hover:border-[#2F5FD0]"
-                  >
-                    <span>
-                      Map Individual Faces (Front / Sides / Top)
-                      {Object.values(faceTextures).filter(Boolean).length > 0 && (
-                        <span className="ml-1.5 rounded-full bg-[#1E7F5C]/12 px-1.5 py-0.5 text-[10px] text-[#1E7F5C]">
-                          {Object.values(faceTextures).filter(Boolean).length} mapped
-                        </span>
-                      )}
-                    </span>
-                    <span className="text-[11px] text-[#2F5FD0]">
-                      {showFaceMapper ? 'Hide' : 'Open'}
-                    </span>
-                  </button>
-                  {showFaceMapper && (
-                    <FacePhotoMapper
-                      sourcePhotoUrl={sourcePhotoUrl}
-                      itemName={name}
-                      recipe={recipe}
-                      widthMm={widthMm}
-                      depthMm={depthMm}
-                      heightMm={heightMm}
-                      faceTextures={faceTextures}
-                      onChangeFaceTextures={(next) => {
-                        setFaceTextures(next);
-                        if (Object.values(next).some((v) => Boolean(v))) {
-                          setRenderMode('photo_mapped');
-                        }
-                      }}
-                    />
-                  )}
-                </div>
-              )}
-
-              {tab === 'mesh3d' && modelAsset && (
-                <div className="grid grid-cols-4 gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setModelAsset({
-                        ...modelAsset,
-                        frontYawDeg: (modelAsset.frontYawDeg - 90 + 360) % 360,
-                      })
-                    }
-                    className="inline-flex items-center justify-center gap-1 rounded-lg border border-[#E5E2DC] bg-[#FFFFFF] py-1.5 text-[11.5px] font-medium text-[#18181B] hover:bg-[#F7F6F3]"
-                  >
-                    <RotateCcw className="h-3.5 w-3.5" /> -90°
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setModelAsset({
-                        ...modelAsset,
-                        frontYawDeg: (modelAsset.frontYawDeg + 90) % 360,
-                      })
-                    }
-                    className="inline-flex items-center justify-center gap-1 rounded-lg border border-[#E5E2DC] bg-[#FFFFFF] py-1.5 text-[11.5px] font-medium text-[#18181B] hover:bg-[#F7F6F3]"
-                  >
-                    <RotateCw className="h-3.5 w-3.5" /> +90°
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setModelAsset({ ...modelAsset, zUpFix: !modelAsset.zUpFix })}
-                    className={`rounded-lg border py-1.5 text-[11.5px] font-medium transition-colors ${
-                      modelAsset.zUpFix
-                        ? 'border-[#2F5FD0] bg-[#EDF2FA] text-[#2F5FD0]'
-                        : 'border-[#E5E2DC] bg-[#FFFFFF] text-[#57534E]'
-                    }`}
-                  >
-                    Fix Z-Up
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setModelAsset({
-                        ...modelAsset,
-                        frontYawDeg: 0,
-                        zUpFix: false,
-                        scaleMode: 'exact_box',
-                      })
-                    }
-                    className="rounded-lg border border-[#E5E2DC] bg-[#FFFFFF] py-1.5 text-[11.5px] font-medium text-[#57534E] hover:bg-[#F7F6F3]"
-                  >
-                    Reset
-                  </button>
-                </div>
-              )}
-
-              {proposalMeta && (
-                <div className="rounded-xl border border-[#E5E2DC] bg-[#FFFFFF] p-3 text-[11.5px] text-[#57534E]">
-                  <div className="mb-1 flex items-center justify-between">
-                    <span className="font-semibold text-[#18181B]">Vision Analysis</span>
-                    <span className="font-mono-num rounded bg-[#1E7F5C]/12 px-1.5 py-0.5 text-[10px] font-semibold text-[#1E7F5C]">
-                      {proposalMeta.dimensionAnchorsFound} dim anchors
-                    </span>
-                  </div>
-                  <p className="leading-relaxed">{proposalMeta.reasoning}</p>
-                  {activeProposal?.warnings && activeProposal.warnings.length > 0 && (
-                    <div
-                      data-testid="proposal-warnings"
-                      className="mt-2 rounded-lg border border-[#D97706]/35 bg-[#FEF3C7]/60 px-2.5 py-2 text-[11px] text-[#92400E]"
-                    >
-                      <div className="font-semibold">
-                        {activeProposal.warnings.length} geometry{' '}
-                        {activeProposal.warnings.length === 1 ? 'warning' : 'warnings'}
+                {/* Only show HD 3D Mesh upgrade when an Image-to-3D provider is configured */}
+                {!editingItem &&
+                  aiStatus?.imageTo3DConfigured &&
+                  photoStage === 'review' &&
+                  sourcePhotoUrl &&
+                  renderMode !== 'photo_mapped' &&
+                  renderMode !== 'mesh_glb' && (
+                    <label className="flex cursor-pointer items-start gap-2.5 rounded-xl border border-[#E5E2DC] bg-[#F7F6F3]/80 p-3 text-[12px] hover:border-[#2F5FD0]">
+                      <input
+                        type="checkbox"
+                        checked={upgradeTo3dMesh}
+                        onChange={(e) => setUpgradeTo3dMesh(e.target.checked)}
+                        className="mt-0.5 h-4 w-4 accent-[#1C1917]"
+                      />
+                      <div>
+                        <div className="font-semibold text-[#18181B]">
+                          Upgrade to HD 3D Mesh (.glb) in background
+                        </div>
+                        <p className="mt-0.5 text-[11px] leading-snug text-[#57534E]">
+                          Places the sculpted millimeter model right away and automatically swaps in a detailed 3D mesh once ready.
+                        </p>
                       </div>
-                      <ul className="mt-1 list-disc space-y-0.5 pl-4">
-                        {activeProposal.warnings.slice(0, 5).map((w, idx) => (
-                          <li key={idx} className="leading-snug">
-                            {w}
-                          </li>
-                        ))}
-                      </ul>
-                    </div>
+                    </label>
                   )}
-                </div>
-              )}
-
-              {!editingItem &&
-                photoStage === 'review' &&
-                sourcePhotoUrl &&
-                renderMode !== 'photo_mapped' &&
-                renderMode !== 'mesh_glb' && (
-                <label className="flex cursor-pointer items-start gap-2.5 rounded-xl border border-[#E5E2DC] bg-[#F7F6F3]/80 p-3 text-[12px] hover:border-[#2F5FD0]">
-                  <input
-                    type="checkbox"
-                    checked={upgradeTo3dMesh}
-                    onChange={(e) => setUpgradeTo3dMesh(e.target.checked)}
-                    className="mt-0.5 h-4 w-4 accent-[#1C1917]"
-                  />
-                  <div>
-                    <div className="font-semibold text-[#18181B]">
-                      Upgrade to HD 3D Mesh (.glb) in background
-                    </div>
-                    <p className="mt-0.5 text-[11px] leading-snug text-[#57534E]">
-                      Places the sculpted millimeter model right away and automatically swaps in a detailed 3D mesh once ready.
-                    </p>
-                  </div>
-                </label>
-              )}
+              </div>
             </div>
-          </div>
+          )}
 
           {/* Footer */}
           <div className="flex items-center justify-end gap-2 border-t border-[#E5E2DC] bg-[#F7F6F3]/60 px-5 py-3">
@@ -2133,33 +2267,37 @@ export function CreateCatalogItemModal() {
             >
               Cancel
             </button>
-            {!editingItem && (
-              <button
-                type="button"
-                disabled={submitting || !name.trim()}
-                onClick={(e) => void handleSubmit(e, 'save_only')}
-                className="rounded-lg border border-[#E5E2DC] bg-[#FFFFFF] px-3.5 py-2 text-[12.5px] font-medium text-[#18181B] hover:border-[#D4D0C7] hover:bg-[#EFECE6] disabled:opacity-45"
-              >
-                Save to Catalog Only
-              </button>
+            {!isStep1 && (
+              <>
+                {!editingItem && (
+                  <button
+                    type="button"
+                    disabled={submitting || !name.trim()}
+                    onClick={(e) => void handleSubmit(e, 'save_only')}
+                    className="rounded-lg border border-[#E5E2DC] bg-[#FFFFFF] px-3.5 py-2 text-[12.5px] font-medium text-[#18181B] hover:border-[#D4D0C7] hover:bg-[#EFECE6] disabled:opacity-45"
+                  >
+                    Save to Catalog Only
+                  </button>
+                )}
+                {!editingItem && nextUnsavedItemIdx >= 0 && (
+                  <button
+                    type="button"
+                    disabled={submitting || !name.trim()}
+                    onClick={(e) => void handleSubmit(e, 'save_next')}
+                    className="rounded-lg border border-[#2F5FD0]/40 bg-[#EDF2FA] px-3.5 py-2 text-[12.5px] font-medium text-[#2F5FD0] hover:border-[#2F5FD0] disabled:opacity-45"
+                  >
+                    Save &amp; Next Item
+                  </button>
+                )}
+                <button
+                  type="submit"
+                  disabled={submitting || !name.trim()}
+                  className="rounded-lg bg-[#1C1917] px-4 py-2 text-[12.5px] font-medium text-white hover:bg-[#2F2A27] disabled:opacity-45"
+                >
+                  {submitting ? 'Saving…' : editingItem ? 'Save Changes' : 'Create & Place'}
+                </button>
+              </>
             )}
-            {!editingItem && nextUnsavedItemIdx >= 0 && (
-              <button
-                type="button"
-                disabled={submitting || !name.trim()}
-                onClick={(e) => void handleSubmit(e, 'save_next')}
-                className="rounded-lg border border-[#2F5FD0]/40 bg-[#EDF2FA] px-3.5 py-2 text-[12.5px] font-medium text-[#2F5FD0] hover:border-[#2F5FD0] disabled:opacity-45"
-              >
-                Save &amp; Next Item
-              </button>
-            )}
-            <button
-              type="submit"
-              disabled={submitting || !name.trim()}
-              className="rounded-lg bg-[#1C1917] px-4 py-2 text-[12.5px] font-medium text-white hover:bg-[#2F2A27] disabled:opacity-45"
-            >
-              {submitting ? 'Saving…' : editingItem ? 'Save Changes' : 'Create & Place'}
-            </button>
           </div>
         </form>
       </div>

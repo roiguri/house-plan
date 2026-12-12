@@ -67,6 +67,23 @@ export const MmRepeatSchema = z.object({
 });
 export type MmRepeat = z.infer<typeof MmRepeatSchema>;
 
+/**
+ * Circular array around a vertical (y) axis: `count` copies evenly spaced over 360°, each copy
+ * placed AND turned around `center` (x/z, default 0/0). Copy 0 is the part as written, turned by
+ * `startDeg`. Used for star bases, fan blades, pedestal legs, lamp arms, petals.
+ */
+export const MmRepeatPolarSchema = z.object({
+  count: z.number().int().min(2).max(36),
+  center: z
+    .object({
+      x: z.number().finite().default(0),
+      z: z.number().finite().default(0),
+    })
+    .optional(),
+  startDeg: z.number().finite().min(-360).max(360).optional(),
+});
+export type MmRepeatPolar = z.infer<typeof MmRepeatPolarSchema>;
+
 export const MmPartSchema = z.object({
   label: z.string().max(60).optional(),
   shape: CompoundPartShapeSchema,
@@ -104,6 +121,7 @@ export const MmPartSchema = z.object({
   motion: MmPartMotionSchema.optional(),
   mirror: z.array(z.enum(['x', 'z'])).max(2).optional(),
   repeat: MmRepeatSchema.optional(),
+  repeatPolar: MmRepeatPolarSchema.optional(),
 });
 export type MmPart = z.infer<typeof MmPartSchema>;
 
@@ -230,6 +248,80 @@ function rotatePointXYZ(
     y = ny;
   }
   return { x, y, z };
+}
+
+type Mat3 = [number, number, number, number, number, number, number, number, number];
+
+/** Rotation matrix of a part's `rot` as the renderer applies it: x first, then y, then z (M = Rz·Ry·Rx). */
+function matFromRotXYZ(rot: { x: number; y: number; z: number }): Mat3 {
+  const [ca, sa] = [Math.cos(rot.x * DEG_TO_RAD), Math.sin(rot.x * DEG_TO_RAD)];
+  const [cb, sb] = [Math.cos(rot.y * DEG_TO_RAD), Math.sin(rot.y * DEG_TO_RAD)];
+  const [cc, sc] = [Math.cos(rot.z * DEG_TO_RAD), Math.sin(rot.z * DEG_TO_RAD)];
+  return [
+    cc * cb, cc * sb * sa - sc * ca, cc * sb * ca + sc * sa,
+    sc * cb, sc * sb * sa + cc * ca, sc * sb * ca - cc * sa,
+    -sb, cb * sa, cb * ca,
+  ];
+}
+
+/** Inverse of `matFromRotXYZ` (degrees, same x → y → z order). */
+function rotXYZFromMat(m: Mat3): { x: number; y: number; z: number } {
+  const sb = clamp(-m[6], -1, 1);
+  const b = Math.asin(sb);
+  if (Math.abs(Math.cos(b)) > 1e-6) {
+    return {
+      x: normalizeDeg(Math.atan2(m[7], m[8]) / DEG_TO_RAD),
+      y: normalizeDeg(b / DEG_TO_RAD),
+      z: normalizeDeg(Math.atan2(m[3], m[0]) / DEG_TO_RAD),
+    };
+  }
+  // Gimbal lock (y = ±90°): fold z into x.
+  return { x: normalizeDeg(Math.atan2(-m[5], m[4]) / DEG_TO_RAD), y: normalizeDeg(b / DEG_TO_RAD), z: 0 };
+}
+
+function mulMat3(a: Mat3, b: Mat3): Mat3 {
+  const r = new Array(9).fill(0) as Mat3;
+  for (let i = 0; i < 3; i++)
+    for (let j = 0; j < 3; j++)
+      r[i * 3 + j] = a[i * 3]! * b[j]! + a[i * 3 + 1]! * b[3 + j]! + a[i * 3 + 2]! * b[6 + j]!;
+  return r;
+}
+
+/** Rotates (x, z) around a vertical axis through (cx, cz) by `deg`, same direction as `rot.y`. */
+function rotateAroundY(x: number, z: number, cx: number, cz: number, deg: number): { x: number; z: number } {
+  const a = deg * DEG_TO_RAD;
+  const [c, s] = [Math.cos(a), Math.sin(a)];
+  const dx = x - cx;
+  const dz = z - cz;
+  return { x: cleanZero(cx + dx * c + dz * s), z: cleanZero(cz - dx * s + dz * c) };
+}
+
+/** One copy of a circular array: the part placed and turned `deg` around the vertical axis through `center`. */
+function turnPartAroundY(part: ExpandedPart, deg: number, center: { x: number; z: number }): ExpandedPart {
+  const turn = (p: { x: number; y: number; z: number }) => ({ ...rotateAroundY(p.x, p.z, center.x, center.z, deg), y: p.y });
+  const motion = part.motion ? structuredClone(part.motion) : undefined;
+  if (motion?.type === 'hinge') motion.pivot = turn(motion.pivot);
+  else if (motion?.type === 'scale') motion.anchor = turn(motion.anchor);
+  else if (motion?.type === 'slide') {
+    const v = rotateAroundY(motion.dxMm ?? 0, motion.dzMm ?? 0, 0, 0, deg);
+    motion.dxMm = v.x;
+    motion.dzMm = v.z;
+  }
+  return {
+    ...part,
+    size: part.size ? { ...part.size } : undefined,
+    at: part.at ? turn(part.at) : undefined,
+    // Ry(θ)·Ry(b)·Rx(a) = Ry(θ+b)·Rx(a): without a z-rotation the turn simply adds to rot.y
+    // (keeps angles readable); with one, compose the matrices and decompose in the renderer's order.
+    rot:
+      part.rot.z === 0
+        ? { x: part.rot.x, y: normalizeDeg(part.rot.y + deg), z: 0 }
+        : rotXYZFromMat(mulMat3(matFromRotXYZ({ x: 0, y: deg, z: 0 }), matFromRotXYZ(part.rot))),
+    profile: part.profile?.map((p) => ({ ...p })),
+    polygon: part.polygon?.map((p) => ({ ...p })),
+    path: part.path?.map(turn),
+    motion,
+  };
 }
 
 function isMultipleOf90(deg: number): boolean {
@@ -616,12 +708,28 @@ function validateAndExpandRawParts(
       repeated.push(copy);
     }
 
-    // 2. Expand mirror (x, then z)
+    // 2. Expand circular repeat around the vertical axis (each copy placed AND turned)
+    let polar = repeated;
+    if (part.repeatPolar) {
+      const count = Math.max(2, Math.round(part.repeatPolar.count));
+      const center = { x: part.repeatPolar.center?.x ?? 0, z: part.repeatPolar.center?.z ?? 0 };
+      const start = part.repeatPolar.startDeg ?? 0;
+      polar = [];
+      for (const item of repeated) {
+        for (let k = 0; k < count; k++) {
+          const copy = turnPartAroundY(item, start + (k * 360) / count, center);
+          copy.label = item.label ? `${item.label} ${k + 1}`.slice(0, 60) : item.label;
+          polar.push(copy);
+        }
+      }
+    }
+
+    // 3. Expand mirror (x, then z)
     const mirrorAxes = part.mirror ?? [];
     const mirrorX = mirrorAxes.includes('x');
     const mirrorZ = mirrorAxes.includes('z');
 
-    let mirrored = repeated;
+    let mirrored = polar;
     if (mirrorX) {
       const next: ExpandedPart[] = [];
       for (const item of mirrored) {
@@ -788,10 +896,14 @@ export function mmPartsToCompound(
     }
   }
 
-  // Check floating parts (bottom > 15 mm above floor and box touches no other part ± 10 mm)
+  // Check floating parts (bottom > 15 mm above floor and box touches no other part ± 10 mm).
+  // Parts touching the item's back face are supported by the wall it stands or hangs against
+  // (soap dish, towel ring, wall-mounted brackets).
+  const backFaceZ = Math.min(...groundedBounds.map((b) => b.minZ));
   for (let i = 0; i < groundedParts.length; i++) {
     const box = groundedBounds[i]!;
     if (box.minY <= FLOATING_FLOOR_THRESHOLD_MM) continue;
+    if (box.minZ <= backFaceZ + FLOATING_TOUCH_MARGIN_MM) continue;
     let touchesAny = false;
     for (let j = 0; j < groundedParts.length; j++) {
       if (i === j) continue;

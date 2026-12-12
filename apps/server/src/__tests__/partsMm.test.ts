@@ -285,6 +285,126 @@ describe('partsMm converter', () => {
     expect(res.issues.some((i) => i.severity === 'error' && i.message.includes('Floating part'))).toBe(true);
     expect(res.issues.some((i) => i.severity === 'error' && i.message.includes('glow'))).toBe(true);
   });
+
+  it('repeatPolar places AND turns copies so each spoke points away from the hub', () => {
+    const parts: MmPart[] = [
+      { label: 'Hub', shape: 'cylinder', size: { w: 60, h: 60, d: 60 }, at: { x: 0, y: 80, z: 0 }, color: '#111111' },
+      // one spoke written pointing toward +z (front), long along z
+      {
+        label: 'Spoke',
+        shape: 'box',
+        size: { w: 30, h: 22, d: 250 },
+        at: { x: 0, y: 80, z: 155 },
+        color: '#111111',
+        repeatPolar: { count: 5 },
+      },
+    ];
+    const res = mmPartsToCompound(parts, { category: 'seating' });
+    expect(res.issues.filter((i) => i.severity === 'error')).toEqual([]);
+    const hub = res.compoundParts[0]!;
+    const spokes = res.compoundParts.slice(1);
+    expect(spokes).toHaveLength(5);
+    const hubX = hub.cxFrac * res.widthMm;
+    const hubZ = hub.czFrac * res.depthMm;
+    spokes.forEach((p, k) => {
+      const dx = p.cxFrac * res.widthMm - hubX;
+      const dz = p.czFrac * res.depthMm - hubZ;
+      expect(Math.hypot(dx, dz)).toBeCloseTo(155, 0);
+      // the spoke's long axis (+z after rot.y) must point the same way as its offset from the hub
+      const yaw = ((p.rotYDeg ?? 0) * Math.PI) / 180;
+      const axis = { x: Math.sin(yaw), z: Math.cos(yaw) };
+      expect(axis.x * (dx / 155) + axis.z * (dz / 155)).toBeCloseTo(1, 3);
+      expect(p.label).toBe(`Spoke ${k + 1}`);
+    });
+  });
+
+  it('repeatPolar composes the turn with an existing tilt and turns tube paths', () => {
+    const parts: MmPart[] = [
+      { label: 'Base', shape: 'cylinder', size: { w: 200, h: 40, d: 200 }, at: { x: 0, y: 20, z: 0 }, color: '#FFFFFF' },
+      {
+        label: 'Blade',
+        shape: 'box',
+        size: { w: 120, h: 10, d: 300 },
+        at: { x: 0, y: 45, z: 250 },
+        rot: { x: 10 },
+        color: '#FFFFFF',
+        repeatPolar: { count: 4 },
+      },
+      {
+        label: 'Arm',
+        shape: 'tube',
+        path: [
+          { x: 0, y: 40, z: 90 },
+          { x: 0, y: 40, z: 150 },
+        ],
+        radiusMm: 6,
+        color: '#FFFFFF',
+        repeatPolar: { count: 4 },
+      },
+    ];
+    const res = mmPartsToCompound(parts, { category: 'lighting' });
+    expect(res.issues.filter((i) => i.severity === 'error')).toEqual([]);
+    const blade2 = res.compoundParts.find((p) => p.label === 'Blade 2')!;
+    // 90° turn around y applied after the part's own tilt: tilt stays on x, yaw becomes 90
+    expect(blade2.rotXDeg ?? 0).toBeCloseTo(10, 3);
+    expect(blade2.rotYDeg ?? 0).toBeCloseTo(90, 3);
+    expect(blade2.rotZDeg ?? 0).toBeCloseTo(0, 3);
+    expect(blade2.cxFrac * res.widthMm).toBeCloseTo(250, 0);
+    const arm2 = res.compoundParts.find((p) => p.label === 'Arm 2')!;
+    // the second arm now runs along +x: its tube box is long in x, thin in z
+    expect(arm2.widthFrac * res.widthMm).toBeGreaterThan(arm2.depthFrac * res.depthMm);
+  });
+
+  it('repeatPolar composes the turn with a z-rotation exactly (matrix path)', () => {
+    const rad = Math.PI / 180;
+    const rotate = (v: number[], r: { x: number; y: number; z: number }) => {
+      let [x, y, z] = v as [number, number, number];
+      let c = Math.cos(r.x * rad), s = Math.sin(r.x * rad);
+      [y, z] = [y * c - z * s, y * s + z * c];
+      c = Math.cos(r.y * rad); s = Math.sin(r.y * rad);
+      [x, z] = [x * c + z * s, -x * s + z * c];
+      c = Math.cos(r.z * rad); s = Math.sin(r.z * rad);
+      [x, y] = [x * c - y * s, x * s + y * c];
+      return [x, y, z];
+    };
+    const own = { x: 20, y: 15, z: 35 };
+    const parts: MmPart[] = [
+      { label: 'Hub', shape: 'sphere', size: { w: 400, h: 400, d: 400 }, at: { x: 0, y: 200, z: 0 }, color: '#FFFFFF' },
+      { label: 'Arm', shape: 'box', size: { w: 40, h: 40, d: 160 }, at: { x: 0, y: 200, z: 180 }, rot: own, color: '#FFFFFF', repeatPolar: { count: 3 } },
+    ];
+    const res = mmPartsToCompound(parts, { category: 'lighting' });
+    const arm2 = res.compoundParts.find((p) => p.label === 'Arm 2')!;
+    const got = { x: arm2.rotXDeg ?? 0, y: arm2.rotYDeg ?? 0, z: arm2.rotZDeg ?? 0 };
+    for (const v of [[1, 0, 0], [0, 1, 0], [0, 0, 1]]) {
+      const expected = rotate(rotate(v, own), { x: 0, y: 120, z: 0 });
+      const actual = rotate(v, got);
+      expected.forEach((e, i) => expect(actual[i]).toBeCloseTo(e, 6));
+    }
+  });
+
+  it('treats parts touching the back face (wall) as supported, but still flags floating ones', () => {
+    const base: MmPart = {
+      label: 'Back panel',
+      shape: 'box',
+      size: { w: 600, h: 1000, d: 20 },
+      at: { x: 0, y: 500, z: -150 },
+      color: '#DDDDDD',
+    };
+    const onWall: MmPart = {
+      label: 'Soap dish',
+      shape: 'rounded_box',
+      size: { w: 140, h: 40, d: 90 },
+      at: { x: 600, y: 300, z: -115 }, // well clear of the panel, but its back is on the wall plane
+      color: '#FFFFFF',
+    };
+    const floating: MmPart = { ...onWall, label: 'Loose dish', at: { x: 600, y: 300, z: 100 } };
+
+    const wallRes = mmPartsToCompound([base, onWall], { category: 'bathroom' });
+    expect(wallRes.issues.some((i) => i.message.includes('Floating part'))).toBe(false);
+
+    const floatRes = mmPartsToCompound([base, floating], { category: 'bathroom' });
+    expect(floatRes.issues.some((i) => i.severity === 'error' && i.message.includes('Loose dish'))).toBe(true);
+  });
 });
 
 describe('compoundToMmParts round-trip', () => {

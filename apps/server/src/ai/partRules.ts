@@ -35,7 +35,7 @@ export const MM_PART_SCHEMA_DOC = `"plan": string (list the main components with
   "shape": "box" | "rounded_box" | "cylinder" | "tapered_cylinder" | "sphere" | "dome" | "lathe" | "extrude" | "tube",
   "size"?: { "w": intMm, "h": intMm, "d": intMm },              // required for all shapes EXCEPT "tube"
   "at"?: { "x": intMm, "y": intMm, "z": intMm },                // part CENTRE in item-local mm; required EXCEPT "tube"
-  "rot"?: { "x"?: deg, "y"?: deg, "z"?: deg },                  // degrees, applied x -> y -> z
+  "rot"?: { "x"?: deg, "y"?: deg, "z"?: deg },                  // degrees, applied x -> y -> z (see ROTATION below)
   "bevelMm"?: 0..80,
   "profile"?: [{ "r": intMm, "y": intMm }],                     // "lathe" only: radius & height from part's bottom (0..h)
   "polygon"?: [{ "x": intMm, "y": intMm }],                     // "extrude" only: XY silhouette centered on part, extruded along z
@@ -47,7 +47,8 @@ export const MM_PART_SCHEMA_DOC = `"plan": string (list the main components with
   "opacity"?: 0.05..1,
   "role"?: "primary" | "accent" | "metal" | "glass" | "photo_surface" | "glow",
   "mirror"?: ("x" | "z")[],                                     // emit mirrored copies across x=0 and/or z=0
-  "repeat"?: { "count": int, "step": { "x"?: intMm, "y"?: intMm, "z"?: intMm } }
+  "repeat"?: { "count": int, "step": { "x"?: intMm, "y"?: intMm, "z"?: intMm } },   // straight row: copies are moved, NOT turned
+  "repeatPolar"?: { "count": int, "center"?: { "x": intMm, "z": intMm }, "startDeg"?: deg }  // circle around a vertical axis: copies are moved AND turned
 }]`;
 
 /**
@@ -55,8 +56,9 @@ export const MM_PART_SCHEMA_DOC = `"plan": string (list the main components with
  */
 export const PART_RULES_SHEET = `3D PART BUILDER RULES (strict):
 - Frame & units: item-local integer millimetres (mm). Origin (0, 0, 0) is at the footprint centre on the floor: x = width (right +), y = up (floor = 0), z = depth (front = +z). "at" is the part CENTRE.
-- Budget: <= 48 parts AFTER expanding mirror and repeat. Every part must rest on the floor (bottom <= 15 mm) or touch another part (within 10 mm) — NO floating parts.
-- Shortcuts: use "mirror": ["x"] for left/right pairs (arms, handles, doors), "mirror": ["x", "z"] for 4 symmetrical legs/feet, and "repeat": { "count", "step" } for shelves, slats, drawers, or fan blades.
+- Budget: <= 48 parts AFTER expanding mirror and repeat. Every part must rest on the floor (bottom <= 15 mm), touch another part (within 10 mm), or touch the item's back face (the wall) — NO floating parts.
+- Shortcuts: use "mirror": ["x"] for left/right pairs (arms, handles, doors), "mirror": ["x", "z"] for 4 symmetrical legs/feet, "repeat": { "count", "step" } for straight rows (shelves, slats, drawers), and "repeatPolar": { "count", "center" } for anything arranged in a circle (office-chair star base spokes and casters, fan blades, pedestal-table legs, lamp arms, petals). With repeatPolar, write ONE copy pointing toward +z (front) from the centre and let the server place and turn the others.
+- ROTATION (right-handed, item frame): "rot.y": +90 turns the part's front (+z) to face +x (right), and its +x side to face -z (back); "rot.y": -90 turns +z toward -x. "rot.x": +90 tips the part's top (+y) toward +z (front). "rot.z": +90 turns the part's +x side to point up (+y). Long horizontal members are easiest as "tube" (give both end points) or as a box already sized along x or z, which avoids rotation entirely.
 - Primitives:
   * "tube" (with absolute mm "path" and "radiusMm"; omit "size"/"at") for rods, tubular frames, cords, handles, faucets, and vines.
   * "lathe" (with mm "profile": [{r, y}], y from part's bottom) for anything turned or round: lampshades, pots, bowls, vases, sinks, pedestals.

@@ -1012,7 +1012,7 @@ export function CreateCatalogItemModal() {
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-[#18181B]/30 p-3 backdrop-blur-[1.5px]"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-[#18181B]/30 p-2 sm:p-3 backdrop-blur-[1.5px]"
       onClick={closeCreateCatalogModal}
     >
       <div
@@ -1020,27 +1020,27 @@ export function CreateCatalogItemModal() {
         aria-modal="true"
         aria-label={editingItem ? 'Edit Catalog Item' : 'Create Catalog Item'}
         onClick={(e) => e.stopPropagation()}
-        className="flex max-h-[90vh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl border border-[#E5E2DC] bg-[#FFFFFF]"
+        className="flex max-h-[92vh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl border border-[#E5E2DC] bg-[#FFFFFF]"
         style={{ boxShadow: 'var(--shadow-modal)' }}
       >
         {/* Modal Header */}
-        <div className="flex items-center justify-between border-b border-[#E5E2DC] px-5 py-3.5">
-          <div className="flex items-center gap-2.5">
-            <div className="flex h-8 w-8 items-center justify-center rounded-lg border border-[#E5E2DC] bg-[#F7F6F3] text-[#18181B]">
+        <div className="flex items-center justify-between border-b border-[#E5E2DC] px-3.5 py-3 sm:px-5 sm:py-3.5">
+          <div className="flex min-w-0 items-center gap-2.5">
+            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[#E5E2DC] bg-[#F7F6F3] text-[#18181B]">
               <Sparkles className="h-4 w-4" />
             </div>
-            <div>
-              <h2 className="text-[15.5px] font-semibold tracking-[-0.01em] text-[#18181B]">
+            <div className="min-w-0">
+              <h2 className="truncate text-[14.5px] font-semibold tracking-[-0.01em] text-[#18181B] sm:text-[15.5px]">
                 {editingItem ? 'Edit Catalog Item' : 'Quick Item Studio'}
               </h2>
-              <p className="text-[11.5px] text-[#57534E]">
+              <p className="hidden text-[11.5px] text-[#57534E] sm:block">
                 Turn photos, specifications, or 3D meshes into millimeter-exact furniture
               </p>
             </div>
           </div>
 
-          <div className="flex items-center gap-2.5">
-            <span className="font-mono-num inline-flex items-center gap-1.5 rounded-full border border-[#E5E2DC] bg-[#F7F6F3] px-2.5 py-0.5 text-[10.5px] font-medium text-[#57534E]">
+          <div className="flex shrink-0 items-center gap-2">
+            <span className="font-mono-num hidden items-center gap-1.5 rounded-full border border-[#E5E2DC] bg-[#F7F6F3] px-2.5 py-0.5 text-[10.5px] font-medium text-[#57534E] sm:inline-flex">
               <span
                 className={`h-1.5 w-1.5 rounded-full ${
                   aiStatus?.geminiConfigured ? 'bg-[#1E7F5C]' : 'bg-[#B45309]'
@@ -1060,7 +1060,7 @@ export function CreateCatalogItemModal() {
         </div>
 
         {/* Studio Mode Tabs */}
-        <div className="flex items-center justify-between border-b border-[#E5E2DC] bg-[#F7F6F3]/60 px-5 py-2">
+        <div className="flex items-center justify-between overflow-x-auto border-b border-[#E5E2DC] bg-[#F7F6F3]/60 px-3 py-2 sm:px-5">
           <div className="flex items-center gap-1 rounded-lg bg-[#EFECE6] p-0.5">
             <button
               type="button"

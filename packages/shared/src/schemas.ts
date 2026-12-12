@@ -729,6 +729,32 @@ function validateItemVerticalRules(
   }
 }
 
+export const DimensionAxisSourceSchema = z.enum(['measured', 'spec', 'estimated']);
+export type DimensionAxisSource = z.infer<typeof DimensionAxisSourceSchema>;
+
+export const DimensionSourceSchema = z.object({
+  widthMm: DimensionAxisSourceSchema.optional(),
+  depthMm: DimensionAxisSourceSchema.optional(),
+  heightMm: DimensionAxisSourceSchema.optional(),
+});
+export type DimensionSource = z.infer<typeof DimensionSourceSchema>;
+
+export const SpecSourceUrlSchema = z
+  .string()
+  .trim()
+  .url()
+  .max(500)
+  .refine((u) => u.startsWith('https://'), { message: 'Spec source URL must use https://' });
+
+export const SpecSourcesSchema = z.array(SpecSourceUrlSchema).max(5);
+
+export const KnownDimensionsSchema = z.object({
+  widthMm: PositiveIntMmSchema.optional(),
+  depthMm: PositiveIntMmSchema.optional(),
+  heightMm: PositiveIntMmSchema.optional(),
+});
+export type KnownDimensions = z.infer<typeof KnownDimensionsSchema>;
+
 export const CatalogItemSchema = z
   .object({
     id: z.string().min(1),
@@ -738,6 +764,8 @@ export const CatalogItemSchema = z
     widthMm: PositiveIntMmSchema,
     depthMm: PositiveIntMmSchema,
     heightMm: PositiveIntMmSchema,
+    dimensionSource: DimensionSourceSchema.optional(),
+    specSources: SpecSourcesSchema.optional(),
     hangBelowMm: z.number().int().nonnegative().optional(),
     stackSurfaces: z.array(StackSurfaceSchema).max(24).optional(),
     light: ItemLightSchema.optional(),
@@ -778,6 +806,8 @@ const CreateCatalogItemInputBaseSchema = z.object({
   widthMm: PositiveIntMmSchema,
   depthMm: PositiveIntMmSchema,
   heightMm: PositiveIntMmSchema,
+  dimensionSource: DimensionSourceSchema.optional(),
+  specSources: SpecSourcesSchema.optional(),
   hangBelowMm: z.number().int().nonnegative().optional(),
   stackSurfaces: z.array(StackSurfaceSchema).max(24).optional(),
   light: ItemLightSchema.optional(),
@@ -838,6 +868,8 @@ export const PlacedItemSchema = z
     widthMm: PositiveIntMmSchema,
     depthMm: PositiveIntMmSchema,
     heightMm: PositiveIntMmSchema,
+    dimensionSource: DimensionSourceSchema.optional(),
+    specSources: SpecSourcesSchema.optional(),
     hangBelowMm: z.number().int().nonnegative().optional(),
     stackSurfaces: z.array(StackSurfaceSchema).max(24).optional(),
     light: ItemLightSchema.optional(),
@@ -1353,6 +1385,8 @@ export const VisionItemProposalSchema = z.object({
   widthMm: PositiveIntMmSchema,
   depthMm: PositiveIntMmSchema,
   heightMm: PositiveIntMmSchema,
+  dimensionSource: DimensionSourceSchema.optional(),
+  specSources: SpecSourcesSchema.optional(),
   defaultElevationMm: z.number().int().nonnegative().default(0),
   primaryColor: z.string().min(4).max(32),
   accentColor: z.string().min(4).max(32),
@@ -1387,6 +1421,10 @@ export const EnhanceCatalogItemProposalSchema = z.object({
   widthMm: PositiveIntMmSchema,
   depthMm: PositiveIntMmSchema,
   heightMm: PositiveIntMmSchema,
+  dimensionSource: DimensionSourceSchema.optional(),
+  specSources: SpecSourcesSchema.optional(),
+  brand: z.string().max(120).optional(),
+  productUrl: z.string().max(500).optional(),
   primaryColor: z.string().min(4).max(32),
   accentColor: z.string().min(4).max(32),
   materialSpec: z.string().max(160).optional(),

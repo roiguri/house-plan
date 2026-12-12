@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import type Database from 'better-sqlite3';
 import {
   AutoTraceWallsProposalSchema,
   CleanExtractResultSchema,
@@ -24,8 +25,10 @@ import {
   type CleanExtractResult,
   type CompoundPart,
   type DetectedSceneItem,
+  type DimensionSource,
   type DoorMatchProposal,
   type EnhanceCatalogItemProposal,
+  type KnownDimensions,
   type ModelAssetConfig,
   type NormalizedBBox2D,
   type NormalizedQuad2D,
@@ -50,6 +53,12 @@ import {
   formatExemplarsForPrompt,
   selectExemplars,
 } from './partRules.js';
+import {
+  lookupProductSpecs,
+  resolveDimensions,
+  sanitizeHttpsUrls,
+  type ProductSpecLookupInput,
+} from './specLookup.js';
 
 export type GeminiJsonCaller = (
   prompt: string,
@@ -1441,17 +1450,83 @@ export async function extractFurnitureFromPhoto(input: {
   surfaceQuadNorm?: NormalizedQuad2D;
   selectedLabel?: string;
   preferredMode?: 'photo_mapped' | 'shape_3d';
-  knownDimensions?: { widthMm?: number; depthMm?: number; heightMm?: number };
+  knownDimensions?: KnownDimensions;
+  brand?: string;
+  model?: string;
+  productUrl?: string;
+  lookupSpecs?: boolean;
+  db?: Database.Database;
   callJson?: GeminiJsonCaller;
+  callSearch?: ProductSpecLookupInput['callSearch'];
 }): Promise<VisionItemProposal> {
-  if (!input.bboxNorm && !input.selectedLabel && !input.preferredMode && !input.knownDimensions && !input.callJson) {
+  const brandTrim = input.brand?.trim() || undefined;
+  const modelTrim = input.model?.trim() || undefined;
+  const productUrlTrim = input.productUrl?.trim() || undefined;
+  const hasProductIdentity = Boolean((brandTrim && modelTrim) || productUrlTrim);
+  const hasMeasuredDims = Boolean(
+    input.knownDimensions &&
+      (input.knownDimensions.widthMm ||
+        input.knownDimensions.depthMm ||
+        input.knownDimensions.heightMm),
+  );
+
+  if (
+    !input.bboxNorm &&
+    !input.selectedLabel &&
+    !input.preferredMode &&
+    !hasMeasuredDims &&
+    !hasProductIdentity &&
+    !input.callJson
+  ) {
     const scene = await extractSceneItemsFromPhoto(input);
     return scene.items[scene.primaryIndex] ?? scene.items[0]!;
   }
 
   const status = getAiProvidersStatus();
   const startedAt = Date.now();
-  const effectiveHint = [input.selectedLabel, input.hintText].filter(Boolean).join(' · ');
+  const effectiveHint = [
+    input.selectedLabel,
+    brandTrim,
+    modelTrim,
+    input.hintText,
+  ]
+    .filter(Boolean)
+    .join(' · ');
+
+  // 1. Optional spec lookup (default true when brand+model or productUrl is given)
+  const shouldLookup = input.lookupSpecs ?? hasProductIdentity;
+  let specResult: Awaited<ReturnType<typeof lookupProductSpecs>> = null;
+  let lookupFailedWarning: string | undefined;
+  if (shouldLookup && hasProductIdentity) {
+    specResult = await lookupProductSpecs({
+      brand: brandTrim,
+      model: modelTrim,
+      productUrl: productUrlTrim,
+      hint: effectiveHint || undefined,
+      db: input.db,
+      callSearch: input.callSearch,
+    });
+    if (!specResult) {
+      lookupFailedWarning =
+        'Spec lookup did not find published dimensions; using photo estimate for unspecified axes.';
+    }
+  }
+
+  // 2. Resolve per-axis dimensions: measured > spec > estimated
+  const resolved = resolveDimensions(input.knownDimensions, specResult?.dims);
+  const resolvedKnown =
+    resolved.knownDimensions.widthMm ||
+    resolved.knownDimensions.depthMm ||
+    resolved.knownDimensions.heightMm
+      ? resolved.knownDimensions
+      : undefined;
+  const specSources = specResult?.sources.length
+    ? sanitizeHttpsUrls(specResult.sources, 5)
+    : undefined;
+  const preBuildWarnings = [
+    ...resolved.warnings,
+    ...(lookupFailedWarning ? [lookupFailedWarning] : []),
+  ];
 
   if (!input.callJson && (!status.geminiConfigured || !input.imageBuffer)) {
     const prop = buildMockProposal({
@@ -1469,10 +1544,23 @@ export async function extractFurnitureFromPhoto(input: {
       input.preferredMode === 'photo_mapped' ||
       (!input.preferredMode && prefersPhotoMappedMode(prop.recipe));
 
+    const finalWidthMm = resolved.knownDimensions.widthMm ?? prop.widthMm;
+    const finalDepthMm = resolved.knownDimensions.depthMm ?? prop.depthMm;
+    const finalHeightMm = resolved.knownDimensions.heightMm ?? prop.heightMm;
+    const mergedWarnings = preBuildWarnings.length > 0 ? preBuildWarnings : undefined;
+
     if (forcePhoto) {
       return VisionItemProposalSchema.parse({
         ...prop,
-        name: input.selectedLabel || prop.name,
+        name: input.selectedLabel || [brandTrim, modelTrim].filter(Boolean).join(' ') || prop.name,
+        widthMm: finalWidthMm,
+        depthMm: finalDepthMm,
+        heightMm: finalHeightMm,
+        dimensionSource: resolved.dimensionSource,
+        specSources,
+        brand: brandTrim ?? prop.brand,
+        productUrl: productUrlTrim ?? prop.productUrl,
+        warnings: mergedWarnings,
         recommendedMode: 'photo_mapped',
         compoundParts: [],
         photoTextureUrl: input.photoUrl,
@@ -1484,7 +1572,15 @@ export async function extractFurnitureFromPhoto(input: {
 
     return VisionItemProposalSchema.parse({
       ...prop,
-      name: input.selectedLabel || prop.name,
+      name: input.selectedLabel || [brandTrim, modelTrim].filter(Boolean).join(' ') || prop.name,
+      widthMm: finalWidthMm,
+      depthMm: finalDepthMm,
+      heightMm: finalHeightMm,
+      dimensionSource: resolved.dimensionSource,
+      specSources,
+      brand: brandTrim ?? prop.brand,
+      productUrl: productUrlTrim ?? prop.productUrl,
+      warnings: mergedWarnings,
       recommendedMode: prop.compoundParts.length > 0 ? 'compound' : 'parametric',
       photoTextureUrl: undefined,
       sourcePhotoUrl: input.photoUrl,
@@ -1497,14 +1593,31 @@ export async function extractFurnitureFromPhoto(input: {
     ? `[${Math.round(input.bboxNorm.yMin * 1000)}, ${Math.round(input.bboxNorm.xMin * 1000)}, ${Math.round(input.bboxNorm.yMax * 1000)}, ${Math.round(input.bboxNorm.xMax * 1000)}]`
     : 'full frame';
 
-  const knownDimLine = input.knownDimensions
-    ? `Known target dimensions (match within 3%): ${[
-        input.knownDimensions.widthMm ? `width=${input.knownDimensions.widthMm}mm` : '',
-        input.knownDimensions.depthMm ? `depth=${input.knownDimensions.depthMm}mm` : '',
-        input.knownDimensions.heightMm ? `height=${input.knownDimensions.heightMm}mm` : '',
+  const productContextLine = hasProductIdentity
+    ? `Known product identity: ${[
+        brandTrim ? `brand="${brandTrim}"` : '',
+        modelTrim ? `model="${modelTrim}"` : '',
+        productUrlTrim ? `url="${productUrlTrim}"` : '',
       ]
         .filter(Boolean)
         .join(', ')}.`
+    : '';
+
+  const knownDimLine = resolvedKnown
+    ? `Known target dimensions (match within 3%): ${[
+        resolvedKnown.widthMm
+          ? `width=${resolvedKnown.widthMm}mm (${resolved.dimensionSource.widthMm})`
+          : '',
+        resolvedKnown.depthMm
+          ? `depth=${resolvedKnown.depthMm}mm (${resolved.dimensionSource.depthMm})`
+          : '',
+        resolvedKnown.heightMm
+          ? `height=${resolvedKnown.heightMm}mm (${resolved.dimensionSource.heightMm})`
+          : '',
+        specResult?.seatHeightMm ? `seatHeight=${specResult.seatHeightMm}mm (spec)` : '',
+      ]
+        .filter(Boolean)
+        .join(', ')}.${specResult?.note ? ` Note: ${specResult.note}` : ''}`
     : '';
 
   const exemplarsText =
@@ -1517,13 +1630,13 @@ export async function extractFurnitureFromPhoto(input: {
       ? `The user chose PHOTO-TEXTURED 3D:
 - Set "recommendedMode": "photo_mapped" and "parts": [].
 - Estimate true real-world integer millimeter widthMm, depthMm, heightMm for this object.
-- Set primaryColor to the outer frame / side finish hex color (e.g. pine wood or painted metal carcass).
+${knownDimLine ? `- ${knownDimLine}\n` : ''}- Set primaryColor to the outer frame / side finish hex color (e.g. pine wood or painted metal carcass).
 - Provide quad_2d (4 clockwise [y, x] corners on 0..1000 grid) tightly tracing the outer edges of the object's front elevation face (or flat floor surface if it is a rug).`
       : `The user chose 3D CAD MESH:
 - Prefer "recommendedMode": "compound" with detailed, sculpted millimetre "parts" that faithfully recreate the exact item in the photo (silhouette, cushions, legs, handles, curves, shelves, trim, and colors).
 - CRITICAL for open shelving/bookcases/cabinets: include ALL visible horizontal shelves, vertical side uprights, doors/handles, and legs/plinth.
 - CRITICAL for architectural fixtures (double closet/alcove doors, sliding doors, louvered utility doors, AC units, wall TVs, radiators, range hoods, curtains, slat wall panels): use category "fixtures" and accurate thin depthMm (e.g. 60-100 mm for door fronts).
-${knownDimLine ? `- ${knownDimLine}\n` : ''}
+${productContextLine ? `- ${productContextLine}\n` : ''}${knownDimLine ? `- ${knownDimLine}\n` : ''}
 ${PART_RULES_SHEET}
 
 ${exemplarsText}`;
@@ -1567,7 +1680,7 @@ User hint: ${effectiveHint || 'none'}.`;
   const raw1 = await caller(prompt, imgArg);
   const elapsed1 = Math.max(1, Date.now() - startedAt);
   let result = normalizeGeminiVisionItem(raw1, input.photoUrl, elapsed1, {
-    knownDimensions: input.knownDimensions,
+    knownDimensions: resolvedKnown,
     skipPartsConversion,
   });
   logPartConversionAttempt('item-extract', 1, result.issues, result.plan);
@@ -1579,7 +1692,7 @@ User hint: ${effectiveHint || 'none'}.`;
       const raw2 = await caller(repairPrompt, imgArg);
       const elapsed2 = Math.max(1, Date.now() - startedAt);
       const repaired = normalizeGeminiVisionItem(raw2, input.photoUrl, elapsed2, {
-        knownDimensions: input.knownDimensions,
+        knownDimensions: resolvedKnown,
         skipPartsConversion,
       });
       logPartConversionAttempt('item-extract', 2, repaired.issues, repaired.plan);
@@ -1600,11 +1713,19 @@ User hint: ${effectiveHint || 'none'}.`;
     (!input.preferredMode && normalized.recommendedMode === 'photo_mapped');
 
   if (forcePhoto) {
+    const photoWarnings = preBuildWarnings.length > 0 ? preBuildWarnings : undefined;
     return VisionItemProposalSchema.parse({
       ...normalized,
+      widthMm: resolved.knownDimensions.widthMm ?? normalized.widthMm,
+      depthMm: resolved.knownDimensions.depthMm ?? normalized.depthMm,
+      heightMm: resolved.knownDimensions.heightMm ?? normalized.heightMm,
+      dimensionSource: resolved.dimensionSource,
+      specSources,
+      brand: brandTrim ?? normalized.brand,
+      productUrl: productUrlTrim ?? normalized.productUrl,
       recommendedMode: 'photo_mapped',
       compoundParts: [],
-      warnings: undefined,
+      warnings: photoWarnings,
       photoTextureUrl: input.photoUrl,
       bboxNorm: finalBBox,
       surfaceQuadNorm:
@@ -1614,8 +1735,15 @@ User hint: ${effectiveHint || 'none'}.`;
     });
   }
 
+  const combinedWarnings = [...preBuildWarnings, ...(normalized.warnings ?? [])];
+
   return VisionItemProposalSchema.parse({
     ...normalized,
+    dimensionSource: resolved.dimensionSource,
+    specSources,
+    brand: brandTrim ?? normalized.brand,
+    productUrl: productUrlTrim ?? normalized.productUrl,
+    warnings: combinedWarnings.length > 0 ? combinedWarnings.slice(0, 32) : undefined,
     recommendedMode: normalized.compoundParts.length > 0 ? 'compound' : 'parametric',
     photoTextureUrl: undefined,
     bboxNorm: finalBBox,
@@ -2042,10 +2170,72 @@ export async function enhanceCatalogItemWithAi(input: {
   prompt: string;
   keepDimensions: boolean;
   images: Array<{ buffer: Buffer; mimeType: string }>;
+  knownDimensions?: KnownDimensions;
+  brand?: string;
+  model?: string;
+  productUrl?: string;
+  lookupSpecs?: boolean;
+  db?: Database.Database;
   callJson?: GeminiJsonCaller;
+  callSearch?: ProductSpecLookupInput['callSearch'];
 }): Promise<EnhanceCatalogItemProposal> {
   const status = getAiProvidersStatus();
   const promptText = input.prompt.trim();
+
+  const brandTrim = input.brand?.trim() || input.item.brand?.trim() || undefined;
+  const modelTrim = input.model?.trim() || undefined;
+  const productUrlTrim = input.productUrl?.trim() || input.item.productUrl?.trim() || undefined;
+  const hasExplicitProductIdentity = Boolean(
+    (input.brand?.trim() && input.model?.trim()) || input.productUrl?.trim(),
+  );
+  const hasLookupIdentity = Boolean((brandTrim && modelTrim) || productUrlTrim);
+  const shouldLookup = input.lookupSpecs ?? hasExplicitProductIdentity;
+
+  let specResult: Awaited<ReturnType<typeof lookupProductSpecs>> = null;
+  let lookupFailedWarning: string | undefined;
+  if (shouldLookup && hasLookupIdentity) {
+    specResult = await lookupProductSpecs({
+      brand: brandTrim,
+      model: modelTrim,
+      productUrl: productUrlTrim,
+      hint: [input.item.name, promptText].filter(Boolean).join(' · '),
+      db: input.db,
+      callSearch: input.callSearch,
+    });
+    if (!specResult) {
+      lookupFailedWarning =
+        'Spec lookup did not find published dimensions; using existing/estimated dimensions.';
+    }
+  }
+
+  const resolved = resolveDimensions(input.knownDimensions, specResult?.dims);
+  const specSources = specResult?.sources.length
+    ? sanitizeHttpsUrls(specResult.sources, 5)
+    : input.item.specSources;
+
+  // Per-axis target dimensions: explicit measured/spec overrides keepDimensions
+  const targetKnown: KnownDimensions = {};
+  const finalDimensionSource: DimensionSource = {};
+  for (const axis of ['widthMm', 'depthMm', 'heightMm'] as const) {
+    if (resolved.knownDimensions[axis] !== undefined) {
+      targetKnown[axis] = resolved.knownDimensions[axis];
+      finalDimensionSource[axis] = resolved.dimensionSource[axis];
+    } else if (input.keepDimensions) {
+      targetKnown[axis] = input.item[axis];
+      finalDimensionSource[axis] = input.item.dimensionSource?.[axis] ?? 'estimated';
+    } else {
+      finalDimensionSource[axis] = 'estimated';
+    }
+  }
+
+  const hasAnyTargetDim =
+    targetKnown.widthMm !== undefined ||
+    targetKnown.depthMm !== undefined ||
+    targetKnown.heightMm !== undefined;
+  const preBuildWarnings = [
+    ...resolved.warnings,
+    ...(lookupFailedWarning ? [lookupFailedWarning] : []),
+  ];
 
   if (!input.callJson && !status.geminiConfigured) {
     const palette = inferMockPaletteFromPrompt(
@@ -2053,6 +2243,9 @@ export async function enhanceCatalogItemWithAi(input: {
       input.item.primaryColor,
       input.item.accentColor,
     );
+    const outW = targetKnown.widthMm ?? input.item.widthMm;
+    const outD = targetKnown.depthMm ?? input.item.depthMm;
+    const outH = targetKnown.heightMm ?? input.item.heightMm;
     const mockParts: CompoundPart[] =
       input.item.compoundParts && input.item.compoundParts.length > 0
         ? input.item.compoundParts.map((p, idx) => ({
@@ -2065,14 +2258,14 @@ export async function enhanceCatalogItemWithAi(input: {
                 label: 'Base Leg',
                 shape: 'tapered_cylinder',
                 size: {
-                  w: Math.max(24, Math.round(input.item.widthMm * 0.06)),
-                  h: Math.max(40, Math.round(input.item.heightMm * 0.18)),
-                  d: Math.max(24, Math.round(input.item.depthMm * 0.06)),
+                  w: Math.max(24, Math.round(outW * 0.06)),
+                  h: Math.max(40, Math.round(outH * 0.18)),
+                  d: Math.max(24, Math.round(outD * 0.06)),
                 },
                 at: {
-                  x: Math.round(input.item.widthMm * 0.42),
-                  y: Math.round(input.item.heightMm * 0.09),
-                  z: Math.round(input.item.depthMm * 0.4),
+                  x: Math.round(outW * 0.42),
+                  y: Math.round(outH * 0.09),
+                  z: Math.round(outD * 0.4),
                 },
                 color: palette.accent,
                 roughness: 0.35,
@@ -2083,13 +2276,13 @@ export async function enhanceCatalogItemWithAi(input: {
                 label: 'Main Body',
                 shape: 'rounded_box',
                 size: {
-                  w: Math.round(input.item.widthMm * 0.96),
-                  h: Math.round(input.item.heightMm * 0.74),
-                  d: Math.round(input.item.depthMm * 0.94),
+                  w: Math.round(outW * 0.96),
+                  h: Math.round(outH * 0.74),
+                  d: Math.round(outD * 0.94),
                 },
                 at: {
                   x: 0,
-                  y: Math.round(input.item.heightMm * 0.55),
+                  y: Math.round(outH * 0.55),
                   z: 0,
                 },
                 bevelMm: 22,
@@ -2101,13 +2294,13 @@ export async function enhanceCatalogItemWithAi(input: {
                 label: 'Top Trim',
                 shape: 'rounded_box',
                 size: {
-                  w: input.item.widthMm,
-                  h: Math.max(16, Math.round(input.item.heightMm * 0.08)),
-                  d: input.item.depthMm,
+                  w: outW,
+                  h: Math.max(16, Math.round(outH * 0.08)),
+                  d: outD,
                 },
                 at: {
                   x: 0,
-                  y: Math.round(input.item.heightMm * 0.96),
+                  y: Math.round(outH * 0.96),
                   z: 0,
                 },
                 bevelMm: 10,
@@ -2123,14 +2316,19 @@ export async function enhanceCatalogItemWithAi(input: {
       name: `${input.item.name} (Enhanced)`,
       renderMode: 'compound',
       recipe: input.item.recipe,
-      widthMm: input.item.widthMm,
-      depthMm: input.item.depthMm,
-      heightMm: input.item.heightMm,
+      widthMm: outW,
+      depthMm: outD,
+      heightMm: outH,
+      dimensionSource: finalDimensionSource,
+      specSources,
+      brand: brandTrim,
+      productUrl: productUrlTrim,
       primaryColor: palette.primary,
       accentColor: palette.accent,
       materialSpec: palette.materialNote,
       compoundParts: mockParts,
       reasoning: `Mock offline enhancement applied (${palette.materialNote}). Configure GEMINI_API_KEY for full AI sculptural refinement.`,
+      warnings: preBuildWarnings.length > 0 ? preBuildWarnings : undefined,
       provider: 'mock',
     });
   }
@@ -2151,8 +2349,17 @@ export async function enhanceCatalogItemWithAi(input: {
     existingPartsMm,
   };
 
-  const dimensionRule = input.keepDimensions
-    ? `MUST keep exact overall dimensions within 3%: widthMm=${input.item.widthMm}, depthMm=${input.item.depthMm}, heightMm=${input.item.heightMm}.`
+  const targetAxisParts = [
+    targetKnown.widthMm ? `widthMm=${targetKnown.widthMm}` : '',
+    targetKnown.depthMm ? `depthMm=${targetKnown.depthMm}` : '',
+    targetKnown.heightMm ? `heightMm=${targetKnown.heightMm}` : '',
+    specResult?.seatHeightMm ? `seatHeightMm=${specResult.seatHeightMm}` : '',
+  ].filter(Boolean);
+
+  const dimensionRule = hasAnyTargetDim
+    ? `MUST match these target dimensions within 3%: ${targetAxisParts.join(', ')}.${
+        specResult?.note ? ` (${specResult.note})` : ''
+      }`
     : `You may adjust widthMm, depthMm, heightMm (positive integers in mm) if the user's prompt or reference photos clearly call for different proportions; otherwise keep close to ${input.item.widthMm}x${input.item.depthMm}x${input.item.heightMm} mm.`;
 
   const exemplarsText = formatExemplarsForPrompt(
@@ -2202,13 +2409,7 @@ Return strictly valid JSON matching:
   const imgArg = input.images.length > 0 ? input.images : undefined;
   const convertOpts = {
     category: input.item.category,
-    knownDimensions: input.keepDimensions
-      ? {
-          widthMm: input.item.widthMm,
-          depthMm: input.item.depthMm,
-          heightMm: input.item.heightMm,
-        }
-      : undefined,
+    knownDimensions: hasAnyTargetDim ? targetKnown : undefined,
   };
 
   const evaluateEnhancePayload = (rawPayload: unknown, attempt: number) => {
@@ -2244,23 +2445,27 @@ Return strictly valid JSON matching:
 
   const { cleaned, converted } = state;
   const validParts = converted.compoundParts;
-  const warnings = formatIssuesForWarnings(converted.issues);
+  const partWarnings = formatIssuesForWarnings(converted.issues) ?? [];
+  const combinedWarnings = [...preBuildWarnings, ...partWarnings];
 
-  const widthMm = input.keepDimensions
-    ? input.item.widthMm
-    : validParts.length > 0
-      ? converted.widthMm
-      : Math.max(50, Math.round(Number(cleaned.widthMm) || input.item.widthMm));
-  const depthMm = input.keepDimensions
-    ? input.item.depthMm
-    : validParts.length > 0
-      ? converted.depthMm
-      : Math.max(20, Math.round(Number(cleaned.depthMm) || input.item.depthMm));
-  const heightMm = input.keepDimensions
-    ? input.item.heightMm
-    : validParts.length > 0
-      ? converted.heightMm
-      : Math.max(20, Math.round(Number(cleaned.heightMm) || input.item.heightMm));
+  const widthMm =
+    targetKnown.widthMm !== undefined
+      ? targetKnown.widthMm
+      : validParts.length > 0
+        ? converted.widthMm
+        : Math.max(50, Math.round(Number(cleaned.widthMm) || input.item.widthMm));
+  const depthMm =
+    targetKnown.depthMm !== undefined
+      ? targetKnown.depthMm
+      : validParts.length > 0
+        ? converted.depthMm
+        : Math.max(20, Math.round(Number(cleaned.depthMm) || input.item.depthMm));
+  const heightMm =
+    targetKnown.heightMm !== undefined
+      ? targetKnown.heightMm
+      : validParts.length > 0
+        ? converted.heightMm
+        : Math.max(20, Math.round(Number(cleaned.heightMm) || input.item.heightMm));
 
   return EnhanceCatalogItemProposalSchema.parse({
     name:
@@ -2272,6 +2477,10 @@ Return strictly valid JSON matching:
     widthMm,
     depthMm,
     heightMm,
+    dimensionSource: finalDimensionSource,
+    specSources,
+    brand: brandTrim,
+    productUrl: productUrlTrim,
     primaryColor:
       typeof cleaned.primaryColor === 'string' && cleaned.primaryColor.trim().length >= 4
         ? cleaned.primaryColor.trim()
@@ -2289,7 +2498,7 @@ Return strictly valid JSON matching:
       typeof cleaned.reasoning === 'string' && cleaned.reasoning.trim()
         ? cleaned.reasoning.trim().slice(0, 400)
         : 'Enhanced geometry, proportions, and surface materials.',
-    warnings,
+    warnings: combinedWarnings.length > 0 ? combinedWarnings.slice(0, 32) : undefined,
     provider: 'gemini',
   });
 }

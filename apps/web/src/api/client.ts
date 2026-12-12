@@ -290,6 +290,11 @@ export const apiClient = {
     surfaceQuadNorm?: NormalizedQuad2D;
     selectedLabel?: string;
     preferredMode?: 'photo_mapped' | 'shape_3d';
+    knownDimensions?: { widthMm?: number; depthMm?: number; heightMm?: number };
+    brand?: string;
+    model?: string;
+    productUrl?: string;
+    lookupSpecs?: boolean;
   }): Promise<VisionItemProposal> {
     return requestJson<VisionItemProposal>('/api/ai/vision-item', {
       method: 'POST',
@@ -343,6 +348,11 @@ export const apiClient = {
     prompt: string;
     photoUrls?: string[];
     keepDimensions?: boolean;
+    knownDimensions?: { widthMm?: number; depthMm?: number; heightMm?: number };
+    brand?: string;
+    model?: string;
+    productUrl?: string;
+    lookupSpecs?: boolean;
   }): Promise<EnhanceCatalogItemProposal> {
     return requestJson<EnhanceCatalogItemProposal>('/api/ai/enhance-catalog-item', {
       method: 'POST',

@@ -1065,6 +1065,10 @@ export function createPlacedItemFromCatalog(
     widthMm: overrides.widthMm ?? catalogItem.widthMm,
     depthMm: overrides.depthMm ?? catalogItem.depthMm,
     heightMm: overrides.heightMm ?? catalogItem.heightMm,
+    ...(catalogItem.dimensionSource
+      ? { dimensionSource: { ...catalogItem.dimensionSource } }
+      : {}),
+    ...(catalogItem.specSources ? { specSources: [...catalogItem.specSources] } : {}),
     ...(catalogItem.hangBelowMm !== undefined ? { hangBelowMm: catalogItem.hangBelowMm } : {}),
     ...(catalogItem.stackSurfaces !== undefined
       ? {

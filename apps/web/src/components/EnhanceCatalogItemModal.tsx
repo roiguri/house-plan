@@ -13,6 +13,13 @@ import type { EnhanceCatalogItemProposal } from '@house-plan/shared';
 import { apiClient } from '../api/client';
 import { useEditorStore } from '../store/useEditorStore';
 import { CatalogThumbnail } from './CatalogThumbnail';
+import {
+  DimensionProvenanceSummary,
+  KnownDetailsSection,
+  createEmptyKnownDetails,
+  knownDetailsToApiPayload,
+  type KnownDetailsState,
+} from './KnownDetailsSection';
 
 interface UploadedRefPhoto {
   assetId: string;
@@ -36,6 +43,9 @@ export function EnhanceCatalogItemModal() {
 
   const [prompt, setPrompt] = useState('');
   const [keepDimensions, setKeepDimensions] = useState(true);
+  const [knownDetails, setKnownDetails] = useState<KnownDetailsState>(() =>
+    createEmptyKnownDetails(),
+  );
   const [photos, setPhotos] = useState<UploadedRefPhoto[]>([]);
   const [uploadingPhoto, setUploadingPhoto] = useState(false);
   const [generating, setGenerating] = useState(false);
@@ -51,6 +61,12 @@ export function EnhanceCatalogItemModal() {
     const current = useEditorStore
       .getState()
       .catalogItems.find((c) => c.id === enhancingCatalogItemId);
+    setKnownDetails(
+      createEmptyKnownDetails({
+        brand: current?.brand,
+        productUrl: current?.productUrl,
+      }),
+    );
     setSaveName(current ? `${current.name} (Enhanced)` : '');
   }, [enhancingCatalogItemId]);
 
@@ -80,10 +96,17 @@ export function EnhanceCatalogItemModal() {
     }
   }
 
+  const knownPayload = knownDetailsToApiPayload(knownDetails);
+  const hasKnownInput = Boolean(
+    knownPayload.knownDimensions ||
+      (knownPayload.brand && knownPayload.model) ||
+      knownPayload.productUrl,
+  );
+
   async function handleGeneratePreview() {
     if (!item || generating) return;
-    if (!prompt.trim() && photos.length === 0) {
-      pushToast('info', 'Enter a prompt or add at least one reference image first.');
+    if (!prompt.trim() && photos.length === 0 && !hasKnownInput) {
+      pushToast('info', 'Enter a prompt, known details, or add a reference image first.');
       return;
     }
     setGenerating(true);
@@ -93,6 +116,7 @@ export function EnhanceCatalogItemModal() {
         prompt: prompt.trim(),
         photoUrls: photos.map((p) => p.url),
         keepDimensions,
+        ...knownPayload,
       });
       setProposal(res);
       setSaveName(res.name || `${item.name} (Enhanced)`);
@@ -116,6 +140,10 @@ export function EnhanceCatalogItemModal() {
         widthMm: proposal.widthMm,
         depthMm: proposal.depthMm,
         heightMm: proposal.heightMm,
+        dimensionSource: proposal.dimensionSource,
+        specSources: proposal.specSources,
+        brand: proposal.brand ?? item.brand,
+        productUrl: proposal.productUrl ?? item.productUrl,
         defaultElevationMm: item.defaultElevationMm,
         primaryColor: proposal.primaryColor,
         accentColor: proposal.accentColor,
@@ -148,6 +176,10 @@ export function EnhanceCatalogItemModal() {
         widthMm: proposal.widthMm,
         depthMm: proposal.depthMm,
         heightMm: proposal.heightMm,
+        dimensionSource: proposal.dimensionSource,
+        specSources: proposal.specSources,
+        brand: proposal.brand ?? item.brand,
+        productUrl: proposal.productUrl ?? item.productUrl,
         primaryColor: proposal.primaryColor,
         accentColor: proposal.accentColor,
         materialSpec: proposal.materialSpec ?? item.materialSpec,
@@ -293,6 +325,10 @@ export function EnhanceCatalogItemModal() {
                       {proposal.reasoning}
                     </p>
                   )}
+                  <DimensionProvenanceSummary
+                    dimensionSource={proposal.dimensionSource}
+                    specSources={proposal.specSources}
+                  />
                   {proposal.warnings && proposal.warnings.length > 0 && (
                     <div
                       data-testid="enhance-proposal-warnings"
@@ -387,6 +423,9 @@ export function EnhanceCatalogItemModal() {
             )}
           </div>
 
+          {/* Known details (optional) */}
+          <KnownDetailsSection value={knownDetails} onChange={setKnownDetails} compact />
+
           {/* Options + Generate Button */}
           <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#E5E2DC] bg-[#F7F6F3] px-3.5 py-2.5">
             <label className="flex cursor-pointer items-center gap-2 text-[12px] text-[#18181B]">
@@ -403,7 +442,7 @@ export function EnhanceCatalogItemModal() {
             </label>
             <button
               type="button"
-              disabled={generating || (!prompt.trim() && photos.length === 0)}
+              disabled={generating || (!prompt.trim() && photos.length === 0 && !hasKnownInput)}
               onClick={() => void handleGeneratePreview()}
               className="inline-flex items-center gap-1.5 rounded-lg bg-[#2F5FD0] px-3.5 py-1.5 text-[12px] font-semibold text-white hover:bg-[#244EB2] disabled:opacity-45"
             >

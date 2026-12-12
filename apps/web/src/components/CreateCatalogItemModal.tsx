@@ -29,6 +29,7 @@ import {
   type CompoundPart,
   type CurrencyCode,
   type DetectedSceneItem,
+  type DimensionSource,
   type FaceTextures,
   type ItemLight,
   type ItemOwnership,
@@ -49,6 +50,14 @@ import { cropBBoxToPng, loadHtmlImage, rectifyQuadToPng } from '../utils/imageRe
 import { CatalogThumbnail } from './CatalogThumbnail';
 import { FacePhotoMapper } from './FacePhotoMapper';
 import { LengthInput } from './LengthInput';
+import {
+  DimensionProvenanceBadge,
+  DimensionProvenanceSummary,
+  KnownDetailsSection,
+  createEmptyKnownDetails,
+  knownDetailsToApiPayload,
+  type KnownDetailsState,
+} from './KnownDetailsSection';
 import { PhotoRegionSelector } from './PhotoRegionSelector';
 
 type StudioTab = 'photo' | 'dimensions' | 'mesh3d';
@@ -162,6 +171,11 @@ export function CreateCatalogItemModal() {
   const [widthMm, setWidthMm] = useState(1600);
   const [depthMm, setDepthMm] = useState(850);
   const [heightMm, setHeightMm] = useState(800);
+  const [dimensionSource, setDimensionSource] = useState<DimensionSource | undefined>(undefined);
+  const [specSources, setSpecSources] = useState<string[] | undefined>(undefined);
+  const [knownDetails, setKnownDetails] = useState<KnownDetailsState>(() =>
+    createEmptyKnownDetails(),
+  );
   const [defaultElevationMm, setDefaultElevationMm] = useState(0);
   const [frontClearanceMm, setFrontClearanceMm] = useState(450);
   const [primaryColor, setPrimaryColor] = useState('#E4DDD2');
@@ -252,6 +266,8 @@ export function CreateCatalogItemModal() {
       setWidthMm(prop.widthMm);
       setDepthMm(prop.depthMm);
       setHeightMm(prop.heightMm);
+      setDimensionSource(prop.dimensionSource);
+      setSpecSources(prop.specSources);
       setDefaultElevationMm(prop.defaultElevationMm);
       setFrontClearanceMm(prop.clearanceZones.frontMm ?? 0);
       setPrimaryColor(prop.primaryColor);
@@ -311,6 +327,14 @@ export function CreateCatalogItemModal() {
       setWidthMm(editingItem.widthMm);
       setDepthMm(editingItem.depthMm);
       setHeightMm(editingItem.heightMm);
+      setDimensionSource(editingItem.dimensionSource);
+      setSpecSources(editingItem.specSources);
+      setKnownDetails(
+        createEmptyKnownDetails({
+          brand: editingItem.brand,
+          productUrl: editingItem.productUrl,
+        }),
+      );
       setDefaultElevationMm(editingItem.defaultElevationMm);
       setFrontClearanceMm(editingItem.clearanceZones.frontMm ?? 0);
       setPrimaryColor(editingItem.primaryColor);
@@ -428,6 +452,9 @@ export function CreateCatalogItemModal() {
       setWidthMm(1600);
       setDepthMm(850);
       setHeightMm(800);
+      setDimensionSource(undefined);
+      setSpecSources(undefined);
+      setKnownDetails(createEmptyKnownDetails());
       setDefaultElevationMm(0);
       setFrontClearanceMm(450);
       setPrimaryColor('#E4DDD2');
@@ -727,6 +754,7 @@ export function CreateCatalogItemModal() {
           : sceneItem?.label,
         preferredMode: desiredStyle,
         hintText: overrideHint ?? (hintText.trim() || undefined),
+        ...knownDetailsToApiPayload(knownDetails),
       });
       applyProposalToForm(prop, sourcePhotoUrl, Boolean(aiCleanedByIdx[targetIdx]));
       setPhotoStage('review');
@@ -876,6 +904,8 @@ export function CreateCatalogItemModal() {
         widthMm,
         depthMm,
         heightMm,
+        dimensionSource,
+        specSources,
         mountType,
         defaultElevationMm: mountType === 'wall' ? Math.max(0, defaultElevationMm || 1250) : 0,
         primaryColor,
@@ -1316,19 +1346,26 @@ export function CreateCatalogItemModal() {
                       </div>
 
                       {photoStage === 'mark' && (
-                        <button
-                          type="button"
-                          disabled={extracting || detecting || !markedBBox}
-                          onClick={() => void handleExtractMarkedItem()}
-                          className="flex w-full items-center justify-center gap-2 rounded-lg bg-[#1C1917] px-3 py-2 text-[12px] font-semibold text-white transition-colors hover:bg-[#2F5FD0] disabled:opacity-50"
-                        >
-                          {extracting ? (
-                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                          ) : (
-                            <Sparkles className="h-3.5 w-3.5 text-[#FBBF24]" />
-                          )}
-                          {extracting ? 'Extracting Selected Item…' : 'Extract Selected Item'}
-                        </button>
+                        <>
+                          <KnownDetailsSection
+                            value={knownDetails}
+                            onChange={setKnownDetails}
+                            compact
+                          />
+                          <button
+                            type="button"
+                            disabled={extracting || detecting || !markedBBox}
+                            onClick={() => void handleExtractMarkedItem()}
+                            className="flex w-full items-center justify-center gap-2 rounded-lg bg-[#1C1917] px-3 py-2 text-[12px] font-semibold text-white transition-colors hover:bg-[#2F5FD0] disabled:opacity-50"
+                          >
+                            {extracting ? (
+                              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                            ) : (
+                              <Sparkles className="h-3.5 w-3.5 text-[#FBBF24]" />
+                            )}
+                            {extracting ? 'Extracting Selected Item…' : 'Extract Selected Item'}
+                          </button>
+                        </>
                       )}
                     </div>
                   )}
@@ -1734,33 +1771,72 @@ export function CreateCatalogItemModal() {
                   </select>
                 </div>
                 <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                  <LengthInput
-                    label="Width (X)"
-                    valueMm={widthMm}
-                    unitSystem={unitSystem}
-                    minMm={100}
-                    maxMm={6000}
-                    stepMm={10}
-                    onChangeMm={setWidthMm}
-                  />
-                  <LengthInput
-                    label="Depth (Z)"
-                    valueMm={depthMm}
-                    unitSystem={unitSystem}
-                    minMm={20}
-                    maxMm={4000}
-                    stepMm={10}
-                    onChangeMm={setDepthMm}
-                  />
-                  <LengthInput
-                    label="Height (Y)"
-                    valueMm={heightMm}
-                    unitSystem={unitSystem}
-                    minMm={15}
-                    maxMm={3500}
-                    stepMm={10}
-                    onChangeMm={setHeightMm}
-                  />
+                  <div className="space-y-1">
+                    <LengthInput
+                      label="Width (X)"
+                      valueMm={widthMm}
+                      unitSystem={unitSystem}
+                      minMm={100}
+                      maxMm={6000}
+                      stepMm={10}
+                      onChangeMm={(v) => {
+                        setWidthMm(v);
+                        setDimensionSource((prev) => ({ ...prev, widthMm: 'measured' }));
+                      }}
+                    />
+                    {dimensionSource?.widthMm && (
+                      <div className="flex justify-end">
+                        <DimensionProvenanceBadge
+                          source={dimensionSource.widthMm}
+                          specUrl={specSources?.[0]}
+                        />
+                      </div>
+                    )}
+                  </div>
+                  <div className="space-y-1">
+                    <LengthInput
+                      label="Depth (Z)"
+                      valueMm={depthMm}
+                      unitSystem={unitSystem}
+                      minMm={20}
+                      maxMm={4000}
+                      stepMm={10}
+                      onChangeMm={(v) => {
+                        setDepthMm(v);
+                        setDimensionSource((prev) => ({ ...prev, depthMm: 'measured' }));
+                      }}
+                    />
+                    {dimensionSource?.depthMm && (
+                      <div className="flex justify-end">
+                        <DimensionProvenanceBadge
+                          source={dimensionSource.depthMm}
+                          specUrl={specSources?.[0]}
+                        />
+                      </div>
+                    )}
+                  </div>
+                  <div className="space-y-1">
+                    <LengthInput
+                      label="Height (Y)"
+                      valueMm={heightMm}
+                      unitSystem={unitSystem}
+                      minMm={15}
+                      maxMm={3500}
+                      stepMm={10}
+                      onChangeMm={(v) => {
+                        setHeightMm(v);
+                        setDimensionSource((prev) => ({ ...prev, heightMm: 'measured' }));
+                      }}
+                    />
+                    {dimensionSource?.heightMm && (
+                      <div className="flex justify-end">
+                        <DimensionProvenanceBadge
+                          source={dimensionSource.heightMm}
+                          specUrl={specSources?.[0]}
+                        />
+                      </div>
+                    )}
+                  </div>
                   <LengthInput
                     label="Front Clear"
                     valueMm={frontClearanceMm}
@@ -2078,6 +2154,10 @@ export function CreateCatalogItemModal() {
                     </span>
                   </div>
                   <p className="leading-relaxed">{proposalMeta.reasoning}</p>
+                  <DimensionProvenanceSummary
+                    dimensionSource={dimensionSource}
+                    specSources={specSources}
+                  />
                   {activeProposal?.warnings && activeProposal.warnings.length > 0 && (
                     <div
                       data-testid="proposal-warnings"

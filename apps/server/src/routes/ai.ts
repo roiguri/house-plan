@@ -8,6 +8,7 @@ import {
   AssetJobSchema,
   CatalogItemSchema,
   CleanExtractModeSchema,
+  KnownDimensionsSchema,
   NormalizedBBox2DSchema,
   NormalizedQuad2DSchema,
   convertAutoTraceToFloorDraft,
@@ -38,6 +39,11 @@ const VisionItemRequestSchema = z.object({
   surfaceQuadNorm: NormalizedQuad2DSchema.optional(),
   selectedLabel: z.string().max(160).optional(),
   preferredMode: z.enum(['photo_mapped', 'shape_3d']).optional(),
+  knownDimensions: KnownDimensionsSchema.optional(),
+  brand: z.string().trim().max(120).optional(),
+  model: z.string().trim().max(120).optional(),
+  productUrl: z.string().trim().max(500).optional(),
+  lookupSpecs: z.boolean().optional(),
 });
 
 const CleanExtractRequestSchema = z.object({
@@ -174,6 +180,12 @@ export function registerAiRoutes(
         surfaceQuadNorm: parsed.data.surfaceQuadNorm,
         selectedLabel: parsed.data.selectedLabel,
         preferredMode: parsed.data.preferredMode,
+        knownDimensions: parsed.data.knownDimensions,
+        brand: parsed.data.brand,
+        model: parsed.data.model,
+        productUrl: parsed.data.productUrl,
+        lookupSpecs: parsed.data.lookupSpecs,
+        db,
       });
       return proposal;
     } catch (err) {
@@ -517,6 +529,11 @@ export function registerAiRoutes(
       prompt: z.string().max(1000).default(''),
       photoUrls: z.array(z.string().min(1)).max(4).default([]),
       keepDimensions: z.boolean().default(true),
+      knownDimensions: KnownDimensionsSchema.optional(),
+      brand: z.string().trim().max(120).optional(),
+      model: z.string().trim().max(120).optional(),
+      productUrl: z.string().trim().max(500).optional(),
+      lookupSpecs: z.boolean().optional(),
     });
     const parsed = BodySchema.safeParse(req.body);
     if (!parsed.success) {
@@ -526,9 +543,17 @@ export function registerAiRoutes(
       });
     }
 
-    if (!parsed.data.prompt.trim() && parsed.data.photoUrls.length === 0) {
+    const hasKnownInput = Boolean(
+      parsed.data.knownDimensions?.widthMm ||
+        parsed.data.knownDimensions?.depthMm ||
+        parsed.data.knownDimensions?.heightMm ||
+        (parsed.data.brand && parsed.data.model) ||
+        parsed.data.productUrl,
+    );
+
+    if (!parsed.data.prompt.trim() && parsed.data.photoUrls.length === 0 && !hasKnownInput) {
       return reply.code(400).send({
-        error: 'Provide an enhancement prompt or at least one reference image.',
+        error: 'Provide an enhancement prompt, known details, or at least one reference image.',
       });
     }
 
@@ -558,6 +583,12 @@ export function registerAiRoutes(
         prompt: parsed.data.prompt,
         keepDimensions: parsed.data.keepDimensions,
         images,
+        knownDimensions: parsed.data.knownDimensions,
+        brand: parsed.data.brand,
+        model: parsed.data.model,
+        productUrl: parsed.data.productUrl,
+        lookupSpecs: parsed.data.lookupSpecs,
+        db,
       });
       return reply.code(200).send(proposal);
     } catch (err) {

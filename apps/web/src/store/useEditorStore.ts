@@ -2555,6 +2555,12 @@ export const useEditorStore = create<EditorState>((set, get) => ({
                     materialSpec: updated.materialSpec,
                     compoundParts: updated.compoundParts,
                     hangBelowMm: updated.hangBelowMm,
+                    dimensionSource: updated.dimensionSource
+                      ? { ...updated.dimensionSource }
+                      : undefined,
+                    specSources: updated.specSources ? [...updated.specSources] : undefined,
+                    brand: updated.brand,
+                    productUrl: updated.productUrl,
                     stackSurfaces: updated.stackSurfaces,
                     light: updated.light
                       ? { ...updated.light, offsetMm: { ...updated.light.offsetMm } }

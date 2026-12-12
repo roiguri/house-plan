@@ -7,6 +7,7 @@ import {
   getActiveVariant,
   type MaterialPack,
   type PlacedItem,
+  type PlannedItem,
   type Project,
   type ShareLink,
   type SharedProjectPayload,
@@ -36,11 +37,11 @@ function rowToShareLink(row: ShareLinkRow): ShareLink {
   };
 }
 
-function stripPriceFields(item: PlacedItem): PlacedItem {
+function stripPriceFields<T extends Pick<PlacedItem, 'priceCents' | 'productUrl'>>(item: T): T {
   const { priceCents: _p, productUrl: _u, ...rest } = item;
   void _p;
   void _u;
-  return rest;
+  return rest as T;
 }
 
 function sanitizeProjectForShare(project: Project, share: ShareLink): Project {
@@ -50,6 +51,11 @@ function sanitizeProjectForShare(project: Project, share: ShareLink): Project {
   const variants = (share.allowVariantSwitch ? normalized.variants : [active]).map((v) => ({
     ...v,
     items: share.showPrices ? v.items : v.items.map(stripPriceFields),
+    plannedItems: v.plannedItems
+      ? share.showPrices
+        ? v.plannedItems
+        : v.plannedItems.map((p: PlannedItem) => stripPriceFields(p))
+      : undefined,
   }));
 
   return {

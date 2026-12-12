@@ -3,7 +3,8 @@ import type Database from 'better-sqlite3';
 interface Migration {
   version: number;
   name: string;
-  sql: string;
+  sql?: string;
+  run?: (db: Database.Database) => void;
 }
 
 const MIGRATIONS: Migration[] = [
@@ -141,6 +142,28 @@ const MIGRATIONS: Migration[] = [
       ALTER TABLE projects ADD COLUMN thumbnail_url TEXT;
     `,
   },
+  {
+    version: 7,
+    name: 'migrate_custom_items_owned_clear_prices',
+    run: (db) => {
+      const rows = db
+        .prepare('SELECT id, data_json FROM catalog_items WHERE is_built_in = 0')
+        .all() as Array<{ id: string; data_json: string }>;
+      const updateStmt = db.prepare(
+        'UPDATE catalog_items SET price_cents = NULL, data_json = ? WHERE id = ?',
+      );
+      for (const row of rows) {
+        try {
+          const parsed = JSON.parse(row.data_json) as Record<string, unknown>;
+          parsed.ownership = 'owned';
+          delete parsed.priceCents;
+          updateStmt.run(JSON.stringify(parsed), row.id);
+        } catch {
+          // Skip malformed rows safely
+        }
+      }
+    },
+  },
 ];
 
 export function runMigrations(db: Database.Database): void {
@@ -162,7 +185,12 @@ export function runMigrations(db: Database.Database): void {
   for (const migration of MIGRATIONS) {
     if (applied.has(migration.version)) continue;
     const applyTx = db.transaction(() => {
-      db.exec(migration.sql);
+      if (migration.sql) {
+        db.exec(migration.sql);
+      }
+      if (migration.run) {
+        migration.run(db);
+      }
       insertMigration.run(migration.version, migration.name, new Date().toISOString());
     });
     applyTx();

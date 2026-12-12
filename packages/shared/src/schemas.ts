@@ -575,6 +575,9 @@ export type ModelAssetConfig = z.infer<typeof ModelAssetConfigSchema>;
 export const MountTypeSchema = z.enum(['floor', 'surface', 'wall', 'ceiling']);
 export type MountType = z.infer<typeof MountTypeSchema>;
 
+export const ItemOwnershipSchema = z.enum(['owned', 'to_buy']);
+export type ItemOwnership = z.infer<typeof ItemOwnershipSchema>;
+
 export const CurrencyCodeSchema = z.enum(['EUR', 'USD', 'GBP', 'ILS']);
 export type CurrencyCode = z.infer<typeof CurrencyCodeSchema>;
 
@@ -747,6 +750,7 @@ export const CatalogItemSchema = z
     materialSpec: z.string().max(240).optional(),
     priceCents: z.number().int().nonnegative().optional(),
     currency: CurrencyCodeSchema.default('EUR'),
+    ownership: ItemOwnershipSchema.optional(),
     brand: z.string().max(120).optional(),
     store: z.string().max(120).optional(),
     productUrl: z.string().max(500).optional(),
@@ -786,6 +790,7 @@ const CreateCatalogItemInputBaseSchema = z.object({
   materialSpec: z.string().max(240).optional(),
   priceCents: z.number().int().nonnegative().optional(),
   currency: CurrencyCodeSchema.default('EUR'),
+  ownership: ItemOwnershipSchema.optional(),
   brand: z.string().max(120).optional(),
   store: z.string().max(120).optional(),
   productUrl: z.string().max(500).optional(),
@@ -809,6 +814,7 @@ export type CreateCatalogItemInput = z.infer<typeof CreateCatalogItemInputSchema
 export const UpdateCatalogItemInputSchema = CreateCatalogItemInputBaseSchema.partial()
   .extend({
     light: ItemLightSchema.nullable().optional(),
+    priceCents: z.number().int().nonnegative().nullable().optional(),
   })
   .superRefine((d, ctx) =>
     validateItemVerticalRules(
@@ -848,6 +854,9 @@ export const PlacedItemSchema = z
     materialSpec: z.string().optional(),
     priceCents: z.number().int().nonnegative().optional(),
     currency: CurrencyCodeSchema.default('EUR'),
+    ownership: ItemOwnershipSchema.optional(),
+    planGroup: z.string().trim().min(1).max(60).optional(),
+    visibleOnPlan: z.boolean().optional(),
     brand: z.string().optional(),
     store: z.string().optional(),
     productUrl: z.string().optional(),
@@ -865,11 +874,51 @@ export const PlacedItemSchema = z
   .superRefine(validateItemVerticalRules);
 export type PlacedItem = z.infer<typeof PlacedItemSchema>;
 
+export const PlannedItemSchema = z
+  .object({
+    id: z.string().min(1),
+    catalogItemId: z.string().min(1),
+    name: z.string().min(1),
+    category: CatalogCategorySchema,
+    recipe: ParametricRecipeSchema,
+    widthMm: PositiveIntMmSchema,
+    depthMm: PositiveIntMmSchema,
+    heightMm: PositiveIntMmSchema,
+    hangBelowMm: z.number().int().nonnegative().optional(),
+    stackSurfaces: z.array(StackSurfaceSchema).max(24).optional(),
+    light: ItemLightSchema.optional(),
+    defaultOpenAmount: z.number().min(0).max(1).optional(),
+    noCollision: z.boolean().optional(),
+    mountType: MountTypeSchema,
+    defaultElevationMm: z.number().int().nonnegative().default(0),
+    primaryColor: z.string(),
+    accentColor: z.string(),
+    materialSpec: z.string().optional(),
+    priceCents: z.number().int().nonnegative().optional(),
+    currency: CurrencyCodeSchema.default('EUR'),
+    planGroup: z.string().trim().min(1).max(60).optional(),
+    brand: z.string().optional(),
+    store: z.string().optional(),
+    productUrl: z.string().optional(),
+    notes: z.string().optional(),
+    clearanceZones: ClearanceZonesSchema.default({}),
+    renderMode: RenderModeSchema.optional(),
+    compoundParts: z.array(CompoundPartSchema).max(48).optional(),
+    photoTextureUrl: z.string().max(500).optional(),
+    faceTextures: FaceTexturesSchema.optional(),
+    sourcePhotoUrl: z.string().max(500).optional(),
+    modelAsset: ModelAssetConfigSchema.optional(),
+    pendingMeshJobId: z.string().min(1).optional(),
+  })
+  .superRefine(validateItemVerticalRules);
+export type PlannedItem = z.infer<typeof PlannedItemSchema>;
+
 export const LayoutVariantSchema = z.object({
   id: z.string().min(1),
   name: z.string().trim().min(1).max(80),
   description: z.string().max(300).optional(),
   items: z.array(PlacedItemSchema),
+  plannedItems: z.array(PlannedItemSchema).optional(),
 });
 export type LayoutVariant = z.infer<typeof LayoutVariantSchema>;
 
@@ -921,8 +970,95 @@ export function getActiveVariant(project: Project): LayoutVariant {
   );
 }
 
-export function getFloorPlacedItems(project: Project, floorId: string): PlacedItem[] {
-  return getActiveVariant(project).items.filter((item) => item.floorId === floorId);
+export function getCatalogItemOwnership(
+  item: Pick<CatalogItem, 'ownership' | 'isBuiltIn'>,
+): ItemOwnership {
+  return item.ownership ?? (item.isBuiltIn ? 'to_buy' : 'owned');
+}
+
+export function getPlacedItemOwnership(item: Pick<PlacedItem, 'ownership'>): ItemOwnership {
+  return item.ownership ?? 'owned';
+}
+
+export function getFloorPlacedItems(
+  project: Project,
+  floorId: string,
+  options?: { includeHidden?: boolean },
+): PlacedItem[] {
+  const items = getActiveVariant(project).items.filter((item) => item.floorId === floorId);
+  if (options?.includeHidden) {
+    return items;
+  }
+  return items.filter((item) => item.visibleOnPlan !== false);
+}
+
+export interface VariantPlanEntry {
+  kind: 'placed' | 'unplaced';
+  id: string;
+  catalogItemId: string;
+  name: string;
+  category: CatalogCategory;
+  widthMm: number;
+  depthMm: number;
+  heightMm: number;
+  priceCents?: number;
+  currency: CurrencyCode;
+  planGroup?: string;
+  brand?: string;
+  store?: string;
+  productUrl?: string;
+  notes?: string;
+  floorId?: string;
+  visibleOnPlan: boolean;
+  placedItem?: PlacedItem;
+  plannedItem?: PlannedItem;
+}
+
+export function getVariantPlanToBuyEntries(variant: LayoutVariant): VariantPlanEntry[] {
+  const placed: VariantPlanEntry[] = variant.items
+    .filter((item) => getPlacedItemOwnership(item) === 'to_buy')
+    .map((item) => ({
+      kind: 'placed' as const,
+      id: item.id,
+      catalogItemId: item.catalogItemId,
+      name: item.name,
+      category: item.category,
+      widthMm: item.widthMm,
+      depthMm: item.depthMm,
+      heightMm: item.heightMm,
+      priceCents: item.priceCents,
+      currency: item.currency ?? 'EUR',
+      planGroup: item.planGroup,
+      brand: item.brand,
+      store: item.store,
+      productUrl: item.productUrl,
+      notes: item.notes,
+      floorId: item.floorId,
+      visibleOnPlan: item.visibleOnPlan !== false,
+      placedItem: item,
+    }));
+
+  const unplaced: VariantPlanEntry[] = (variant.plannedItems ?? []).map((item) => ({
+    kind: 'unplaced' as const,
+    id: item.id,
+    catalogItemId: item.catalogItemId,
+    name: item.name,
+    category: item.category,
+    widthMm: item.widthMm,
+    depthMm: item.depthMm,
+    heightMm: item.heightMm,
+    priceCents: item.priceCents,
+    currency: item.currency ?? 'EUR',
+    planGroup: item.planGroup,
+    brand: item.brand,
+    store: item.store,
+    productUrl: item.productUrl,
+    notes: item.notes,
+    visibleOnPlan: false,
+    plannedItem: item,
+  }));
+
+  return [...placed, ...unplaced];
 }
 
 export const ProjectPreviewWallSchema = z.object({
@@ -1223,6 +1359,7 @@ export const VisionItemProposalSchema = z.object({
   materialSpec: z.string().max(240).optional(),
   priceCents: z.number().int().nonnegative().optional(),
   currency: CurrencyCodeSchema.default('EUR'),
+  ownership: ItemOwnershipSchema.optional(),
   brand: z.string().max(120).optional(),
   store: z.string().max(120).optional(),
   productUrl: z.string().max(500).optional(),
@@ -1354,6 +1491,9 @@ export const MobileInboxItemSchema = z.object({
   originalFileName: z.string().min(1).max(200),
   priceCents: z.number().int().nonnegative().optional(),
   currency: CurrencyCodeSchema.default('EUR'),
+  ownership: ItemOwnershipSchema.optional(),
+  planGroup: z.string().trim().min(1).max(60).optional(),
+  projectId: z.string().min(1).optional(),
   store: z.string().max(120).optional(),
   proposal: VisionItemProposalSchema.optional(),
   status: z.enum(['pending', 'imported', 'dismissed']).default('pending'),

@@ -10,6 +10,8 @@ interface MobileDisplaySheetProps {
   activeFloor: Floor;
   variants: LayoutVariant[];
   activeVariant: LayoutVariant | null;
+  embedded?: boolean;
+  onOpenCoverFrame?: () => void;
 }
 
 export function MobileDisplaySheet({
@@ -20,6 +22,8 @@ export function MobileDisplaySheet({
   activeFloor,
   variants,
   activeVariant,
+  embedded = false,
+  onOpenCoverFrame,
 }: MobileDisplaySheetProps) {
   const display = useEditorStore((s) => s.display);
   const setDisplayOption = useEditorStore((s) => s.setDisplayOption);
@@ -37,28 +41,21 @@ export function MobileDisplaySheet({
     ...activeFloor.roomOverrides.map((o) => (o.ceilingHeightMm ?? activeFloor.ceilingHeightMm) + activeFloor.slabThicknessMm),
   );
 
-  return (
-    <div
-      data-testid="mobile-display-sheet"
-      className="pointer-events-auto absolute right-0 bottom-0 left-0 z-30 flex max-h-[58vh] flex-col rounded-t-2xl border-t border-[#E5E2DC] bg-[#FFFFFF]/98 shadow-2xl backdrop-blur-md"
-    >
-      {/* Drag handle + header */}
-      <div className="flex shrink-0 flex-col items-center border-b border-[#EFECE6] px-4 pt-2 pb-2.5">
-        <div className="mb-2 h-1 w-10 rounded-full bg-[#D4D0C7]" />
-        <div className="flex w-full items-center justify-between">
-          <span className="text-[13.5px] font-semibold text-[#18181B]">Display &amp; Layers</span>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Close display sheet"
-            className="flex h-8 w-8 items-center justify-center rounded-full bg-[#F7F6F3] text-[#57534E]"
-          >
-            <X className="h-4 w-4" />
-          </button>
-        </div>
-      </div>
-
-      <div className="flex-1 space-y-4 overflow-y-auto px-4 py-3.5 pb-6">
+  const body = (
+    <div className="flex-1 space-y-4 overflow-y-auto px-4 py-3.5 pb-6">
+      {onOpenCoverFrame && (
+        <button
+          type="button"
+          onClick={() => {
+            onClose();
+            onOpenCoverFrame();
+          }}
+          className="flex w-full items-center justify-between rounded-xl border border-[#E5E2DC] bg-[#F7F6F3] px-3 py-2 text-[12px] font-semibold text-[#18181B] active:bg-[#EFECE6]"
+        >
+          <span>Set Project Cover Snapshot</span>
+          <span className="text-[11px] font-medium text-[#2F5FD0]">Frame 16:10 →</span>
+        </button>
+      )}
         {/* Room Focus Pills */}
         {rooms.length > 0 && (
           <div className="space-y-1.5">
@@ -292,6 +289,30 @@ export function MobileDisplaySheet({
           />
         </div>
       </div>
+  );
+
+  if (embedded) return body;
+
+  return (
+    <div
+      data-testid="mobile-display-sheet"
+      className="pointer-events-auto absolute right-0 bottom-0 left-0 z-30 flex max-h-[58vh] flex-col rounded-t-2xl border-t border-[#E5E2DC] bg-[#FFFFFF]/98 shadow-2xl backdrop-blur-md"
+    >
+      <div className="flex shrink-0 flex-col items-center border-b border-[#EFECE6] px-4 pt-2 pb-2.5">
+        <div className="mb-2 h-1 w-10 rounded-full bg-[#D4D0C7]" />
+        <div className="flex w-full items-center justify-between">
+          <span className="text-[13.5px] font-semibold text-[#18181B]">Display &amp; Layers</span>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close display sheet"
+            className="flex h-8 w-8 items-center justify-center rounded-full bg-[#F7F6F3] text-[#57534E]"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+      </div>
+      {body}
     </div>
   );
 }

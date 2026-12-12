@@ -20,6 +20,7 @@ import {
   RotateCw,
   Ruler,
   Search,
+  ShoppingBag,
   Sparkles,
   Trash2,
   Undo2,
@@ -37,8 +38,12 @@ import {
   formatLength,
   formatPriceCents,
   getActiveVariant,
+  getCatalogItemOwnership,
   getFloorPlacedItems,
+  getPlacedItemOwnership,
+  getVariantPlanToBuyEntries,
   itemHasMotion,
+  type ItemOwnership,
 } from '@house-plan/shared';
 import { StudioCanvas } from '../scene/components/StudioCanvas';
 import { walkJoystickInput } from '../scene/components/SceneCameraRig';
@@ -47,9 +52,10 @@ import { useEditorStore } from '../store/useEditorStore';
 import { CatalogThumbnail } from './CatalogThumbnail';
 import { EnhanceCatalogItemModal } from './EnhanceCatalogItemModal';
 import { MobileBottomDock, type MobileSheetId } from './mobile/MobileBottomDock';
-import { MobileDisplaySheet } from './mobile/MobileDisplaySheet';
-import { MobileLightingSheet } from './mobile/MobileLightingSheet';
+import { MobileBottomSheet, type MobileSheetDetent } from './mobile/MobileBottomSheet';
 import { MobileMaterialsSheet } from './mobile/MobileMaterialsSheet';
+import { MobileSceneSheet } from './mobile/MobileSceneSheet';
+import { MobileToBuySheet } from './mobile/MobileToBuySheet';
 
 interface Mobile3DViewerProps {
   projectId: string;
@@ -114,12 +120,14 @@ export function Mobile3DViewer({ projectId, onBack, onOpenSnap }: Mobile3DViewer
   const [pegmanDragPos, setPegmanDragPos] = useState<{ x: number; y: number } | null>(null);
 
   const [editMode, setEditMode] = useState(false);
-  const coverFrameOpen = useEditorStore((s) => s.coverFrameOpen);
   const setCoverFrameOpen = useEditorStore((s) => s.setCoverFrameOpen);
   const [activeSheet, setActiveSheet] = useState<MobileSheetId>(null);
+  const [sheetDetent, setSheetDetent] = useState<MobileSheetDetent>('peek');
   const [catalogOpen, setCatalogOpen] = useState(false);
+  const [addTab, setAddTab] = useState<'catalog' | 'paint'>('catalog');
   const [catalogQuery, setCatalogQuery] = useState('');
   const [catalogScope, setCatalogScope] = useState<'all' | 'mine' | 'general'>('mine');
+  const [catalogOwnershipFilter, setCatalogOwnershipFilter] = useState<'all' | ItemOwnership>('all');
   const [detailsExpanded, setDetailsExpanded] = useState(false);
   const [confirmDeleteCatalogId, setConfirmDeleteCatalogId] = useState<string | null>(null);
   const [matchingDoorPhoto, setMatchingDoorPhoto] = useState(false);
@@ -443,23 +451,38 @@ export function Mobile3DViewer({ projectId, onBack, onOpenSnap }: Mobile3DViewer
     () => catalogItems.filter((c) => !c.isBuiltIn).length,
     [catalogItems],
   );
+  const effectiveCatalogScope: 'all' | 'mine' | 'general' =
+    catalogScope === 'mine' && myCatalogCount === 0 ? 'general' : catalogScope;
+
   const filteredCatalog = useMemo(() => {
     const q = catalogQuery.trim().toLowerCase();
     return catalogItems.filter((item) => {
-      if (catalogScope === 'mine' && item.isBuiltIn) return false;
-      if (catalogScope === 'general' && !item.isBuiltIn) return false;
+      if (effectiveCatalogScope === 'mine' && item.isBuiltIn) return false;
+      if (effectiveCatalogScope === 'general' && !item.isBuiltIn) return false;
+      if (
+        effectiveCatalogScope !== 'general' &&
+        catalogOwnershipFilter !== 'all' &&
+        getCatalogItemOwnership(item) !== catalogOwnershipFilter
+      ) {
+        return false;
+      }
       if (!q) return true;
       return `${item.name} ${item.category} ${item.brand ?? ''}`.toLowerCase().includes(q);
     });
-  }, [catalogItems, catalogQuery, catalogScope]);
+  }, [catalogItems, catalogQuery, effectiveCatalogScope, catalogOwnershipFilter]);
+
+  const toBuyCount = useMemo(() => {
+    if (!activeVariant) return 0;
+    return getVariantPlanToBuyEntries(activeVariant).length;
+  }, [activeVariant]);
 
   const unit = project?.unitSystem ?? 'cm';
 
   return (
     <div className="fixed inset-0 z-40 flex flex-col bg-[#F4F3EF] text-[#18181B]">
       {/* Slim Mobile Viewer Top Bar */}
-      <header className="z-20 flex h-12 shrink-0 items-center justify-between gap-1.5 border-b border-[#E5E2DC] bg-[#FFFFFF]/95 px-2 backdrop-blur-xs">
-        <div className="flex min-w-0 items-center gap-1.5">
+      <header className="z-20 flex h-12 shrink-0 items-center justify-between gap-2 border-b border-[#E5E2DC] bg-[#FFFFFF]/95 px-2.5 backdrop-blur-xs">
+        <div className="flex min-w-0 flex-1 items-center gap-2">
           <button
             type="button"
             onClick={onBack}
@@ -469,48 +492,19 @@ export function Mobile3DViewer({ projectId, onBack, onOpenSnap }: Mobile3DViewer
             <ChevronLeft className="h-4 w-4" />
           </button>
           <div className="min-w-0">
-            <div className="truncate text-[12.5px] font-semibold text-[#18181B]">
+            <div className="truncate text-[13px] font-semibold text-[#18181B]">
               {project?.name ?? 'Loading…'}
-            </div>
-            <div className="text-[10px] font-medium text-[#57534E]">
-              {editMode ? 'Edit Mode · Auto-saving' : 'View Only'}
             </div>
           </div>
         </div>
 
-        <div className="flex shrink-0 items-center gap-1">
-          {/* View / Edit Switcher */}
-          <div className="flex rounded-lg bg-[#EFECE6] p-0.5">
-            <button
-              type="button"
-              onClick={() => {
-                setEditMode(false);
-                setActivePaintMaterialId(null);
-                setActiveSheet((cur) => (cur === 'materials' ? null : cur));
-              }}
-              className={`rounded-md px-2 py-1 text-[10.5px] font-semibold ${
-                !editMode ? 'bg-white text-[#18181B] shadow-xs' : 'text-[#57534E]'
-              }`}
-            >
-              View
-            </button>
-            <button
-              type="button"
-              onClick={() => setEditMode(true)}
-              className={`inline-flex items-center gap-1 rounded-md px-2 py-1 text-[10.5px] font-semibold ${
-                editMode ? 'bg-[#2F5FD0] text-white shadow-xs' : 'text-[#57534E]'
-              }`}
-            >
-              <Pencil className="h-2.5 w-2.5" />
-              Edit
-            </button>
-          </div>
-
+        <div className="flex shrink-0 items-center gap-1.5">
+          {/* Compact 3D / Plan / Walk pill */}
           <div className="flex rounded-lg bg-[#EFECE6] p-0.5">
             <button
               type="button"
               onClick={() => setCameraMode('orbit')}
-              className={`rounded-md px-1.5 py-1 text-[10.5px] font-semibold ${
+              className={`rounded-md px-2 py-1 text-[11px] font-semibold ${
                 cameraMode === 'orbit' ? 'bg-white text-[#18181B] shadow-xs' : 'text-[#57534E]'
               }`}
             >
@@ -519,7 +513,7 @@ export function Mobile3DViewer({ projectId, onBack, onOpenSnap }: Mobile3DViewer
             <button
               type="button"
               onClick={() => setCameraMode('top')}
-              className={`rounded-md px-1.5 py-1 text-[10.5px] font-semibold ${
+              className={`rounded-md px-2 py-1 text-[11px] font-semibold ${
                 cameraMode === 'top' ? 'bg-white text-[#18181B] shadow-xs' : 'text-[#57534E]'
               }`}
             >
@@ -572,7 +566,7 @@ export function Mobile3DViewer({ projectId, onBack, onOpenSnap }: Mobile3DViewer
               }}
               aria-pressed={cameraMode === 'walk' || placingWalkPin !== null}
               aria-label="Drop Pegman to walk in any room"
-              className={`touch-none flex items-center justify-center rounded-md px-1.5 py-1 transition-all select-none ${
+              className={`touch-none flex items-center justify-center rounded-md px-2 py-1 transition-all select-none ${
                 cameraMode === 'walk'
                   ? 'bg-white text-[#2F5FD0] shadow-xs'
                   : placingWalkPin
@@ -613,35 +607,48 @@ export function Mobile3DViewer({ projectId, onBack, onOpenSnap }: Mobile3DViewer
             </div>
           )}
 
+          {/* Single Edit / Done toggle */}
           <button
             type="button"
-            onClick={() => setCoverFrameOpen(!coverFrameOpen)}
-            disabled={!project}
-            aria-label="Set Project Cover"
-            aria-pressed={coverFrameOpen}
-            title="Frame & capture 16:10 project cover"
-            className={`flex h-8 w-8 items-center justify-center rounded-lg border transition-colors disabled:opacity-50 ${
-              coverFrameOpen
-                ? 'border-[#1C1917] bg-[#1C1917] text-white'
-                : 'border-[#E5E2DC] bg-white text-[#57534E]'
+            onClick={() => {
+              if (editMode) {
+                setEditMode(false);
+                setActivePaintMaterialId(null);
+                setCatalogOpen(false);
+              } else {
+                setEditMode(true);
+              }
+            }}
+            className={`inline-flex h-8 items-center gap-1 rounded-lg px-2.5 text-[11.5px] font-semibold transition-colors ${
+              editMode
+                ? 'bg-[#2F5FD0] text-white shadow-xs'
+                : 'border border-[#E5E2DC] bg-[#F7F6F3] text-[#18181B]'
             }`}
           >
-            <Camera className="h-3.5 w-3.5" />
-          </button>
-
-          <button
-            type="button"
-            onClick={triggerFitCamera}
-            aria-label="Fit view"
-            className="flex h-8 w-8 items-center justify-center rounded-lg border border-[#E5E2DC] bg-white text-[#57534E]"
-          >
-            <Maximize2 className="h-3.5 w-3.5" />
+            {editMode ? (
+              <span>Done</span>
+            ) : (
+              <>
+                <Pencil className="h-3 w-3" />
+                <span>Edit</span>
+              </>
+            )}
           </button>
         </div>
       </header>
 
       {/* Full-Screen Touch 3D Canvas */}
-      <div className="relative min-h-0 flex-1 overflow-hidden touch-none">
+      <div
+        className="relative min-h-0 flex-1 overflow-hidden touch-none"
+        onPointerDownCapture={(e) => {
+          if (sheetDetent === 'expanded') {
+            const target = e.target as HTMLElement | null;
+            if (target && !target.closest('[data-detent]')) {
+              setSheetDetent('peek');
+            }
+          }
+        }}
+      >
         {loadingProject || !project ? (
           <div className="flex h-full items-center justify-center text-[13px] text-[#57534E]">
             Loading 3D house plan…
@@ -704,7 +711,10 @@ export function Mobile3DViewer({ projectId, onBack, onOpenSnap }: Mobile3DViewer
                 <div className="flex shrink-0 items-center gap-1.5">
                   <button
                     type="button"
-                    onClick={() => setActiveSheet('materials')}
+                    onClick={() => {
+                      setAddTab('paint');
+                      setCatalogOpen(true);
+                    }}
                     className="inline-flex items-center gap-1 rounded-lg border border-[#E5E2DC] bg-[#F7F6F3] px-2.5 py-1.5 text-[11px] font-semibold text-[#18181B]"
                   >
                     <Paintbrush className="h-3 w-3" />
@@ -807,8 +817,20 @@ export function Mobile3DViewer({ projectId, onBack, onOpenSnap }: Mobile3DViewer
           </div>
         )}
 
-        {/* Clean 1-Row Mobile Thumb Action Dock */}
-        {project && normalized && activeFloor && !catalogOpen && !activeSheet && cameraMode !== 'walk' && (
+        {/* Subtle Floating Fit-View Recenter Button (like Google Maps) */}
+        {project && !catalogOpen && !activeSheet && !selectedRoom && !selectedItem && !selectedOpening && !selectedMep && cameraMode !== 'walk' && (
+          <button
+            type="button"
+            onClick={triggerFitCamera}
+            aria-label="Fit view"
+            className="pointer-events-auto absolute right-3 bottom-20 z-20 flex h-9 w-9 items-center justify-center rounded-full border border-[#E5E2DC] bg-[#FFFFFF]/92 text-[#57534E] shadow-md backdrop-blur-xs active:scale-95"
+          >
+            <Maximize2 className="h-4 w-4" />
+          </button>
+        )}
+
+        {/* Clean 4-Button Mobile Thumb Action Dock (hides when an object is selected so selection bar takes its place) */}
+        {project && normalized && activeFloor && !catalogOpen && !activeSheet && !selectedRoom && !selectedItem && !selectedOpening && !selectedMep && cameraMode !== 'walk' && (
           <MobileBottomDock
             editMode={editMode}
             activeSheet={activeSheet}
@@ -822,15 +844,20 @@ export function Mobile3DViewer({ projectId, onBack, onOpenSnap }: Mobile3DViewer
               display.showMepLayer ||
               !display.showRoomAreas
             }
-            onAddCatalog={() => {
+            toBuyCount={toBuyCount}
+            onOpenAdd={() => {
               setActiveSheet(null);
               void loadCatalog();
+              if (materials.length === 0) void loadMaterials();
+              setAddTab(activePaintMaterialId ? 'paint' : 'catalog');
+              setSheetDetent('peek');
               setCatalogOpen(true);
             }}
             onToggleSheet={(sheet) => {
-              if (sheet === 'materials' && materials.length === 0) {
-                void loadMaterials();
+              if (sheet === 'to_buy' && catalogItems.length === 0) {
+                void loadCatalog();
               }
+              setSheetDetent('peek');
               setActiveSheet((cur) => (cur === sheet ? null : sheet));
             }}
             onToggleMeasure={() => {
@@ -848,27 +875,30 @@ export function Mobile3DViewer({ projectId, onBack, onOpenSnap }: Mobile3DViewer
           />
         )}
 
-        {/* Mobile Bottom Sheets (Display & Layers, Lighting & Sun, Materials & Paint) */}
+        {/* Mobile Bottom Sheets (Unified Scene + Clean Plan to Buy) */}
         {project && normalized && activeFloor && (
           <>
-            <MobileDisplaySheet
-              open={activeSheet === 'display'}
+            <MobileSceneSheet
+              open={activeSheet === 'scene'}
               onClose={() => setActiveSheet(null)}
+              detent={sheetDetent}
+              onDetentChange={setSheetDetent}
+              project={project}
               rooms={rooms}
               floors={project.floors}
               activeFloor={activeFloor}
               variants={normalized.variants}
               activeVariant={activeVariant}
+              onOpenCoverFrame={() => setCoverFrameOpen(true)}
             />
-            <MobileLightingSheet
-              open={activeSheet === 'lights'}
+            <MobileToBuySheet
+              open={activeSheet === 'to_buy'}
               onClose={() => setActiveSheet(null)}
-              project={project}
-              activeFloor={activeFloor}
-            />
-            <MobileMaterialsSheet
-              open={activeSheet === 'materials'}
-              onClose={() => setActiveSheet(null)}
+              detent={sheetDetent}
+              onDetentChange={setSheetDetent}
+              onStartPlace={() => {
+                if (!editMode) setEditMode(true);
+              }}
             />
           </>
         )}
@@ -906,7 +936,7 @@ export function Mobile3DViewer({ projectId, onBack, onOpenSnap }: Mobile3DViewer
         {/* Mobile Selection Bottom Sheet (Collapsed by default so dragging objects stays unobstructed) */}
         {(selectedRoom || selectedItem || selectedOpening || selectedMep) && !catalogOpen && !placingItem && !activeSheet && (
           <div
-            className={`pointer-events-auto absolute right-3 bottom-20 left-3 z-30 rounded-2xl border border-[#E5E2DC] bg-[#FFFFFF]/97 shadow-lg backdrop-blur-xs ${
+            className={`pointer-events-auto absolute right-3 bottom-3 left-3 z-30 rounded-2xl border border-[#E5E2DC] bg-[#FFFFFF]/97 shadow-lg backdrop-blur-xs ${
               detailsExpanded ? 'p-3.5' : 'px-3 py-2'
             }`}
           >
@@ -973,21 +1003,45 @@ export function Mobile3DViewer({ projectId, onBack, onOpenSnap }: Mobile3DViewer
                   </button>
                 )}
                 {selectedItem && (
-                  <button
-                    type="button"
-                    onClick={() =>
-                      updatePlacedItem(selectedItem.id, { locked: !selectedItem.locked })
-                    }
-                    className={`inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[11px] font-semibold ${
-                      selectedItem.locked
-                        ? 'border-[#B45309]/40 bg-[#FEF3C7] text-[#B45309]'
-                        : 'border-[#E5E2DC] bg-[#F7F6F3] text-[#18181B]'
-                    }`}
-                    aria-label={selectedItem.locked ? 'Unlock item' : 'Lock item'}
-                  >
-                    {selectedItem.locked ? <Lock className="h-3 w-3" /> : <Unlock className="h-3 w-3" />}
-                    {selectedItem.locked ? 'Locked' : 'Unlocked'}
-                  </button>
+                  <>
+                    {editMode && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const next: ItemOwnership =
+                            getPlacedItemOwnership(selectedItem) === 'to_buy' ? 'owned' : 'to_buy';
+                          updatePlacedItem(selectedItem.id, {
+                            ownership: next,
+                            visibleOnPlan: true,
+                            ...(next === 'owned' ? { planGroup: null } : {}),
+                          });
+                        }}
+                        className={`inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[11px] font-semibold ${
+                          getPlacedItemOwnership(selectedItem) === 'to_buy'
+                            ? 'border-[#2F5FD0]/35 bg-[#EDF2FA] text-[#2F5FD0]'
+                            : 'border-[#1E7F5C]/30 bg-[#E7F5EE] text-[#1E7F5C]'
+                        }`}
+                      >
+                        <ShoppingBag className="h-3 w-3" />
+                        {getPlacedItemOwnership(selectedItem) === 'to_buy' ? 'To Buy' : 'Owned'}
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() =>
+                        updatePlacedItem(selectedItem.id, { locked: !selectedItem.locked })
+                      }
+                      className={`inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[11px] font-semibold ${
+                        selectedItem.locked
+                          ? 'border-[#B45309]/40 bg-[#FEF3C7] text-[#B45309]'
+                          : 'border-[#E5E2DC] bg-[#F7F6F3] text-[#18181B]'
+                      }`}
+                      aria-label={selectedItem.locked ? 'Unlock item' : 'Lock item'}
+                    >
+                      {selectedItem.locked ? <Lock className="h-3 w-3" /> : <Unlock className="h-3 w-3" />}
+                      {selectedItem.locked ? 'Locked' : 'Unlocked'}
+                    </button>
+                  </>
                 )}
                 {selectedOpening && (
                   <button
@@ -2302,24 +2356,69 @@ export function Mobile3DViewer({ projectId, onBack, onOpenSnap }: Mobile3DViewer
           </div>
         )}
 
-        {/* Mobile Add-Item Catalog Drawer */}
-        {editMode && catalogOpen && (
-          <div className="pointer-events-auto absolute inset-x-0 bottom-0 z-40 flex max-h-[68%] flex-col rounded-t-2xl border-t border-[#E5E2DC] bg-[#FFFFFF] shadow-xl">
-            <div className="flex items-center justify-between border-b border-[#E5E2DC] px-4 py-2.5">
-              <span className="text-[13px] font-semibold text-[#18181B]">
-                Tap Item to Place in Room
-              </span>
+        {/* Unified Mobile Add Sheet (Catalog | Paint | Snap) */}
+        <MobileBottomSheet
+          open={editMode && catalogOpen}
+          onClose={() => setCatalogOpen(false)}
+          detent={sheetDetent}
+          onDetentChange={setSheetDetent}
+          peekMaxHeight="36vh"
+          expandedMaxHeight="64vh"
+          zIndexClass="z-40"
+          testId="mobile-add-sheet"
+          header={
+            <div className="flex w-full items-center justify-between gap-2">
+              <div className={`grid flex-1 gap-1 rounded-xl bg-[#EFECE6] p-0.5 text-[12px] ${onOpenSnap ? 'grid-cols-3' : 'grid-cols-2'}`}>
+                <button
+                  type="button"
+                  onClick={() => setAddTab('catalog')}
+                  className={`rounded-lg py-1 font-semibold transition-colors ${
+                    addTab === 'catalog' ? 'bg-white text-[#18181B] shadow-xs' : 'text-[#57534E]'
+                  }`}
+                >
+                  Catalog
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (materials.length === 0) void loadMaterials();
+                    setAddTab('paint');
+                  }}
+                  className={`rounded-lg py-1 font-semibold transition-colors ${
+                    addTab === 'paint' ? 'bg-white text-[#2F5FD0] shadow-xs' : 'text-[#57534E]'
+                  }`}
+                >
+                  Paint
+                </button>
+                {onOpenSnap && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setCatalogOpen(false);
+                      onOpenSnap();
+                    }}
+                    className="rounded-lg py-1 font-semibold text-[#57534E] active:bg-white"
+                  >
+                    Snap
+                  </button>
+                )}
+              </div>
               <button
                 type="button"
                 onClick={() => setCatalogOpen(false)}
-                className="rounded-md p-1 text-[#57534E]"
-                aria-label="Close catalog"
+                className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[#F7F6F3] text-[#57534E]"
+                aria-label="Close add sheet"
               >
-                <X className="h-4 w-4" />
+                <X className="h-3.5 w-3.5" />
               </button>
             </div>
-
-            <div className="space-y-2 border-b border-[#E5E2DC] px-3.5 py-2.5">
+          }
+        >
+          {addTab === 'paint' ? (
+            <MobileMaterialsSheet open embedded onClose={() => setCatalogOpen(false)} />
+          ) : (
+            <>
+              <div className="space-y-2 border-b border-[#E5E2DC] px-3.5 py-2.5">
               <div className="relative">
                 <Search className="pointer-events-none absolute top-2 left-2.5 h-3.5 w-3.5 text-[#8C877E]" />
                 <input
@@ -2331,34 +2430,52 @@ export function Mobile3DViewer({ projectId, onBack, onOpenSnap }: Mobile3DViewer
                 />
               </div>
               <div className="grid grid-cols-3 gap-1 rounded-lg bg-[#EFECE6] p-0.5 text-[11px]">
-                <button
-                  type="button"
-                  onClick={() => setCatalogScope('mine')}
-                  className={`rounded-md py-1 font-semibold ${
-                    catalogScope === 'mine' ? 'bg-white text-[#18181B] shadow-xs' : 'text-[#57534E]'
-                  }`}
-                >
-                  My Items ({myCatalogCount})
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setCatalogScope('general')}
-                  className={`rounded-md py-1 font-semibold ${
-                    catalogScope === 'general' ? 'bg-white text-[#18181B] shadow-xs' : 'text-[#57534E]'
-                  }`}
-                >
-                  General
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setCatalogScope('all')}
-                  className={`rounded-md py-1 font-semibold ${
-                    catalogScope === 'all' ? 'bg-white text-[#18181B] shadow-xs' : 'text-[#57534E]'
-                  }`}
-                >
-                  All
-                </button>
-              </div>
+                  <button
+                    type="button"
+                    onClick={() => setCatalogScope('mine')}
+                    className={`rounded-md py-1 font-semibold ${
+                      effectiveCatalogScope === 'mine' ? 'bg-white text-[#18181B] shadow-xs' : 'text-[#57534E]'
+                    }`}
+                  >
+                    My Items ({myCatalogCount})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setCatalogScope('general')}
+                    className={`rounded-md py-1 font-semibold ${
+                      effectiveCatalogScope === 'general' ? 'bg-white text-[#18181B] shadow-xs' : 'text-[#57534E]'
+                    }`}
+                  >
+                    General
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setCatalogScope('all')}
+                    className={`rounded-md py-1 font-semibold ${
+                      effectiveCatalogScope === 'all' ? 'bg-white text-[#18181B] shadow-xs' : 'text-[#57534E]'
+                    }`}
+                  >
+                    All
+                  </button>
+                </div>
+                {effectiveCatalogScope !== 'general' && (
+                  <div className="grid grid-cols-3 gap-1 rounded-lg bg-[#F7F6F3] p-0.5 text-[10.5px]">
+                    {(['all', 'owned', 'to_buy'] as const).map((opt) => (
+                      <button
+                        key={opt}
+                        type="button"
+                        onClick={() => setCatalogOwnershipFilter(opt)}
+                        className={`rounded-md py-1 font-medium ${
+                          catalogOwnershipFilter === opt
+                            ? 'bg-white text-[#18181B] shadow-xs'
+                            : 'text-[#57534E]'
+                        }`}
+                      >
+                        {opt === 'all' ? 'All Status' : opt === 'owned' ? 'Owned' : 'To Buy'}
+                      </button>
+                    ))}
+                  </div>
+                )}
             </div>
 
             <div className="grid flex-1 grid-cols-2 gap-2 overflow-y-auto p-3">
@@ -2427,8 +2544,9 @@ export function Mobile3DViewer({ projectId, onBack, onOpenSnap }: Mobile3DViewer
                 );
               })}
             </div>
-          </div>
-        )}
+            </>
+          )}
+        </MobileBottomSheet>
       </div>
       <EnhanceCatalogItemModal />
     </div>

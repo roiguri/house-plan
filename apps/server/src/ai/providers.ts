@@ -1440,16 +1440,57 @@ User hint: ${input.hintText ?? 'none'}.`;
   });
 }
 
-function snapAxisWithinTolerance(
-  builtMm: number,
-  targetMm: number | undefined,
-  tolerance = 0.03,
-): number {
-  if (targetMm === undefined || targetMm <= 0) return builtMm;
-  if (Math.abs(builtMm - targetMm) / targetMm <= tolerance) {
-    return targetMm;
+const AXIS_SCALE_MAX_DIFF_RATIO = 0.15;
+
+function reconcileBuiltDimensions(
+  built: { widthMm: number; depthMm: number; heightMm: number },
+  targets: KnownDimensions,
+  sources: DimensionSource,
+  partWarnings: string[],
+): {
+  widthMm: number;
+  depthMm: number;
+  heightMm: number;
+  dimensionSource: DimensionSource;
+  filteredPartWarnings: string[];
+} {
+  const nextDims = { ...built };
+  const nextSources: DimensionSource = { ...sources };
+  const scaledAxisAdjectives = new Set<string>();
+
+  const axes: Array<{ key: 'widthMm' | 'depthMm' | 'heightMm'; adj: string }> = [
+    { key: 'widthMm', adj: 'wide' },
+    { key: 'depthMm', adj: 'deep' },
+    { key: 'heightMm', adj: 'tall' },
+  ];
+
+  for (const { key, adj } of axes) {
+    const target = targets[key];
+    if (target === undefined || target <= 0) continue;
+    const diffRatio = Math.abs(built[key] - target) / target;
+    if (diffRatio <= AXIS_SCALE_MAX_DIFF_RATIO) {
+      nextDims[key] = target;
+      scaledAxisAdjectives.add(adj);
+    } else {
+      nextDims[key] = built[key];
+      nextSources[key] = 'estimated';
+    }
   }
-  return builtMm;
+
+  const filteredPartWarnings = partWarnings.filter((w) => {
+    for (const adj of scaledAxisAdjectives) {
+      if (w.includes(` mm ${adj}, must be `)) {
+        return false;
+      }
+    }
+    return true;
+  });
+
+  return {
+    ...nextDims,
+    dimensionSource: nextSources,
+    filteredPartWarnings,
+  };
 }
 
 function formatSpecLookupWarning(
@@ -1770,14 +1811,24 @@ User hint: ${effectiveHint || 'none'}.`;
     });
   }
 
-  const combinedWarnings = [...preBuildWarnings, ...(normalized.warnings ?? [])];
+  const reconciled = reconcileBuiltDimensions(
+    {
+      widthMm: normalized.widthMm,
+      depthMm: normalized.depthMm,
+      heightMm: normalized.heightMm,
+    },
+    resolved.knownDimensions,
+    resolved.dimensionSource,
+    normalized.warnings ?? [],
+  );
+  const combinedWarnings = [...preBuildWarnings, ...reconciled.filteredPartWarnings];
 
   return VisionItemProposalSchema.parse({
     ...normalized,
-    widthMm: snapAxisWithinTolerance(normalized.widthMm, resolved.knownDimensions.widthMm),
-    depthMm: snapAxisWithinTolerance(normalized.depthMm, resolved.knownDimensions.depthMm),
-    heightMm: snapAxisWithinTolerance(normalized.heightMm, resolved.knownDimensions.heightMm),
-    dimensionSource: resolved.dimensionSource,
+    widthMm: reconciled.widthMm,
+    depthMm: reconciled.depthMm,
+    heightMm: reconciled.heightMm,
+    dimensionSource: reconciled.dimensionSource,
     specSources,
     brand: brandTrim ?? normalized.brand,
     productUrl: productUrlTrim ?? normalized.productUrl,
@@ -2497,26 +2548,28 @@ Return strictly valid JSON matching:
   const { cleaned, converted } = state;
   const validParts = converted.compoundParts;
   const partWarnings = formatIssuesForWarnings(converted.issues) ?? [];
-  const combinedWarnings = [...preBuildWarnings, ...partWarnings];
 
-  const widthMm =
-    targetKnown.widthMm !== undefined
-      ? targetKnown.widthMm
-      : validParts.length > 0
+  const builtDims = {
+    widthMm:
+      validParts.length > 0
         ? converted.widthMm
-        : Math.max(50, Math.round(Number(cleaned.widthMm) || input.item.widthMm));
-  const depthMm =
-    targetKnown.depthMm !== undefined
-      ? targetKnown.depthMm
-      : validParts.length > 0
+        : Math.max(50, Math.round(Number(cleaned.widthMm) || input.item.widthMm)),
+    depthMm:
+      validParts.length > 0
         ? converted.depthMm
-        : Math.max(20, Math.round(Number(cleaned.depthMm) || input.item.depthMm));
-  const heightMm =
-    targetKnown.heightMm !== undefined
-      ? targetKnown.heightMm
-      : validParts.length > 0
+        : Math.max(20, Math.round(Number(cleaned.depthMm) || input.item.depthMm)),
+    heightMm:
+      validParts.length > 0
         ? converted.heightMm
-        : Math.max(20, Math.round(Number(cleaned.heightMm) || input.item.heightMm));
+        : Math.max(20, Math.round(Number(cleaned.heightMm) || input.item.heightMm)),
+  };
+  const reconciled = reconcileBuiltDimensions(
+    builtDims,
+    targetKnown,
+    finalDimensionSource,
+    partWarnings,
+  );
+  const combinedWarnings = [...preBuildWarnings, ...reconciled.filteredPartWarnings];
 
   return EnhanceCatalogItemProposalSchema.parse({
     name:
@@ -2525,10 +2578,10 @@ Return strictly valid JSON matching:
         : `${input.item.name} (Enhanced)`,
     renderMode: validParts.length > 0 ? 'compound' : 'parametric',
     recipe: input.item.recipe,
-    widthMm,
-    depthMm,
-    heightMm,
-    dimensionSource: finalDimensionSource,
+    widthMm: reconciled.widthMm,
+    depthMm: reconciled.depthMm,
+    heightMm: reconciled.heightMm,
+    dimensionSource: reconciled.dimensionSource,
     specSources,
     brand: brandTrim,
     productUrl: productUrlTrim,

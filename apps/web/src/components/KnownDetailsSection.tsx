@@ -262,6 +262,13 @@ export function DimensionProvenanceBadge({
       </a>
     );
   }
+  if (source === 'spec' && !specUrl) {
+    return (
+      <span className={cls} title="published size (unconfirmed)">
+        spec
+      </span>
+    );
+  }
   return <span className={cls}>{source}</span>;
 }
 
@@ -300,7 +307,7 @@ export function DimensionProvenanceSummary({
         <span>H:</span>
         <DimensionProvenanceBadge source={dimensionSource.heightMm} specUrl={primarySpecUrl} />
       </span>
-      {primarySpecUrl && hostLabel && (
+      {primarySpecUrl && hostLabel ? (
         <a
           href={primarySpecUrl}
           target="_blank"
@@ -310,6 +317,12 @@ export function DimensionProvenanceSummary({
           {hostLabel}
           <ExternalLink className="h-2.5 w-2.5" />
         </a>
+      ) : (
+        (dimensionSource.widthMm === 'spec' ||
+          dimensionSource.depthMm === 'spec' ||
+          dimensionSource.heightMm === 'spec') && (
+          <span className="text-[10px] text-[#8C877E]">published size (unconfirmed)</span>
+        )
       )}
     </div>
   );

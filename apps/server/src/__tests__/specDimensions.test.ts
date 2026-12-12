@@ -10,7 +10,12 @@ import {
 import { buildServer, type AppInstance } from '../app.js';
 import { openDatabase } from '../db/database.js';
 import { extractFurnitureFromPhoto } from '../ai/providers.js';
-import { lookupProductSpecs, resolveDimensions } from '../ai/specLookup.js';
+import {
+  callGeminiGoogleSearchText,
+  lookupProductSpecs,
+  resolveDimensions,
+  verifySourceLinks,
+} from '../ai/specLookup.js';
 
 describe('resolveDimensions', () => {
   it('applies per-axis precedence: measured > spec > estimated', () => {
@@ -181,6 +186,151 @@ describe('lookupProductSpecs', () => {
     });
     expect(timedOut).toEqual({ status: 'failed', reason: 'timeout' });
   });
+
+  it('sends thinkingConfig.thinkingLevel=low by default, respects env override, and retries once on thinking 400', async () => {
+    const prevKey = process.env.GEMINI_API_KEY;
+    const prevThinking = process.env.GEMINI_SPEC_THINKING_LEVEL;
+    process.env.GEMINI_API_KEY = 'test-key';
+    delete process.env.GEMINI_SPEC_THINKING_LEVEL;
+
+    try {
+      const seenBodies: Array<Record<string, unknown>> = [];
+      const mockFetch = (async (_url: unknown, init?: RequestInit) => {
+        const body = JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>;
+        seenBodies.push(body);
+        return new Response(
+          JSON.stringify({
+            candidates: [{ content: { parts: [{ text: '{"widthMm":680}' }] } }],
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }) as typeof fetch;
+
+      await callGeminiGoogleSearchText('test prompt', 5000, mockFetch);
+      expect(
+        (seenBodies[0]?.generationConfig as { thinkingConfig?: { thinkingLevel?: string } })
+          ?.thinkingConfig?.thinkingLevel,
+      ).toBe('low');
+
+      // Env override -> medium
+      process.env.GEMINI_SPEC_THINKING_LEVEL = 'medium';
+      await callGeminiGoogleSearchText('test prompt', 5000, mockFetch);
+      expect(
+        (seenBodies[1]?.generationConfig as { thinkingConfig?: { thinkingLevel?: string } })
+          ?.thinkingConfig?.thinkingLevel,
+      ).toBe('medium');
+
+      // HTTP 400 mentioning thinking -> retry once without thinkingConfig
+      const retryBodies: Array<Record<string, unknown>> = [];
+      let attempt = 0;
+      const retryFetch = (async (_url: unknown, init?: RequestInit) => {
+        attempt++;
+        retryBodies.push(JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>);
+        if (attempt === 1) {
+          return new Response('Invalid argument: thinkingConfig is not supported on this model', {
+            status: 400,
+          });
+        }
+        return new Response(
+          JSON.stringify({
+            candidates: [{ content: { parts: [{ text: '{"widthMm":680}' }] } }],
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }) as typeof fetch;
+
+      const out = await callGeminiGoogleSearchText('test prompt', 5000, retryFetch);
+      expect(attempt).toBe(2);
+      expect(out.text).toBe('{"widthMm":680}');
+      expect(
+        (retryBodies[0]?.generationConfig as Record<string, unknown>)?.thinkingConfig,
+      ).toBeDefined();
+      expect(
+        (retryBodies[1]?.generationConfig as Record<string, unknown>)?.thinkingConfig,
+      ).toBeUndefined();
+    } finally {
+      if (prevKey === undefined) delete process.env.GEMINI_API_KEY;
+      else process.env.GEMINI_API_KEY = prevKey;
+      if (prevThinking === undefined) delete process.env.GEMINI_SPEC_THINKING_LEVEL;
+      else process.env.GEMINI_SPEC_THINKING_LEVEL = prevThinking;
+    }
+  });
+
+  it('verifies source links (200 + model name kept with final URL; 404/no-model/timeout dropped; private/http never fetched)', async () => {
+    const fetchedUrls: string[] = [];
+    const mockLinkFetch = (async (url: unknown) => {
+      const u = String(url);
+      fetchedUrls.push(u);
+      if (u.includes('good-redirect')) {
+        const res = new Response('<html><body>IKEA Orfjall Swivel Chair 68x68 cm</body></html>', {
+          status: 200,
+        });
+        Object.defineProperty(res, 'url', {
+          value: 'https://www.ikea.com/us/en/p/orfjall-swivel-chair-final/',
+        });
+        return res;
+      }
+      if (u.includes('brand-only')) {
+        return new Response('<html><body>IKEA generic furniture catalog page</body></html>', {
+          status: 200,
+        });
+      }
+      if (u.includes('missing-404')) {
+        return new Response('Not found', { status: 404 });
+      }
+      if (u.includes('slow-timeout')) {
+        return new Promise<Response>(() => {});
+      }
+      return new Response('Not found', { status: 404 });
+    }) as typeof fetch;
+
+    const kept = await verifySourceLinks(
+      [
+        'https://www.ikea.com/good-redirect',
+        'https://www.ikea.com/brand-only',
+        'https://www.ikea.com/missing-404',
+        'https://www.ikea.com/slow-timeout',
+        'http://www.ikea.com/insecure-http',
+        'https://192.168.7.100/admin',
+        'https://127.0.0.1:3001/api/health',
+        'https://100.82.100.71/secret',
+        'https://apps-host.tail86864a.ts.net/api',
+      ],
+      {
+        brand: 'IKEA',
+        model: 'ÖRFJÄLL swivel chair',
+        fetchImpl: mockLinkFetch,
+        skipDnsCheck: true,
+        timeoutMs: 50,
+      },
+    );
+
+    expect(kept).toEqual(['https://www.ikea.com/us/en/p/orfjall-swivel-chair-final/']);
+    // Private IPs, Tailscale hosts, and http:// must NEVER be fetched
+    expect(fetchedUrls.some((u) => u.includes('192.168.'))).toBe(false);
+    expect(fetchedUrls.some((u) => u.includes('127.0.0.1'))).toBe(false);
+    expect(fetchedUrls.some((u) => u.includes('100.82.'))).toBe(false);
+    expect(fetchedUrls.some((u) => u.includes('.ts.net'))).toBe(false);
+    expect(fetchedUrls.some((u) => u.startsWith('http://'))).toBe(false);
+
+    // When all links fail verification, keep dims, leave sources empty, and add unconfirmed note
+    const allDropped = await lookupProductSpecs({
+      brand: 'IKEA',
+      model: 'ÖRFJÄLL swivel chair',
+      callSearch: async () => ({
+        text: '```json\n{"widthMm": 680, "depthMm": 680, "heightMm": 875, "sources": ["https://www.ikea.com/missing-404"]}\n```',
+      }),
+      linkFetchImpl: mockLinkFetch,
+      skipDnsCheck: true,
+    });
+    expect(allDropped.status).toBe('found');
+    if (allDropped.status !== 'found') throw new Error('expected found');
+    expect(allDropped.result.dims).toEqual({ widthMm: 680, depthMm: 680, heightMm: 875 });
+    expect(allDropped.result.sources).toEqual([]);
+    expect(allDropped.result.note).toContain(
+      'Published size from model knowledge; no source page confirmed.',
+    );
+  });
 });
 
 describe('known width + estimated height repair flow', () => {
@@ -285,6 +435,57 @@ describe('known width + estimated height repair flow', () => {
     expect(proposal.widthMm).toBe(640);
     expect(proposal.dimensionSource?.widthMm).toBe('measured');
     expect(proposal.warnings).toBeUndefined();
+  });
+
+  it('scales >3%..15% axis drift to target (dropping warning) and downgrades >15% drift to estimated (keeping warning)', async () => {
+    const proposal = await extractFurnitureFromPhoto({
+      selectedLabel: 'Swivel Chair',
+      preferredMode: 'shape_3d',
+      // width 640 (built 640 => 0%), depth 680 (built 601 => 11.6% <= 15% => scale to 680),
+      // height 875 (built 700 => 20% > 15% => keep 700, downgrade to estimated + keep warning)
+      knownDimensions: { widthMm: 640, depthMm: 680, heightMm: 875 },
+      callJson: async () => ({
+        name: 'Swivel Chair',
+        category: 'seating',
+        recommendedMode: 'compound',
+        recipe: 'chair',
+        mountType: 'floor',
+        widthMm: 640,
+        depthMm: 601,
+        heightMm: 700,
+        defaultElevationMm: 0,
+        primaryColor: '#3E4147',
+        accentColor: '#8A8D93',
+        currency: 'EUR',
+        clearanceZones: {},
+        parts: [
+          {
+            label: 'Body',
+            shape: 'box',
+            size: { w: 640, h: 700, d: 601 },
+            at: { x: 0, y: 350, z: 0 },
+            color: '#3E4147',
+          },
+        ],
+        confidencePct: 90,
+        dimensionAnchorsFound: 2,
+        reasoning: 'Extracted chair.',
+      }),
+    });
+
+    expect(proposal.widthMm).toBe(640);
+    expect(proposal.depthMm).toBe(680); // scaled (11.6% <= 15%)
+    expect(proposal.heightMm).toBe(700); // kept built (20% > 15%)
+    expect(proposal.dimensionSource).toEqual({
+      widthMm: 'measured',
+      depthMm: 'measured',
+      heightMm: 'estimated',
+    });
+    // Depth warning dropped, height warning kept
+    expect(proposal.warnings?.some((w) => w.includes('deep'))).toBe(false);
+    expect(proposal.warnings?.some((w) => w.includes('700 mm tall') && w.includes('875 mm'))).toBe(
+      true,
+    );
   });
 
   it('continues on photo estimate with distinct failed vs not_found warnings', async () => {

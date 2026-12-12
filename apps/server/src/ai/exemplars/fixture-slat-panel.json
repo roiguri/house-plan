@@ -1,0 +1,30 @@
+{
+  "id": "fixture-slat-panel",
+  "family": "fixture",
+  "name": "Acoustic Wood Slat Wall Panel",
+  "category": "fixtures",
+  "recipe": "wall_art",
+  "plan": "1 dark acoustic felt backing sheet (1200x2400x12mm), 12 vertical natural oak slats evenly spaced across width (repeat x, 64x2400x18mm).",
+  "parts": [
+    {
+      "label": "Acoustic Felt Backing",
+      "shape": "box",
+      "size": { "w": 1200, "h": 2400, "d": 12 },
+      "at": { "x": 0, "y": 1200, "z": -9 },
+      "color": "#2D2B2A",
+      "roughness": 0.92,
+      "metalness": 0.02
+    },
+    {
+      "label": "Oak Slat",
+      "shape": "rounded_box",
+      "size": { "w": 64, "h": 2400, "d": 18 },
+      "at": { "x": -550, "y": 1200, "z": 6 },
+      "bevelMm": 3,
+      "color": "#C29A70",
+      "roughness": 0.64,
+      "metalness": 0.03,
+      "repeat": { "count": 12, "step": { "x": 100 } }
+    }
+  ]
+}

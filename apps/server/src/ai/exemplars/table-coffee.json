@@ -1,0 +1,35 @@
+{
+  "id": "table-coffee",
+  "family": "table",
+  "name": "Round Travertine Pedestal Coffee Table",
+  "category": "tables",
+  "recipe": "coffee_table",
+  "plan": "1 round travertine tabletop (900x34x900mm cylinder), 1 turned pedestal base (420x390x420mm lathe).",
+  "parts": [
+    {
+      "label": "Pedestal Base",
+      "shape": "lathe",
+      "size": { "w": 420, "h": 390, "d": 420 },
+      "at": { "x": 0, "y": 195, "z": 0 },
+      "profile": [
+        { "r": 210, "y": 0 },
+        { "r": 205, "y": 40 },
+        { "r": 145, "y": 140 },
+        { "r": 135, "y": 270 },
+        { "r": 185, "y": 390 }
+      ],
+      "color": "#DDD5C8",
+      "roughness": 0.62,
+      "metalness": 0.03
+    },
+    {
+      "label": "Round Top",
+      "shape": "cylinder",
+      "size": { "w": 900, "h": 34, "d": 900 },
+      "at": { "x": 0, "y": 403, "z": 0 },
+      "color": "#E5DED2",
+      "roughness": 0.54,
+      "metalness": 0.03
+    }
+  ]
+}

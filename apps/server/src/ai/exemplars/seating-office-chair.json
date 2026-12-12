@@ -1,0 +1,221 @@
+{
+  "id": "seating-office-chair",
+  "family": "seating",
+  "name": "Swivel Office Chair",
+  "category": "seating",
+  "recipe": "chair",
+  "plan": "5-star base: hub + 5 spokes and 5 casters written ONCE pointing to +z and expanded with repeatPolar (count 5), gas lift cylinder (340mm), seat pan & cushion (480x85x470mm), spine tube connecting seat to backrest, contoured backrest (450x420x75mm), 2 tubular armrests (mirror x).",
+  "parts": [
+    {
+      "label": "Base Spoke",
+      "shape": "box",
+      "size": {
+        "w": 34,
+        "h": 26,
+        "d": 230
+      },
+      "at": {
+        "x": 0,
+        "y": 72,
+        "z": 160
+      },
+      "color": "#2E3035",
+      "roughness": 0.45,
+      "metalness": 0.35,
+      "repeatPolar": {
+        "count": 5
+      }
+    },
+    {
+      "label": "Caster",
+      "shape": "sphere",
+      "size": {
+        "w": 50,
+        "h": 50,
+        "d": 50
+      },
+      "at": {
+        "x": 0,
+        "y": 25,
+        "z": 270
+      },
+      "color": "#1C1D20",
+      "roughness": 0.5,
+      "metalness": 0.1,
+      "repeatPolar": {
+        "count": 5
+      }
+    },
+    {
+      "label": "Base Hub",
+      "shape": "lathe",
+      "size": {
+        "w": 150,
+        "h": 95,
+        "d": 150
+      },
+      "at": {
+        "x": 0,
+        "y": 85,
+        "z": 0
+      },
+      "profile": [
+        {
+          "r": 72,
+          "y": 0
+        },
+        {
+          "r": 58,
+          "y": 40
+        },
+        {
+          "r": 36,
+          "y": 95
+        }
+      ],
+      "color": "#555961",
+      "roughness": 0.38,
+      "metalness": 0.48
+    },
+    {
+      "label": "Gas Lift",
+      "shape": "cylinder",
+      "size": {
+        "w": 54,
+        "h": 320,
+        "d": 54
+      },
+      "at": {
+        "x": 0,
+        "y": 270,
+        "z": 0
+      },
+      "color": "#2A2C30",
+      "roughness": 0.36,
+      "metalness": 0.48
+    },
+    {
+      "label": "Seat Cushion",
+      "shape": "rounded_box",
+      "size": {
+        "w": 490,
+        "h": 85,
+        "d": 470
+      },
+      "at": {
+        "x": 0,
+        "y": 455,
+        "z": 15
+      },
+      "bevelMm": 24,
+      "color": "#3E4147",
+      "roughness": 0.88,
+      "metalness": 0.02
+    },
+    {
+      "label": "Back Spine",
+      "shape": "tube",
+      "path": [
+        {
+          "x": 0,
+          "y": 420,
+          "z": -30
+        },
+        {
+          "x": 0,
+          "y": 430,
+          "z": -220
+        },
+        {
+          "x": 0,
+          "y": 600,
+          "z": -250
+        },
+        {
+          "x": 0,
+          "y": 760,
+          "z": -275
+        }
+      ],
+      "radiusMm": 18,
+      "color": "#2A2C30",
+      "roughness": 0.4,
+      "metalness": 0.45
+    },
+    {
+      "label": "Backrest",
+      "shape": "rounded_box",
+      "size": {
+        "w": 460,
+        "h": 440,
+        "d": 75
+      },
+      "at": {
+        "x": 0,
+        "y": 760,
+        "z": -225
+      },
+      "rot": {
+        "x": -9
+      },
+      "bevelMm": 22,
+      "color": "#3E4147",
+      "roughness": 0.88,
+      "metalness": 0.02
+    },
+    {
+      "label": "Armrest Frame",
+      "shape": "tube",
+      "path": [
+        {
+          "x": 215,
+          "y": 435,
+          "z": -20
+        },
+        {
+          "x": 275,
+          "y": 460,
+          "z": -20
+        },
+        {
+          "x": 275,
+          "y": 640,
+          "z": -20
+        },
+        {
+          "x": 275,
+          "y": 640,
+          "z": 140
+        }
+      ],
+      "radiusMm": 14,
+      "color": "#2A2C30",
+      "roughness": 0.42,
+      "metalness": 0.42,
+      "mirror": [
+        "x"
+      ]
+    },
+    {
+      "label": "Arm Pad",
+      "shape": "rounded_box",
+      "size": {
+        "w": 68,
+        "h": 28,
+        "d": 240
+      },
+      "at": {
+        "x": 275,
+        "y": 655,
+        "z": 50
+      },
+      "bevelMm": 10,
+      "color": "#25272B",
+      "roughness": 0.6,
+      "metalness": 0.08,
+      "mirror": [
+        "x"
+      ]
+    }
+  ]
+}

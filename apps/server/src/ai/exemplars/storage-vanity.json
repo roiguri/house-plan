@@ -1,0 +1,105 @@
+{
+  "id": "storage-vanity",
+  "family": "storage",
+  "name": "Oak Bathroom Vanity with Ceramic Basin",
+  "category": "bathroom",
+  "recipe": "vanity_sink",
+  "plan": "4 tapered oak legs (mirror x+z, 180mm), vanity cabinet carcass (890x560x460mm), 2 stacked drawer fronts (repeat y, 850x255x22mm) with 2 brass bar pulls (repeat y, tube), white stone countertop (900x26x480mm), round ceramic vessel basin (lathe, 420x120x420mm), brushed brass gooseneck faucet (tube) + escutcheon.",
+  "parts": [
+    {
+      "label": "Vanity Leg",
+      "shape": "tapered_cylinder",
+      "size": { "w": 42, "h": 180, "d": 42 },
+      "at": { "x": 405, "y": 90, "z": 195 },
+      "color": "#A67F58",
+      "roughness": 0.64,
+      "metalness": 0.04,
+      "mirror": ["x", "z"]
+    },
+    {
+      "label": "Cabinet Carcass",
+      "shape": "rounded_box",
+      "size": { "w": 890, "h": 545, "d": 455 },
+      "at": { "x": 0, "y": 450, "z": -10 },
+      "bevelMm": 6,
+      "color": "#C7A27C",
+      "roughness": 0.62,
+      "metalness": 0.04
+    },
+    {
+      "label": "Drawer Front",
+      "shape": "rounded_box",
+      "size": { "w": 850, "h": 248, "d": 22 },
+      "at": { "x": 0, "y": 320, "z": 226 },
+      "bevelMm": 5,
+      "color": "#CFA983",
+      "roughness": 0.6,
+      "metalness": 0.04,
+      "repeat": { "count": 2, "step": { "y": 262 } }
+    },
+    {
+      "label": "Drawer Pull",
+      "shape": "tube",
+      "path": [
+        { "x": -110, "y": 395, "z": 236 },
+        { "x": -110, "y": 395, "z": 262 },
+        { "x": 110, "y": 395, "z": 262 },
+        { "x": 110, "y": 395, "z": 236 }
+      ],
+      "radiusMm": 8,
+      "color": "#C49E5A",
+      "roughness": 0.34,
+      "metalness": 0.48,
+      "repeat": { "count": 2, "step": { "y": 262 } }
+    },
+    {
+      "label": "Stone Countertop",
+      "shape": "rounded_box",
+      "size": { "w": 900, "h": 28, "d": 480 },
+      "at": { "x": 0, "y": 736, "z": 0 },
+      "bevelMm": 5,
+      "color": "#F2F0EC",
+      "roughness": 0.32,
+      "metalness": 0.04
+    },
+    {
+      "label": "Ceramic Basin",
+      "shape": "lathe",
+      "size": { "w": 420, "h": 115, "d": 420 },
+      "at": { "x": 0, "y": 805, "z": 15 },
+      "profile": [
+        { "r": 135, "y": 0 },
+        { "r": 185, "y": 40 },
+        { "r": 210, "y": 115 },
+        { "r": 190, "y": 115 },
+        { "r": 155, "y": 22 }
+      ],
+      "color": "#FAFAF8",
+      "roughness": 0.22,
+      "metalness": 0.04
+    },
+    {
+      "label": "Faucet Base",
+      "shape": "cylinder",
+      "size": { "w": 46, "h": 35, "d": 46 },
+      "at": { "x": 0, "y": 765, "z": -195 },
+      "color": "#C49E5A",
+      "roughness": 0.34,
+      "metalness": 0.48
+    },
+    {
+      "label": "Gooseneck Faucet",
+      "shape": "tube",
+      "path": [
+        { "x": 0, "y": 775, "z": -195 },
+        { "x": 0, "y": 935, "z": -195 },
+        { "x": 0, "y": 985, "z": -125 },
+        { "x": 0, "y": 925, "z": -55 }
+      ],
+      "radiusMm": 11,
+      "color": "#C49E5A",
+      "roughness": 0.34,
+      "metalness": 0.48
+    }
+  ]
+}

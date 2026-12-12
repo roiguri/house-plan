@@ -1374,6 +1374,7 @@ export const VisionItemProposalSchema = z.object({
   confidencePct: z.number().int().min(1).max(100),
   dimensionAnchorsFound: z.number().int().min(0).max(20).default(0),
   reasoning: z.string().max(400),
+  warnings: z.array(z.string().max(300)).max(32).optional(),
   provider: z.enum(['gemini', 'mock']),
   extractedInMs: z.number().int().nonnegative(),
 });
@@ -1391,6 +1392,7 @@ export const EnhanceCatalogItemProposalSchema = z.object({
   materialSpec: z.string().max(160).optional(),
   compoundParts: z.array(CompoundPartSchema).max(48).default([]),
   reasoning: z.string().max(400).optional(),
+  warnings: z.array(z.string().max(300)).max(32).optional(),
   provider: z.enum(['gemini', 'mock']).default('gemini'),
 });
 export type EnhanceCatalogItemProposal = z.infer<typeof EnhanceCatalogItemProposalSchema>;

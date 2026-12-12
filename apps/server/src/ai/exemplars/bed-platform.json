@@ -1,0 +1,82 @@
+{
+  "id": "bed-platform",
+  "family": "bed",
+  "name": "Upholstered Queen Platform Bed",
+  "category": "bedroom",
+  "recipe": "bed",
+  "plan": "4 tapered oak legs (mirror x+z, 150mm), upholstered bed base frame (1680x190x2100mm), arched upholstered headboard (extrude, 1680x880x95mm), mattress (1600x240x2000mm), folded duvet blanket (1620x120x1320mm), 2 sleeping pillows (mirror x, 680x140x440mm).",
+  "parts": [
+    {
+      "label": "Oak Leg",
+      "shape": "tapered_cylinder",
+      "size": { "w": 55, "h": 150, "d": 55 },
+      "at": { "x": 760, "y": 75, "z": 960 },
+      "color": "#B38E68",
+      "roughness": 0.64,
+      "metalness": 0.04,
+      "mirror": ["x", "z"]
+    },
+    {
+      "label": "Bed Frame",
+      "shape": "rounded_box",
+      "size": { "w": 1680, "h": 190, "d": 2110 },
+      "at": { "x": 0, "y": 240, "z": 0 },
+      "bevelMm": 18,
+      "color": "#D8D1C6",
+      "roughness": 0.9,
+      "metalness": 0.02
+    },
+    {
+      "label": "Arched Headboard",
+      "shape": "extrude",
+      "size": { "w": 1680, "h": 880, "d": 95 },
+      "at": { "x": 0, "y": 640, "z": -1008 },
+      "bevelMm": 18,
+      "polygon": [
+        { "x": -840, "y": -440 },
+        { "x": 840, "y": -440 },
+        { "x": 840, "y": 280 },
+        { "x": 720, "y": 400 },
+        { "x": 420, "y": 440 },
+        { "x": -420, "y": 440 },
+        { "x": -720, "y": 400 },
+        { "x": -840, "y": 280 }
+      ],
+      "color": "#D3CBBF",
+      "roughness": 0.9,
+      "metalness": 0.02
+    },
+    {
+      "label": "Mattress",
+      "shape": "rounded_box",
+      "size": { "w": 1600, "h": 240, "d": 2000 },
+      "at": { "x": 0, "y": 430, "z": 35 },
+      "bevelMm": 32,
+      "color": "#F5F3EE",
+      "roughness": 0.88,
+      "metalness": 0.02
+    },
+    {
+      "label": "Duvet Cover",
+      "shape": "rounded_box",
+      "size": { "w": 1630, "h": 110, "d": 1340 },
+      "at": { "x": 0, "y": 530, "z": 350 },
+      "bevelMm": 34,
+      "color": "#E6E0D6",
+      "roughness": 0.92,
+      "metalness": 0.02
+    },
+    {
+      "label": "Pillow",
+      "shape": "rounded_box",
+      "size": { "w": 680, "h": 150, "d": 430 },
+      "at": { "x": 380, "y": 605, "z": -710 },
+      "rot": { "x": 16 },
+      "bevelMm": 45,
+      "color": "#F7F5F0",
+      "roughness": 0.9,
+      "metalness": 0.02,
+      "mirror": ["x"]
+    }
+  ]
+}

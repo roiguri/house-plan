@@ -1,0 +1,54 @@
+{
+  "id": "fixture-curtain",
+  "family": "fixture",
+  "name": "Curtain Rod and Linen Drapes",
+  "category": "fixtures",
+  "recipe": "wall_art",
+  "plan": "1 horizontal matte black curtain rod (tube, 2000mm), 2 end finials (mirror x, sphere), 2 wall mounting brackets (mirror x, box), 2 pleated linen drape panels (mirror x, 3 vertical rounded folds per side via repeat).",
+  "parts": [
+    {
+      "label": "Curtain Rod",
+      "shape": "tube",
+      "path": [
+        { "x": -980, "y": 2410, "z": 25 },
+        { "x": 980, "y": 2410, "z": 25 }
+      ],
+      "radiusMm": 13,
+      "color": "#2B2927",
+      "roughness": 0.38,
+      "metalness": 0.45
+    },
+    {
+      "label": "Rod Finial",
+      "shape": "sphere",
+      "size": { "w": 42, "h": 42, "d": 42 },
+      "at": { "x": 995, "y": 2410, "z": 25 },
+      "color": "#2B2927",
+      "roughness": 0.38,
+      "metalness": 0.45,
+      "mirror": ["x"]
+    },
+    {
+      "label": "Wall Bracket",
+      "shape": "box",
+      "size": { "w": 24, "h": 54, "d": 95 },
+      "at": { "x": 860, "y": 2410, "z": -20 },
+      "color": "#2B2927",
+      "roughness": 0.4,
+      "metalness": 0.45,
+      "mirror": ["x"]
+    },
+    {
+      "label": "Drape Fold",
+      "shape": "rounded_box",
+      "size": { "w": 125, "h": 2410, "d": 92 },
+      "at": { "x": 620, "y": 1205, "z": 25 },
+      "bevelMm": 32,
+      "color": "#EFECE6",
+      "roughness": 0.9,
+      "metalness": 0.02,
+      "repeat": { "count": 3, "step": { "x": 110 } },
+      "mirror": ["x"]
+    }
+  ]
+}

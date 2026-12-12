@@ -293,6 +293,24 @@ export function EnhanceCatalogItemModal() {
                       {proposal.reasoning}
                     </p>
                   )}
+                  {proposal.warnings && proposal.warnings.length > 0 && (
+                    <div
+                      data-testid="enhance-proposal-warnings"
+                      className="mt-1.5 rounded-lg border border-[#D97706]/35 bg-[#FEF3C7]/60 px-2 py-1.5 text-[10.5px] text-[#92400E]"
+                    >
+                      <div className="font-semibold">
+                        {proposal.warnings.length} geometry{' '}
+                        {proposal.warnings.length === 1 ? 'warning' : 'warnings'}
+                      </div>
+                      <ul className="mt-0.5 list-disc space-y-0.5 pl-3.5">
+                        {proposal.warnings.slice(0, 4).map((w, idx) => (
+                          <li key={idx} className="leading-snug">
+                            {w}
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
                 </div>
               ) : (
                 <div className="mt-2 text-[10.5px] text-[#8C877E]">

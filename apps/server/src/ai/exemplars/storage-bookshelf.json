@@ -1,0 +1,50 @@
+{
+  "id": "storage-bookshelf",
+  "family": "storage",
+  "name": "Open 5-Shelf Oak Bookcase",
+  "category": "storage",
+  "recipe": "bookshelf",
+  "plan": "2 side upright panels (mirror x, 24x1800x320mm), 1 recessed back panel (760x1720x12mm), 1 bottom plinth (752x70x295mm), 6 horizontal shelves including top/bottom (repeat y, 752x24x310mm).",
+  "parts": [
+    {
+      "label": "Side Upright",
+      "shape": "rounded_box",
+      "size": { "w": 24, "h": 1800, "d": 320 },
+      "at": { "x": 388, "y": 900, "z": 0 },
+      "bevelMm": 3,
+      "color": "#C7A27C",
+      "roughness": 0.62,
+      "metalness": 0.04,
+      "mirror": ["x"]
+    },
+    {
+      "label": "Plinth",
+      "shape": "box",
+      "size": { "w": 756, "h": 70, "d": 290 },
+      "at": { "x": 0, "y": 35, "z": -10 },
+      "color": "#B38E68",
+      "roughness": 0.65,
+      "metalness": 0.04
+    },
+    {
+      "label": "Back Panel",
+      "shape": "box",
+      "size": { "w": 768, "h": 1730, "d": 14 },
+      "at": { "x": 0, "y": 925, "z": -152 },
+      "color": "#D4B38E",
+      "roughness": 0.68,
+      "metalness": 0.03
+    },
+    {
+      "label": "Shelf",
+      "shape": "rounded_box",
+      "size": { "w": 756, "h": 24, "d": 310 },
+      "at": { "x": 0, "y": 82, "z": 2 },
+      "bevelMm": 3,
+      "color": "#C7A27C",
+      "roughness": 0.6,
+      "metalness": 0.04,
+      "repeat": { "count": 6, "step": { "y": 340 } }
+    }
+  ]
+}

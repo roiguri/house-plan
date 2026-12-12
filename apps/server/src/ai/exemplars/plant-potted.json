@@ -1,0 +1,94 @@
+{
+  "id": "plant-potted",
+  "family": "plant",
+  "name": "Potted Broadleaf Indoor Plant",
+  "category": "plants",
+  "recipe": "plant",
+  "plan": "1 tapered terracotta ceramic pot (lathe, 280x280x280mm), 1 dark soil disc (cylinder), 4 curved stems (2 mirrored x + 2 mirrored z, tube), 8 angled oval leaves attached at stem tips.",
+  "parts": [
+    {
+      "label": "Ceramic Pot",
+      "shape": "lathe",
+      "size": { "w": 280, "h": 280, "d": 280 },
+      "at": { "x": 0, "y": 140, "z": 0 },
+      "profile": [
+        { "r": 100, "y": 0 },
+        { "r": 135, "y": 240 },
+        { "r": 140, "y": 280 },
+        { "r": 124, "y": 280 },
+        { "r": 115, "y": 240 }
+      ],
+      "color": "#C47A5A",
+      "roughness": 0.78,
+      "metalness": 0.02
+    },
+    {
+      "label": "Potting Soil",
+      "shape": "cylinder",
+      "size": { "w": 240, "h": 30, "d": 240 },
+      "at": { "x": 0, "y": 250, "z": 0 },
+      "color": "#4A3A2C",
+      "roughness": 0.95,
+      "metalness": 0.01
+    },
+    {
+      "label": "Center Stem",
+      "shape": "tube",
+      "path": [
+        { "x": 0, "y": 255, "z": 0 },
+        { "x": 15, "y": 560, "z": -10 },
+        { "x": 0, "y": 860, "z": 20 }
+      ],
+      "radiusMm": 9,
+      "color": "#4D7344",
+      "roughness": 0.76,
+      "metalness": 0.02
+    },
+    {
+      "label": "Side Stem",
+      "shape": "tube",
+      "path": [
+        { "x": 20, "y": 255, "z": 10 },
+        { "x": 110, "y": 520, "z": 60 },
+        { "x": 175, "y": 720, "z": 100 }
+      ],
+      "radiusMm": 8,
+      "color": "#4D7344",
+      "roughness": 0.76,
+      "metalness": 0.02,
+      "mirror": ["x", "z"]
+    },
+    {
+      "label": "Crown Leaf",
+      "shape": "sphere",
+      "size": { "w": 210, "h": 26, "d": 250 },
+      "at": { "x": 0, "y": 875, "z": 45 },
+      "rot": { "x": 22 },
+      "color": "#3F6B3A",
+      "roughness": 0.62,
+      "metalness": 0.02
+    },
+    {
+      "label": "Outer Leaf",
+      "shape": "sphere",
+      "size": { "w": 195, "h": 24, "d": 235 },
+      "at": { "x": 185, "y": 730, "z": 115 },
+      "rot": { "x": 32, "z": -24 },
+      "color": "#4A7A42",
+      "roughness": 0.64,
+      "metalness": 0.02,
+      "mirror": ["x", "z"]
+    },
+    {
+      "label": "Mid Leaf",
+      "shape": "sphere",
+      "size": { "w": 175, "h": 22, "d": 210 },
+      "at": { "x": 115, "y": 545, "z": 70 },
+      "rot": { "x": 38, "z": -28 },
+      "color": "#386133",
+      "roughness": 0.66,
+      "metalness": 0.02,
+      "mirror": ["x", "z"]
+    }
+  ]
+}

@@ -1,0 +1,81 @@
+{
+  "id": "plant-trailing",
+  "family": "plant",
+  "name": "Trailing Pothos Planter",
+  "category": "plants",
+  "recipe": "plant",
+  "plan": "1 matte ceramic pot (lathe, 180x160x180mm), 1 soil disc (cylinder), 1 leafy crown dome (sphere), 4 trailing vines (mirror x+z, tube) with leaves clustered along the vines.",
+  "parts": [
+    {
+      "label": "Ceramic Pot",
+      "shape": "lathe",
+      "size": { "w": 180, "h": 160, "d": 180 },
+      "at": { "x": 0, "y": 320, "z": 0 },
+      "profile": [
+        { "r": 72, "y": 0 },
+        { "r": 88, "y": 80 },
+        { "r": 90, "y": 160 },
+        { "r": 80, "y": 160 },
+        { "r": 74, "y": 135 }
+      ],
+      "color": "#EAE4DA",
+      "roughness": 0.68,
+      "metalness": 0.02
+    },
+    {
+      "label": "Soil Disc",
+      "shape": "cylinder",
+      "size": { "w": 156, "h": 22, "d": 156 },
+      "at": { "x": 0, "y": 382, "z": 0 },
+      "color": "#4A3A2C",
+      "roughness": 0.95,
+      "metalness": 0.01
+    },
+    {
+      "label": "Foliage Crown",
+      "shape": "sphere",
+      "size": { "w": 220, "h": 115, "d": 220 },
+      "at": { "x": 0, "y": 430, "z": 0 },
+      "color": "#4D7E42",
+      "roughness": 0.64,
+      "metalness": 0.02
+    },
+    {
+      "label": "Trailing Vine",
+      "shape": "tube",
+      "path": [
+        { "x": 45, "y": 405, "z": 45 },
+        { "x": 98, "y": 380, "z": 98 },
+        { "x": 112, "y": 210, "z": 110 },
+        { "x": 95, "y": 40, "z": 120 }
+      ],
+      "radiusMm": 6,
+      "color": "#46703C",
+      "roughness": 0.72,
+      "metalness": 0.02,
+      "mirror": ["x", "z"]
+    },
+    {
+      "label": "Upper Vine Leaf",
+      "shape": "sphere",
+      "size": { "w": 74, "h": 16, "d": 88 },
+      "at": { "x": 112, "y": 265, "z": 110 },
+      "rot": { "x": 45, "z": -25 },
+      "color": "#5C8F4D",
+      "roughness": 0.6,
+      "metalness": 0.02,
+      "mirror": ["x", "z"]
+    },
+    {
+      "label": "Lower Vine Leaf",
+      "shape": "sphere",
+      "size": { "w": 68, "h": 16, "d": 82 },
+      "at": { "x": 100, "y": 115, "z": 118 },
+      "rot": { "x": 55, "z": -18 },
+      "color": "#4E7F43",
+      "roughness": 0.62,
+      "metalness": 0.02,
+      "mirror": ["x", "z"]
+    }
+  ]
+}

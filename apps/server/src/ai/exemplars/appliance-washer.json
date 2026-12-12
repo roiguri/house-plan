@@ -1,0 +1,100 @@
+{
+  "id": "appliance-washer",
+  "family": "appliance",
+  "name": "Front-Load Washing Machine",
+  "category": "appliances",
+  "recipe": "washer_dryer",
+  "plan": "4 rubber leveling feet (mirror x+z), main enamel cabinet body (600x805x575mm), top worktop lid (600x26x600mm), upper control fascia + detergent drawer + program dial, circular door bezel (cylinder rotated 90 deg on X) + tinted porthole glass (cylinder rotated 90 deg on X).",
+  "parts": [
+    {
+      "label": "Leveling Foot",
+      "shape": "cylinder",
+      "size": { "w": 42, "h": 24, "d": 42 },
+      "at": { "x": 245, "y": 12, "z": 230 },
+      "color": "#2C2E32",
+      "roughness": 0.78,
+      "metalness": 0.08,
+      "mirror": ["x", "z"]
+    },
+    {
+      "label": "Main Body",
+      "shape": "rounded_box",
+      "size": { "w": 598, "h": 804, "d": 572 },
+      "at": { "x": 0, "y": 424, "z": -12 },
+      "bevelMm": 8,
+      "color": "#F3F4F5",
+      "roughness": 0.34,
+      "metalness": 0.08
+    },
+    {
+      "label": "Top Lid",
+      "shape": "rounded_box",
+      "size": { "w": 600, "h": 26, "d": 600 },
+      "at": { "x": 0, "y": 837, "z": 0 },
+      "bevelMm": 5,
+      "color": "#F7F8F9",
+      "roughness": 0.3,
+      "metalness": 0.06
+    },
+    {
+      "label": "Control Fascia",
+      "shape": "rounded_box",
+      "size": { "w": 596, "h": 120, "d": 24 },
+      "at": { "x": 0, "y": 760, "z": 282 },
+      "bevelMm": 4,
+      "color": "#ECEEF0",
+      "roughness": 0.34,
+      "metalness": 0.08
+    },
+    {
+      "label": "Detergent Drawer",
+      "shape": "rounded_box",
+      "size": { "w": 170, "h": 88, "d": 18 },
+      "at": { "x": -185, "y": 760, "z": 292 },
+      "bevelMm": 4,
+      "color": "#F9FAFA",
+      "roughness": 0.32,
+      "metalness": 0.06
+    },
+    {
+      "label": "Program Dial",
+      "shape": "cylinder",
+      "size": { "w": 58, "h": 28, "d": 58 },
+      "at": { "x": 0, "y": 760, "z": 300 },
+      "rot": { "x": 90 },
+      "color": "#3A3D42",
+      "roughness": 0.36,
+      "metalness": 0.42
+    },
+    {
+      "label": "Display Panel",
+      "shape": "box",
+      "size": { "w": 180, "h": 58, "d": 12 },
+      "at": { "x": 165, "y": 760, "z": 294 },
+      "color": "#1E2024",
+      "roughness": 0.18,
+      "metalness": 0.15
+    },
+    {
+      "label": "Door Rim",
+      "shape": "cylinder",
+      "size": { "w": 430, "h": 48, "d": 430 },
+      "at": { "x": 0, "y": 425, "z": 285 },
+      "rot": { "x": 90 },
+      "color": "#2E3136",
+      "roughness": 0.34,
+      "metalness": 0.42
+    },
+    {
+      "label": "Porthole Glass",
+      "shape": "sphere",
+      "size": { "w": 335, "h": 335, "d": 72 },
+      "at": { "x": 0, "y": 425, "z": 286 },
+      "color": "#232930",
+      "roughness": 0.12,
+      "metalness": 0.2,
+      "opacity": 0.72,
+      "role": "glass"
+    }
+  ]
+}

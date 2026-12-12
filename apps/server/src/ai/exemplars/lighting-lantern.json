@@ -1,0 +1,76 @@
+{
+  "id": "lighting-lantern",
+  "family": "lighting",
+  "name": "Paper Lantern Pendant Lamp",
+  "category": "lighting",
+  "recipe": "lamp",
+  "plan": "1 ribbed rice-paper lantern shade (lathe, 420x360x420mm), 1 warm glowing bulb core (sphere, role glow), 1 bottom wooden trim ring (cylinder), 1 top collar (cylinder), 1 braided suspension cord (tube), 1 ceiling canopy (cylinder).",
+  "parts": [
+    {
+      "label": "Bottom Trim Ring",
+      "shape": "cylinder",
+      "size": { "w": 150, "h": 18, "d": 150 },
+      "at": { "x": 0, "y": 9, "z": 0 },
+      "color": "#B58D63",
+      "roughness": 0.58,
+      "metalness": 0.04
+    },
+    {
+      "label": "Lantern Shade",
+      "shape": "lathe",
+      "size": { "w": 420, "h": 360, "d": 420 },
+      "at": { "x": 0, "y": 190, "z": 0 },
+      "profile": [
+        { "r": 75, "y": 0 },
+        { "r": 165, "y": 60 },
+        { "r": 210, "y": 180 },
+        { "r": 170, "y": 300 },
+        { "r": 75, "y": 360 }
+      ],
+      "color": "#F7F3E8",
+      "roughness": 0.85,
+      "metalness": 0.01,
+      "opacity": 0.92
+    },
+    {
+      "label": "Bulb Core",
+      "shape": "sphere",
+      "size": { "w": 95, "h": 95, "d": 95 },
+      "at": { "x": 0, "y": 190, "z": 0 },
+      "color": "#FFF2CC",
+      "roughness": 0.2,
+      "metalness": 0,
+      "role": "glow"
+    },
+    {
+      "label": "Top Collar",
+      "shape": "cylinder",
+      "size": { "w": 150, "h": 24, "d": 150 },
+      "at": { "x": 0, "y": 372, "z": 0 },
+      "color": "#B58D63",
+      "roughness": 0.58,
+      "metalness": 0.04
+    },
+    {
+      "label": "Suspension Cord",
+      "shape": "tube",
+      "path": [
+        { "x": 0, "y": 380, "z": 0 },
+        { "x": 0, "y": 635, "z": 0 }
+      ],
+      "radiusMm": 7,
+      "color": "#2E2C2A",
+      "roughness": 0.78,
+      "metalness": 0.05
+    },
+    {
+      "label": "Ceiling Canopy",
+      "shape": "cylinder",
+      "size": { "w": 120, "h": 30, "d": 120 },
+      "at": { "x": 0, "y": 645, "z": 0 },
+      "color": "#2E2C2A",
+      "roughness": 0.42,
+      "metalness": 0.42
+    }
+  ]
+}

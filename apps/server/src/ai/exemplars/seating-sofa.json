@@ -1,0 +1,74 @@
+{
+  "id": "seating-sofa",
+  "family": "seating",
+  "name": "3-Seat Upholstered Sofa",
+  "category": "seating",
+  "recipe": "sofa",
+  "plan": "4 tapered oak legs (mirror x+z, 140mm), oak base rail (2060x80x860mm), 3 seat cushions (repeat x, 620x180x760mm), 3 tilted back cushions (repeat x, 620x380x190mm), 2 padded armrests (mirror x, 140x480x880mm), 1 rear back frame (2140x520x100mm).",
+  "parts": [
+    {
+      "label": "Oak Leg",
+      "shape": "tapered_cylinder",
+      "size": { "w": 55, "h": 140, "d": 55 },
+      "at": { "x": 960, "y": 70, "z": 360 },
+      "color": "#B58D63",
+      "roughness": 0.65,
+      "metalness": 0.04,
+      "mirror": ["x", "z"]
+    },
+    {
+      "label": "Base Rail",
+      "shape": "rounded_box",
+      "size": { "w": 2080, "h": 90, "d": 860 },
+      "at": { "x": 0, "y": 180, "z": 0 },
+      "bevelMm": 10,
+      "color": "#B58D63",
+      "roughness": 0.65,
+      "metalness": 0.04
+    },
+    {
+      "label": "Back Frame",
+      "shape": "rounded_box",
+      "size": { "w": 2140, "h": 540, "d": 110 },
+      "at": { "x": 0, "y": 485, "z": -390 },
+      "bevelMm": 18,
+      "color": "#DCD4C8",
+      "roughness": 0.9,
+      "metalness": 0.02
+    },
+    {
+      "label": "Armrest",
+      "shape": "rounded_box",
+      "size": { "w": 145, "h": 480, "d": 890 },
+      "at": { "x": 995, "y": 455, "z": 0 },
+      "bevelMm": 28,
+      "color": "#DCD4C8",
+      "roughness": 0.9,
+      "metalness": 0.02,
+      "mirror": ["x"]
+    },
+    {
+      "label": "Seat Cushion",
+      "shape": "rounded_box",
+      "size": { "w": 615, "h": 185, "d": 760 },
+      "at": { "x": -620, "y": 310, "z": 60 },
+      "bevelMm": 36,
+      "color": "#E4DDD2",
+      "roughness": 0.9,
+      "metalness": 0.02,
+      "repeat": { "count": 3, "step": { "x": 620 } }
+    },
+    {
+      "label": "Back Cushion",
+      "shape": "rounded_box",
+      "size": { "w": 610, "h": 390, "d": 185 },
+      "at": { "x": -618, "y": 585, "z": -265 },
+      "rot": { "x": -10 },
+      "bevelMm": 38,
+      "color": "#E4DDD2",
+      "roughness": 0.9,
+      "metalness": 0.02,
+      "repeat": { "count": 3, "step": { "x": 618 } }
+    }
+  ]
+}

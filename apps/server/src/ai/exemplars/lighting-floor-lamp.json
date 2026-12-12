@@ -1,0 +1,52 @@
+{
+  "id": "lighting-floor-lamp",
+  "family": "lighting",
+  "name": "Arched Brass Floor Lamp",
+  "category": "lighting",
+  "recipe": "lamp",
+  "plan": "1 cylindrical marble base (320x230x320mm), 1 arched brass tubular stem (tube from base to overhead shade), 1 brushed dome shade (380x220x380mm), 1 warm glowing bulb (sphere, role glow).",
+  "parts": [
+    {
+      "label": "Marble Base",
+      "shape": "cylinder",
+      "size": { "w": 320, "h": 230, "d": 320 },
+      "at": { "x": 0, "y": 115, "z": -380 },
+      "color": "#DDD7CC",
+      "roughness": 0.5,
+      "metalness": 0.04
+    },
+    {
+      "label": "Arched Brass Stem",
+      "shape": "tube",
+      "path": [
+        { "x": 0, "y": 220, "z": -380 },
+        { "x": 0, "y": 1320, "z": -350 },
+        { "x": 0, "y": 1880, "z": 20 },
+        { "x": 0, "y": 1680, "z": 360 }
+      ],
+      "radiusMm": 14,
+      "color": "#C49E5A",
+      "roughness": 0.34,
+      "metalness": 0.48
+    },
+    {
+      "label": "Dome Shade",
+      "shape": "dome",
+      "size": { "w": 380, "h": 220, "d": 380 },
+      "at": { "x": 0, "y": 1570, "z": 360 },
+      "color": "#F2EEE6",
+      "roughness": 0.72,
+      "metalness": 0.04
+    },
+    {
+      "label": "Warm Bulb",
+      "shape": "sphere",
+      "size": { "w": 85, "h": 85, "d": 85 },
+      "at": { "x": 0, "y": 1515, "z": 360 },
+      "color": "#FFF0C2",
+      "roughness": 0.2,
+      "metalness": 0,
+      "role": "glow"
+    }
+  ]
+}

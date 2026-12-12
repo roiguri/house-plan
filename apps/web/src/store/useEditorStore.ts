@@ -1,13 +1,17 @@
 import { create } from 'zustand';
 import {
   computeBlueprintCalibration,
+  convertPlacedToPlannedItem,
+  convertPlannedToPlacedItem,
   createDefaultFloor,
   createPlacedItemFromCatalog,
+  createPlannedItemFromCatalog,
   ensureProjectVariants,
   findRoomWallAndColumnTargets,
   formatFloorName,
   getActiveVariant,
   getFloorPlacedItems,
+  getPlacedItemOwnership,
   normalizeAngleDeg,
   roomCeilingHeightAt,
   syncCeilingItemElevations,
@@ -30,6 +34,7 @@ import {
   type DoorPreset,
   type DroppedCeilingZone,
   type Floor,
+  type ItemOwnership,
   type LayoutVariant,
   type LightFixture,
   type LightFixtureKind,
@@ -40,6 +45,7 @@ import {
   type Opening,
   type OpeningKind,
   type PlacedItem,
+  type PlannedItem,
   type Point2DMm,
   type Point3DMm,
   type Project,
@@ -72,7 +78,7 @@ export type ToolId =
   | 'cutout'
   | 'measure';
 export type CameraMode = 'orbit' | 'top' | 'walk';
-export type LeftTab = 'build' | 'catalog' | 'materials' | 'plan';
+export type LeftTab = 'build' | 'catalog' | 'to_buy' | 'materials' | 'plan';
 
 export type Selection =
   | { kind: 'wall'; id: string }
@@ -107,8 +113,9 @@ export type PlacedItemPatch = Partial<
     | 'primaryColor'
     | 'accentColor'
     | 'materialSpec'
-    | 'priceCents'
     | 'currency'
+    | 'ownership'
+    | 'visibleOnPlan'
     | 'brand'
     | 'store'
     | 'productUrl'
@@ -118,7 +125,17 @@ export type PlacedItemPatch = Partial<
     | 'openAmount'
     | 'locked'
   >
->;
+> & {
+  priceCents?: number | null;
+  planGroup?: string | null;
+};
+
+export interface PlannedItemPatch {
+  planGroup?: string | null;
+  priceCents?: number | null;
+  store?: string;
+  notes?: string;
+}
 
 export type SaveState = 'idle' | 'saving' | 'saved' | 'error';
 
@@ -366,6 +383,7 @@ export interface EditorState {
   placingDoorPresetId: string | null;
   placingWindowPresetId: string | null;
   placingCatalogItemId: string | null;
+  placingPlannedItemId: string | null;
   placingRotationDeg: number;
   placingPreview: PlacingPreviewState | null;
   bomDrawerOpen: boolean;
@@ -568,7 +586,17 @@ export interface EditorState {
 
   // Placed item placement & editing
   startPlacingCatalogItem: (catalogItemId: string) => void;
+  startPlacingPlannedItem: (plannedItemId: string) => void;
   cancelPlacingCatalogItem: () => void;
+  addCatalogItemToPlan: (catalogItemId: string, options?: { planGroup?: string }) => PlannedItem | null;
+  unplacePlannedItem: (itemId: string) => void;
+  deletePlannedItem: (plannedItemId: string) => void;
+  updatePlannedItem: (plannedItemId: string, patch: PlannedItemPatch) => void;
+  markPlannedItemOwned: (itemId: string, kind: 'placed' | 'unplaced') => void;
+  togglePlanItemVisibility: (itemId: string) => void;
+  soloPlanItem: (itemId: string) => void;
+  setAllPlanItemsVisibility: (visible: boolean, floorId?: string) => void;
+  setPlanGroupVisibility: (groupName: string | null, visible: boolean, floorId?: string) => void;
   rotatePlacingItem: (deltaDeg?: number) => void;
   setPlacingPreview: (preview: PlacingPreviewState | null) => void;
   setActiveSnapGuides: (guides: SnapGuideSegment[]) => void;
@@ -772,6 +800,65 @@ function scheduleAutosave(getState: () => EditorState, setState: StoreSetState) 
   }, SAVE_DEBOUNCE_MS);
 }
 
+const PLAN_VISIBILITY_STORAGE_PREFIX = 'house-plan:planVis:';
+
+function readSavedPlanVisibility(projectId: string): Record<string, boolean> {
+  if (typeof window === 'undefined') return {};
+  try {
+    const raw = window.localStorage.getItem(`${PLAN_VISIBILITY_STORAGE_PREFIX}${projectId}`);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as unknown;
+    if (!parsed || typeof parsed !== 'object') return {};
+    const out: Record<string, boolean> = {};
+    for (const [k, v] of Object.entries(parsed as Record<string, unknown>)) {
+      if (typeof v === 'boolean') out[k] = v;
+    }
+    return out;
+  } catch {
+    return {};
+  }
+}
+
+function writeSavedPlanVisibility(project: Project): void {
+  if (typeof window === 'undefined') return;
+  try {
+    const map: Record<string, boolean> = {};
+    for (const variant of project.variants ?? []) {
+      for (const item of variant.items) {
+        if (getPlacedItemOwnership(item) === 'to_buy') {
+          map[`${variant.id}:${item.id}`] = item.visibleOnPlan === true;
+        }
+      }
+    }
+    window.localStorage.setItem(
+      `${PLAN_VISIBILITY_STORAGE_PREFIX}${project.id}`,
+      JSON.stringify(map),
+    );
+  } catch {
+    // Ignore storage quota / private mode
+  }
+}
+
+function applyInitialPlanVisibility(project: Project): Project & { activeVariantId: string; variants: LayoutVariant[] } {
+  const normalized = ensureProjectVariants(project);
+  const saved = readSavedPlanVisibility(normalized.id);
+  return {
+    ...normalized,
+    variants: normalized.variants.map((variant) => ({
+      ...variant,
+      items: variant.items.map((item) => {
+        if (getPlacedItemOwnership(item) !== 'to_buy') return item;
+        const remembered = saved[`${variant.id}:${item.id}`];
+        if (remembered !== undefined) {
+          return { ...item, visibleOnPlan: remembered };
+        }
+        // Default state for planned items is hidden unless explicitly shown
+        return { ...item, visibleOnPlan: item.visibleOnPlan === true };
+      }),
+    })),
+  };
+}
+
 export const useEditorStore = create<EditorState>((set, get) => ({
   project: null,
   loadingProject: false,
@@ -816,6 +903,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   placingDoorPresetId: null,
   placingWindowPresetId: null,
   placingCatalogItemId: null,
+  placingPlannedItemId: null,
   placingRotationDeg: 0,
   placingPreview: null,
   bomDrawerOpen: false,
@@ -865,7 +953,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     saveQueuedAfterInFlight = false;
     set({ loadingProject: true, saveError: null, saveConflict: null });
     try {
-      const loaded = ensureProjectVariants(await apiClient.getProject(id));
+      const loaded = applyInitialPlanVisibility(await apiClient.getProject(id));
       set({
         project: loaded,
         loadingProject: false,
@@ -918,7 +1006,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       pendingSaveTimer = null;
     }
     saveQueuedAfterInFlight = false;
-    const normalized = ensureProjectVariants(project);
+    const normalized = applyInitialPlanVisibility(project);
     set({
       project: normalized,
       loadingProject: false,
@@ -2515,29 +2603,277 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   startPlacingCatalogItem(catalogItemId) {
     set({
       placingCatalogItemId: catalogItemId,
+      placingPlannedItemId: null,
       placingRotationDeg: 0,
       placingPreview: null,
       activeTool: 'select',
       selection: null,
       bomDrawerOpen: false,
       activeSnapGuides: [],
-  activeStackSurfaceIndex: 0,
-  activeStackOptions: [],
-  activeStackHostId: null,
-  activeStackSelectedSurfaceId: null,
+      activeStackSurfaceIndex: 0,
+      activeStackOptions: [],
+      activeStackHostId: null,
+      activeStackSelectedSurfaceId: null,
+    });
+  },
+
+  startPlacingPlannedItem(plannedItemId) {
+    const { project } = get();
+    if (!project) return;
+    const variant = getActiveVariant(project);
+    const planned = (variant.plannedItems ?? []).find((p) => p.id === plannedItemId);
+    if (!planned) return;
+    set({
+      placingCatalogItemId: planned.catalogItemId,
+      placingPlannedItemId: planned.id,
+      placingRotationDeg: 0,
+      placingPreview: null,
+      activeTool: 'select',
+      selection: null,
+      bomDrawerOpen: false,
+      activeSnapGuides: [],
+      activeStackSurfaceIndex: 0,
+      activeStackOptions: [],
+      activeStackHostId: null,
+      activeStackSelectedSurfaceId: null,
     });
   },
 
   cancelPlacingCatalogItem() {
     set({
       placingCatalogItemId: null,
+      placingPlannedItemId: null,
       placingPreview: null,
       activeSnapGuides: [],
-  activeStackSurfaceIndex: 0,
-  activeStackOptions: [],
-  activeStackHostId: null,
-  activeStackSelectedSurfaceId: null,
+      activeStackSurfaceIndex: 0,
+      activeStackOptions: [],
+      activeStackHostId: null,
+      activeStackSelectedSurfaceId: null,
     });
+  },
+
+  addCatalogItemToPlan(catalogItemId, options = {}) {
+    const { project, catalogItems } = get();
+    if (!project) return null;
+    const catItem = catalogItems.find((c) => c.id === catalogItemId);
+    if (!catItem) return null;
+    const planned = createPlannedItemFromCatalog(catItem, makeId('plan'), {
+      planGroup: options.planGroup?.trim() || undefined,
+    });
+    get().mutateProject((p) =>
+      updateActiveVariantInProject(p, (variant) => ({
+        ...variant,
+        plannedItems: [...(variant.plannedItems ?? []), planned],
+      })),
+    );
+    get().pushToast('success', `Added "${catItem.name}" to Plan to Buy.`);
+    return planned;
+  },
+
+  unplacePlannedItem(itemId) {
+    const { project, selection } = get();
+    if (!project) return;
+    const variant = getActiveVariant(project);
+    const placed = variant.items.find((i) => i.id === itemId);
+    if (!placed) return;
+    const planned = convertPlacedToPlannedItem(placed);
+    get().mutateProject((p) =>
+      updateActiveVariantInProject(p, (v) => ({
+        ...v,
+        items: v.items.filter((i) => i.id !== itemId),
+        plannedItems: [...(v.plannedItems ?? []), planned],
+      })),
+    );
+    if (selection?.kind === 'item' && selection.id === itemId) {
+      set({ selection: null });
+    }
+    get().pushToast('info', `Moved "${placed.name}" off floor plan (kept in Plan to Buy).`);
+  },
+
+  deletePlannedItem(plannedItemId) {
+    get().mutateProject((p) =>
+      updateActiveVariantInProject(p, (variant) => ({
+        ...variant,
+        plannedItems: (variant.plannedItems ?? []).filter((item) => item.id !== plannedItemId),
+      })),
+    );
+    set((s) => ({
+      placingPlannedItemId: s.placingPlannedItemId === plannedItemId ? null : s.placingPlannedItemId,
+    }));
+  },
+
+  updatePlannedItem(plannedItemId, patch) {
+    get().mutateProject((p) =>
+      updateActiveVariantInProject(p, (variant) => ({
+        ...variant,
+        plannedItems: (variant.plannedItems ?? []).map((item) => {
+          if (item.id !== plannedItemId) return item;
+          const nextGroup =
+            patch.planGroup === null
+              ? undefined
+              : patch.planGroup !== undefined
+                ? patch.planGroup.trim() || undefined
+                : item.planGroup;
+          const nextPrice =
+            patch.priceCents === null
+              ? undefined
+              : patch.priceCents !== undefined
+                ? Math.max(0, Math.round(patch.priceCents))
+                : item.priceCents;
+          return {
+            ...item,
+            planGroup: nextGroup,
+            priceCents: nextPrice,
+            store: patch.store !== undefined ? patch.store.trim() || undefined : item.store,
+            notes: patch.notes !== undefined ? patch.notes.trim() || undefined : item.notes,
+          };
+        }),
+      })),
+    );
+  },
+
+  markPlannedItemOwned(itemId, kind) {
+    if (kind === 'placed') {
+      get().mutateProject((p) =>
+        updateActiveVariantInProject(p, (variant) => ({
+          ...variant,
+          items: variant.items.map((item) =>
+            item.id === itemId
+              ? { ...item, ownership: 'owned' as ItemOwnership, visibleOnPlan: true, planGroup: undefined }
+              : item,
+          ),
+        })),
+      );
+      get().pushToast('success', 'Marked item as Owned.');
+      return;
+    }
+    get().mutateProject((p) =>
+      updateActiveVariantInProject(p, (variant) => ({
+        ...variant,
+        plannedItems: (variant.plannedItems ?? []).filter((item) => item.id !== itemId),
+      })),
+    );
+    get().pushToast('success', 'Marked as Owned and removed from Plan to Buy.');
+  },
+
+  togglePlanItemVisibility(itemId) {
+    const { project, readOnlyMode, selection } = get();
+    if (!project) return;
+    const apply = (p: Project) =>
+      updateActiveVariantInProject(p, (variant) => ({
+        ...variant,
+        items: variant.items.map((item) =>
+          item.id === itemId ? { ...item, visibleOnPlan: item.visibleOnPlan === false } : item,
+        ),
+      }));
+
+    if (readOnlyMode) {
+      set((s) => {
+        if (!s.project) return s;
+        const next = apply(s.project);
+        writeSavedPlanVisibility(next);
+        return { project: next };
+      });
+    } else {
+      get().mutateProject(apply);
+      const updated = get().project;
+      if (updated) writeSavedPlanVisibility(updated);
+    }
+    if (selection?.kind === 'item' && selection.id === itemId) {
+      set({ selection: null });
+    }
+  },
+
+  soloPlanItem(itemId) {
+    const { project, readOnlyMode, selection } = get();
+    if (!project) return;
+    const apply = (p: Project) =>
+      updateActiveVariantInProject(p, (variant) => ({
+        ...variant,
+        items: variant.items.map((item) => {
+          if (getPlacedItemOwnership(item) !== 'to_buy') return item;
+          return { ...item, visibleOnPlan: item.id === itemId };
+        }),
+      }));
+
+    if (readOnlyMode) {
+      set((s) => {
+        if (!s.project) return s;
+        const next = apply(s.project);
+        writeSavedPlanVisibility(next);
+        return { project: next };
+      });
+    } else {
+      get().mutateProject(apply);
+      const updated = get().project;
+      if (updated) writeSavedPlanVisibility(updated);
+    }
+    if (selection?.kind === 'item' && selection.id !== itemId) {
+      set({ selection: null });
+    }
+  },
+
+  setAllPlanItemsVisibility(visible, floorId) {
+    const { project, readOnlyMode, selection } = get();
+    if (!project) return;
+    const apply = (p: Project) =>
+      updateActiveVariantInProject(p, (variant) => ({
+        ...variant,
+        items: variant.items.map((item) => {
+          if (getPlacedItemOwnership(item) !== 'to_buy') return item;
+          if (floorId && item.floorId !== floorId) return item;
+          return { ...item, visibleOnPlan: visible };
+        }),
+      }));
+
+    if (readOnlyMode) {
+      set((s) => {
+        if (!s.project) return s;
+        const next = apply(s.project);
+        writeSavedPlanVisibility(next);
+        return { project: next };
+      });
+    } else {
+      get().mutateProject(apply);
+      const updated = get().project;
+      if (updated) writeSavedPlanVisibility(updated);
+    }
+    if (!visible && selection?.kind === 'item') {
+      set({ selection: null });
+    }
+  },
+
+  setPlanGroupVisibility(groupName, visible, floorId) {
+    const { project, readOnlyMode, selection } = get();
+    if (!project) return;
+    const normalizedGroup = groupName?.trim() || null;
+    const apply = (p: Project) =>
+      updateActiveVariantInProject(p, (variant) => ({
+        ...variant,
+        items: variant.items.map((item) => {
+          if (getPlacedItemOwnership(item) !== 'to_buy') return item;
+          if (floorId && item.floorId !== floorId) return item;
+          const itemGroup = item.planGroup?.trim() || null;
+          if (itemGroup !== normalizedGroup) return item;
+          return { ...item, visibleOnPlan: visible };
+        }),
+      }));
+
+    if (readOnlyMode) {
+      set((s) => {
+        if (!s.project) return s;
+        const next = apply(s.project);
+        writeSavedPlanVisibility(next);
+        return { project: next };
+      });
+    } else {
+      get().mutateProject(apply);
+      const updated = get().project;
+      if (updated) writeSavedPlanVisibility(updated);
+    }
+    if (!visible && selection?.kind === 'item') {
+      set({ selection: null });
+    }
   },
 
   rotatePlacingItem(deltaDeg = 90) {
@@ -2597,43 +2933,63 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   },
 
   placeCatalogItem(catalogItemId, position, overrides = {}) {
-    const { project, catalogItems, placingRotationDeg } = get();
+    const { project, catalogItems, placingRotationDeg, placingPlannedItemId } = get();
     if (!project) return null;
-    const catItem = catalogItems.find((c) => c.id === catalogItemId);
-    if (!catItem) return null;
     const activeFloor = getActiveFloorFromProject(project);
+    const activeVariant = getActiveVariant(project);
+    const pendingPlanned = placingPlannedItemId
+      ? (activeVariant.plannedItems ?? []).find((p) => p.id === placingPlannedItemId)
+      : undefined;
 
-    const placed = createPlacedItemFromCatalog(
-      catItem,
-      makeId('item'),
-      activeFloor.id,
-      position,
-      {
+    let placed: PlacedItem;
+    if (pendingPlanned) {
+      placed = convertPlannedToPlacedItem(pendingPlanned, activeFloor.id, position, {
         rotationDeg: overrides.rotationDeg ?? placingRotationDeg,
         elevationMm: overrides.elevationMm,
-        widthMm: overrides.widthMm,
-        depthMm: overrides.depthMm,
-        heightMm: overrides.heightMm,
-        locked: overrides.locked,
         hostItemId: overrides.hostItemId,
         hostSurfaceId: overrides.hostSurfaceId,
-      },
-    );
+      });
+    } else {
+      const catItem = catalogItems.find((c) => c.id === catalogItemId);
+      if (!catItem) return null;
+      placed = createPlacedItemFromCatalog(
+        catItem,
+        makeId('item'),
+        activeFloor.id,
+        position,
+        {
+          rotationDeg: overrides.rotationDeg ?? placingRotationDeg,
+          elevationMm: overrides.elevationMm,
+          widthMm: overrides.widthMm,
+          depthMm: overrides.depthMm,
+          heightMm: overrides.heightMm,
+          locked: overrides.locked,
+          hostItemId: overrides.hostItemId,
+          hostSurfaceId: overrides.hostSurfaceId,
+        },
+      );
+    }
 
     get().mutateProject((p) =>
       updateActiveVariantInProject(p, (variant) => ({
         ...variant,
         items: [...variant.items, placed],
+        plannedItems: pendingPlanned
+          ? (variant.plannedItems ?? []).filter((item) => item.id !== pendingPlanned.id)
+          : variant.plannedItems,
       })),
     );
+    const afterPlace = get().project;
+    if (afterPlace) writeSavedPlanVisibility(afterPlace);
     set({
       placingCatalogItemId: null,
+      placingPlannedItemId: null,
       placingPreview: null,
       activeSnapGuides: [],
-  activeStackSurfaceIndex: 0,
-  activeStackOptions: [],
-  activeStackHostId: null,
-  activeStackSelectedSurfaceId: null,
+      activeStackSurfaceIndex: 0,
+      activeStackOptions: [],
+      activeStackHostId: null,
+      activeStackSelectedSurfaceId: null,
       selection: { kind: 'item', id: placed.id },
       bomDrawerOpen: false,
     });
@@ -2649,13 +3005,16 @@ export const useEditorStore = create<EditorState>((set, get) => ({
 
     if (isInteractiveOnlyPatch && get().readOnlyMode) {
       // Allow interactive lamp switching/dimming and item open/close during Mobile View-Only tours
+      const { priceCents: _p, planGroup: _g, ...safePatch } = patch;
+      void _p;
+      void _g;
       set((s) => {
         if (!s.project) return s;
         return {
           project: updateActiveVariantInProject(s.project, (variant) => ({
             ...variant,
             items: variant.items.map((item) =>
-              item.id === itemId ? { ...item, ...patch } : item,
+              item.id === itemId ? { ...item, ...safePatch } : item,
             ),
           })),
         };
@@ -2673,9 +3032,22 @@ export const useEditorStore = create<EditorState>((set, get) => ({
             blockedLocked = true;
             return item;
           }
+          const { priceCents: patchPrice, planGroup: patchGroup, ...restPatch } = patch;
           return {
             ...item,
-            ...patch,
+            ...restPatch,
+            priceCents:
+              patchPrice === null
+                ? undefined
+                : patchPrice !== undefined
+                  ? Math.max(0, Math.round(patchPrice))
+                  : item.priceCents,
+            planGroup:
+              patchGroup === null
+                ? undefined
+                : patchGroup !== undefined
+                  ? patchGroup.trim() || undefined
+                  : item.planGroup,
             widthMm:
               patch.widthMm !== undefined
                 ? Math.max(50, Math.round(patch.widthMm))

@@ -5,11 +5,14 @@ import {
   CheckCircle2,
   Copy,
   ExternalLink,
+  Eye,
+  EyeOff,
   FlipHorizontal,
   FlipVertical,
   Focus,
   Loader2,
   Lock,
+  MapPinOff,
   RotateCw,
   Trash2,
   Unlock,
@@ -29,6 +32,7 @@ import {
   formatPriceCents,
   getActiveVariant,
   getFloorPlacedItems,
+  getPlacedItemOwnership,
   itemHasMotion,
   wallAngleDeg,
   wallLengthMm,
@@ -3385,11 +3389,96 @@ export function RightInspector() {
               <div className="space-y-2 rounded-xl border border-[#E5E2DC] bg-[#F7F6F3]/75 p-3">
                 <div className="flex items-center justify-between">
                   <span className="text-[10.5px] font-semibold tracking-[0.06em] text-[#57534E] uppercase">
-                    Shopping &amp; BOM
+                    Ownership &amp; Shopping
                   </span>
-                  <span className="h-2 w-2 rounded-full bg-[#1E7F5C]" />
+                  <span
+                    className={`h-2 w-2 rounded-full ${
+                      getPlacedItemOwnership(selectedItem) === 'to_buy'
+                        ? 'bg-[#2F5FD0]'
+                        : 'bg-[#1E7F5C]'
+                    }`}
+                  />
                 </div>
-                <div className="flex items-baseline justify-between">
+                <div className="grid grid-cols-2 gap-1 rounded-lg bg-[#EFECE6] p-0.5 text-[11px]">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      updatePlacedItem(selectedItem.id, {
+                        ownership: 'owned',
+                        visibleOnPlan: true,
+                        planGroup: null,
+                      })
+                    }
+                    className={`rounded-md py-1 font-semibold transition-colors ${
+                      getPlacedItemOwnership(selectedItem) === 'owned'
+                        ? 'bg-[#FFFFFF] text-[#1E7F5C] shadow-xs'
+                        : 'text-[#57534E] hover:text-[#18181B]'
+                    }`}
+                  >
+                    Owned
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      updatePlacedItem(selectedItem.id, {
+                        ownership: 'to_buy',
+                        visibleOnPlan: true,
+                      })
+                    }
+                    className={`rounded-md py-1 font-semibold transition-colors ${
+                      getPlacedItemOwnership(selectedItem) === 'to_buy'
+                        ? 'bg-[#FFFFFF] text-[#2F5FD0] shadow-xs'
+                        : 'text-[#57534E] hover:text-[#18181B]'
+                    }`}
+                  >
+                    Plan to Buy
+                  </button>
+                </div>
+
+                {getPlacedItemOwnership(selectedItem) === 'to_buy' && (
+                  <div className="space-y-1.5 border-t border-[#E5E2DC]/70 pt-2">
+                    <div>
+                      <label className="mb-0.5 block text-[10px] font-medium text-[#8C877E]">
+                        Plan Group
+                      </label>
+                      <input
+                        type="text"
+                        value={selectedItem.planGroup ?? ''}
+                        onChange={(e) =>
+                          updatePlacedItem(selectedItem.id, {
+                            planGroup: e.target.value || null,
+                          })
+                        }
+                        placeholder="e.g. Living Room, Option A"
+                        className="w-full rounded-md border border-[#E5E2DC] bg-white px-2 py-1 text-[11.5px] text-[#18181B] outline-none focus:border-[#2F5FD0]"
+                      />
+                    </div>
+                    <div className="grid grid-cols-2 gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => useEditorStore.getState().togglePlanItemVisibility(selectedItem.id)}
+                        className="flex items-center justify-center gap-1 rounded-md border border-[#E5E2DC] bg-white py-1 text-[11px] font-medium text-[#57534E] hover:border-[#2F5FD0] hover:text-[#2F5FD0]"
+                      >
+                        {selectedItem.visibleOnPlan === false ? (
+                          <Eye className="h-3 w-3" />
+                        ) : (
+                          <EyeOff className="h-3 w-3" />
+                        )}
+                        <span>{selectedItem.visibleOnPlan === false ? 'Show' : 'Hide'}</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => useEditorStore.getState().unplacePlannedItem(selectedItem.id)}
+                        className="flex items-center justify-center gap-1 rounded-md border border-[#E5E2DC] bg-white py-1 text-[11px] font-medium text-[#57534E] hover:border-[#B45309] hover:text-[#B45309]"
+                      >
+                        <MapPinOff className="h-3 w-3" />
+                        <span>Unplace</span>
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                <div className="flex items-baseline justify-between pt-1">
                   <span className="font-mono-num text-[15px] font-semibold text-[#18181B]">
                     {selectedItem.priceCents !== undefined
                       ? formatPriceCents(selectedItem.priceCents, selectedItem.currency)

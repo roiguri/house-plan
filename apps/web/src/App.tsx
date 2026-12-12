@@ -353,13 +353,22 @@ export function App() {
     );
   }
 
+  const forceDesktop =
+    typeof window !== 'undefined' &&
+    new URLSearchParams(window.location.search).get('desktop') === '1';
   const isStandaloneMobile =
     typeof window !== 'undefined' &&
     window.matchMedia?.('(display-mode: standalone)').matches &&
     window.innerWidth < 900;
+  const isPhoneBrowser =
+    typeof window !== 'undefined' &&
+    window.innerWidth < 768 &&
+    (window.matchMedia?.('(pointer: coarse)').matches ||
+      /Android|iPhone|iPad|iPod|Mobile/i.test(window.navigator.userAgent));
   const isMobileRoute =
     typeof window !== 'undefined' &&
-    (window.location.pathname.startsWith('/mobile') || isStandaloneMobile);
+    !forceDesktop &&
+    (window.location.pathname.startsWith('/mobile') || isStandaloneMobile || isPhoneBrowser);
 
   if (isMobileRoute) {
     return (

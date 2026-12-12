@@ -26,6 +26,7 @@ import {
   Plus,
   Scissors,
   Search,
+  ShoppingBag,
   Sparkles,
   Square,
   SquareStack,
@@ -38,18 +39,24 @@ import {
   CatalogCategorySchema,
   computeFloorElevationsMm,
   detectRooms,
+  ensureProjectVariants,
   evaluateFloorClearances,
   formatLength,
   formatPriceCents,
+  getActiveVariant,
+  getCatalogItemOwnership,
   getFloorPlacedItems,
+  getVariantPlanToBuyEntries,
   maxFloorCeilingHeightMm,
   type CatalogCategory,
+  type ItemOwnership,
   type MepPointKind,
 } from '@house-plan/shared';
 import { useEditorStore, type LeftTab } from '../store/useEditorStore';
 import { CatalogThumbnail } from './CatalogThumbnail';
 import { LengthInput } from './LengthInput';
 import { MaterialsTabContent } from './MaterialsTabContent';
+import { PlanToBuyPanel } from './PlanToBuyPanel';
 
 function StairIcon({ className }: { className?: string }) {
   return (
@@ -122,6 +129,7 @@ function ToggleRow({
 const SIDEBAR_TABS: Array<{ id: LeftTab; label: string; icon: typeof Hammer }> = [
   { id: 'build', label: 'Build', icon: Hammer },
   { id: 'catalog', label: 'Catalog', icon: Armchair },
+  { id: 'to_buy', label: 'To Buy', icon: ShoppingBag },
   { id: 'materials', label: 'Materials', icon: Palette },
   { id: 'plan', label: 'Plan', icon: MapIcon },
 ];
@@ -157,6 +165,7 @@ export function LeftSidebar() {
   const catalogLoading = useEditorStore((s) => s.catalogLoading);
   const placingCatalogItemId = useEditorStore((s) => s.placingCatalogItemId);
   const startPlacingCatalogItem = useEditorStore((s) => s.startPlacingCatalogItem);
+  const addCatalogItemToPlan = useEditorStore((s) => s.addCatalogItemToPlan);
   const cancelPlacingCatalogItem = useEditorStore((s) => s.cancelPlacingCatalogItem);
   const openCreateCatalogModal = useEditorStore((s) => s.openCreateCatalogModal);
   const openEnhanceCatalogModal = useEditorStore((s) => s.openEnhanceCatalogModal);
@@ -177,6 +186,7 @@ export function LeftSidebar() {
 
   const [catalogQuery, setCatalogQuery] = useState('');
   const [catalogScope, setCatalogScope] = useState<'mine' | 'general'>('mine');
+  const [catalogOwnershipFilter, setCatalogOwnershipFilter] = useState<'all' | ItemOwnership>('all');
   const [catalogCategory, setCatalogCategory] = useState<'all' | CatalogCategory>('all');
   const [categoryMenuOpen, setCategoryMenuOpen] = useState(false);
   const [categorySearch, setCategorySearch] = useState('');
@@ -239,15 +249,27 @@ export function LeftSidebar() {
     [project],
   );
 
+  const planToBuyCount = useMemo(() => {
+    if (!project) return 0;
+    return getVariantPlanToBuyEntries(getActiveVariant(ensureProjectVariants(project))).length;
+  }, [project]);
+
   const filteredCatalog = useMemo(() => {
     const q = catalogQuery.trim().toLowerCase();
     return scopedCatalog.filter((item) => {
+      if (
+        effectiveCatalogScope === 'mine' &&
+        catalogOwnershipFilter !== 'all' &&
+        getCatalogItemOwnership(item) !== catalogOwnershipFilter
+      ) {
+        return false;
+      }
       if (catalogCategory !== 'all' && item.category !== catalogCategory) return false;
       if (!q) return true;
       const hay = `${item.name} ${item.brand ?? ''} ${item.store ?? ''} ${item.tags.join(' ')}`.toLowerCase();
       return hay.includes(q);
     });
-  }, [scopedCatalog, catalogQuery, catalogCategory]);
+  }, [scopedCatalog, effectiveCatalogScope, catalogOwnershipFilter, catalogQuery, catalogCategory]);
 
   const activeFloorForBadge =
     project?.floors.find((f) => f.id === project.activeFloorId) ?? project?.floors[0] ?? null;
@@ -321,9 +343,9 @@ export function LeftSidebar() {
         className="absolute top-0 right-0 z-30 h-full w-1.5 cursor-col-resize bg-transparent transition-colors hover:bg-[#2F5FD0]/35"
       />
 
-      {/* 4 One-Click Workspace Tabs + Collapse Button */}
+      {/* 5 One-Click Workspace Tabs + Collapse Button */}
       <div className="flex items-center gap-1 border-b border-[#E5E2DC] bg-[#FFFFFF] px-2 py-1.5">
-        <div className="grid flex-1 grid-cols-4 gap-0.5 rounded-lg bg-[#EFECE6] p-0.5">
+        <div className="grid flex-1 grid-cols-5 gap-0.5 rounded-lg bg-[#EFECE6] p-0.5">
           {SIDEBAR_TABS.map(({ id, label, icon: Icon }) => {
             const active = leftTab === id;
             return (
@@ -333,10 +355,10 @@ export function LeftSidebar() {
                 data-testid={`left-tab-${id}`}
                 onClick={() => {
                   setLeftTab(id);
-                  if (id === 'catalog') void useEditorStore.getState().loadCatalog();
+                  if (id === 'catalog' || id === 'to_buy') void useEditorStore.getState().loadCatalog();
                   if (id === 'materials') void useEditorStore.getState().loadMaterials();
                 }}
-                className={`flex flex-col items-center justify-center gap-0.5 rounded-md py-1 text-[10px] font-semibold transition-colors ${
+                className={`relative flex flex-col items-center justify-center gap-0.5 rounded-md py-1 text-[9.5px] font-semibold transition-colors ${
                   active
                     ? 'bg-[#FFFFFF] text-[#18181B] shadow-xs'
                     : 'text-[#57534E] hover:text-[#18181B]'
@@ -344,6 +366,11 @@ export function LeftSidebar() {
               >
                 <Icon className="h-3.5 w-3.5" />
                 <span>{label}</span>
+                {id === 'to_buy' && planToBuyCount > 0 && (
+                  <span className="font-mono-num absolute top-0.5 right-0.5 flex h-3.5 min-w-[14px] items-center justify-center rounded-full bg-[#2F5FD0] px-1 text-[8.5px] font-bold text-white">
+                    {planToBuyCount}
+                  </span>
+                )}
               </button>
             );
           })}
@@ -363,6 +390,8 @@ export function LeftSidebar() {
       <div className={`flex-1 overflow-y-auto ${leftTab === 'materials' ? '' : 'px-3 py-3'}`}>
         {leftTab === 'materials' ? (
           <MaterialsTabContent />
+        ) : leftTab === 'to_buy' ? (
+          <PlanToBuyPanel />
         ) : leftTab === 'catalog' ? (
           <div className="space-y-2.5">
             {/* Clean 2-Way Toggle: My Items | Library */}
@@ -390,6 +419,25 @@ export function LeftSidebar() {
                 Library ({generalCatalogCount})
               </button>
             </div>
+
+            {effectiveCatalogScope === 'mine' && (
+              <div className="grid grid-cols-3 gap-0.5 rounded-lg bg-[#F7F6F3] p-0.5 text-[10.5px]">
+                {(['all', 'owned', 'to_buy'] as const).map((opt) => (
+                  <button
+                    key={opt}
+                    type="button"
+                    onClick={() => setCatalogOwnershipFilter(opt)}
+                    className={`rounded-md py-1 font-medium transition-colors ${
+                      catalogOwnershipFilter === opt
+                        ? 'bg-white text-[#18181B] shadow-xs'
+                        : 'text-[#57534E] hover:text-[#18181B]'
+                    }`}
+                  >
+                    {opt === 'all' ? 'All' : opt === 'owned' ? 'Owned' : 'To Buy'}
+                  </button>
+                ))}
+              </div>
+            )}
 
             {/* Search Items */}
             <div className="relative">
@@ -554,14 +602,38 @@ export function LeftSidebar() {
                           {Math.round(item.widthMm / 10)}×{Math.round(item.depthMm / 10)}×
                           {Math.round(item.heightMm / 10)} cm
                         </span>
-                        {item.priceCents !== undefined && (
-                          <span className="font-mono-num mt-1 rounded bg-[#F7F6F3] px-1.5 py-0.2 text-[10px] font-semibold text-[#18181B]">
-                            {formatPriceCents(item.priceCents, item.currency)}
-                          </span>
-                        )}
+                        <div className="mt-1 flex flex-wrap items-center gap-1">
+                          {!item.isBuiltIn && (
+                            <span
+                              className={`rounded px-1.5 py-0.2 text-[9.5px] font-semibold ${
+                                getCatalogItemOwnership(item) === 'to_buy'
+                                  ? 'bg-[#EDF2FA] text-[#2F5FD0]'
+                                  : 'bg-[#E7F5EE] text-[#1E7F5C]'
+                              }`}
+                            >
+                              {getCatalogItemOwnership(item) === 'to_buy' ? 'To Buy' : 'Owned'}
+                            </span>
+                          )}
+                          {item.priceCents !== undefined && (
+                            <span className="font-mono-num rounded bg-[#F7F6F3] px-1.5 py-0.2 text-[10px] font-semibold text-[#18181B]">
+                              {formatPriceCents(item.priceCents, item.currency)}
+                            </span>
+                          )}
+                        </div>
                       </button>
 
                       <div className="absolute top-1.5 right-1.5 hidden items-center gap-0.5 rounded bg-[#FFFFFF]/95 p-0.5 shadow-xs group-hover:flex">
+                        <button
+                          type="button"
+                          title="Add to project Plan to Buy (unplaced)"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            addCatalogItemToPlan(item.id);
+                          }}
+                          className="rounded p-0.5 text-[#57534E] hover:text-[#2F5FD0]"
+                        >
+                          <ShoppingBag className="h-3 w-3" />
+                        </button>
                         <button
                           type="button"
                           title="Enhance with AI (prompt / photos)"

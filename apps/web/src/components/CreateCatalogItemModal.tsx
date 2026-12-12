@@ -21,6 +21,7 @@ import {
   bboxFromQuadNorm,
   computeNormalizedMeshTransform,
   formatLength,
+  getCatalogItemOwnership,
   isFullImageQuad,
   prefersPhotoMappedMode,
   quadFromBBoxNorm,
@@ -30,6 +31,7 @@ import {
   type DetectedSceneItem,
   type FaceTextures,
   type ItemLight,
+  type ItemOwnership,
   type MeshBounds3D,
   type MeshScaleMode,
   type ModelAssetConfig,
@@ -166,6 +168,7 @@ export function CreateCatalogItemModal() {
   const [accentColor, setAccentColor] = useState('#C7A27C');
   const [priceStr, setPriceStr] = useState('');
   const [currency, setCurrency] = useState<CurrencyCode>('EUR');
+  const [ownership, setOwnership] = useState<ItemOwnership>('owned');
   const [brand, setBrand] = useState('');
   const [store, setStore] = useState('');
   const [productUrl, setProductUrl] = useState('');
@@ -316,6 +319,7 @@ export function CreateCatalogItemModal() {
         editingItem.priceCents !== undefined ? String((editingItem.priceCents / 100).toFixed(0)) : '',
       );
       setCurrency(editingItem.currency);
+      setOwnership(getCatalogItemOwnership(editingItem));
       setBrand(editingItem.brand ?? '');
       setStore(editingItem.store ?? '');
       setProductUrl(editingItem.productUrl ?? '');
@@ -430,6 +434,7 @@ export function CreateCatalogItemModal() {
       setAccentColor('#C7A27C');
       setPriceStr('');
       setCurrency('EUR');
+      setOwnership('owned');
       setBrand('');
       setStore('');
       setProductUrl('');
@@ -878,6 +883,7 @@ export function CreateCatalogItemModal() {
         materialSpec: materialSpec.trim() || undefined,
         priceCents,
         currency,
+        ownership,
         brand: brand.trim() || undefined,
         store: store.trim() || undefined,
         productUrl: productUrl.trim() || undefined,
@@ -894,6 +900,7 @@ export function CreateCatalogItemModal() {
       if (editingItem) {
         const updated = await updateCatalogItem(editingItem.id, {
           ...payload,
+          priceCents: priceCents ?? null,
           light: category === 'lighting' ? itemLight ?? null : null,
         });
         if (updated) closeCreateCatalogModal();
@@ -1807,6 +1814,36 @@ export function CreateCatalogItemModal() {
                     onChange={(e) => setAccentColor(e.target.value)}
                     className="h-6 w-6 cursor-pointer rounded border border-[#E5E2DC] bg-transparent p-0"
                   />
+                </div>
+              </div>
+
+              <div>
+                <label className="mb-1 block text-[11.5px] font-medium text-[#57534E]">
+                  Ownership
+                </label>
+                <div className="grid grid-cols-2 gap-1 rounded-lg bg-[#EFECE6] p-0.5 text-[12px]">
+                  <button
+                    type="button"
+                    onClick={() => setOwnership('owned')}
+                    className={`rounded-md py-1.5 font-semibold transition-colors ${
+                      ownership === 'owned'
+                        ? 'bg-[#FFFFFF] text-[#1E7F5C] shadow-xs'
+                        : 'text-[#57534E] hover:text-[#18181B]'
+                    }`}
+                  >
+                    My Item (Owned)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setOwnership('to_buy')}
+                    className={`rounded-md py-1.5 font-semibold transition-colors ${
+                      ownership === 'to_buy'
+                        ? 'bg-[#FFFFFF] text-[#2F5FD0] shadow-xs'
+                        : 'text-[#57534E] hover:text-[#18181B]'
+                    }`}
+                  >
+                    Plan to Buy
+                  </button>
                 </div>
               </div>
 

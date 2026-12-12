@@ -1,0 +1,50 @@
+{
+  "id": "table-dining",
+  "family": "table",
+  "name": "Solid Oak Dining Table",
+  "category": "tables",
+  "recipe": "dining_table",
+  "plan": "1 beveled oak tabletop (1800x38x900mm), 2 long apron rails (mirror z, 1560x65x28mm), 2 short apron rails (mirror x, 28x65x700mm), 4 tapered oak legs (mirror x+z, 62x715x62mm).",
+  "parts": [
+    {
+      "label": "Tabletop",
+      "shape": "rounded_box",
+      "size": { "w": 1800, "h": 38, "d": 900 },
+      "at": { "x": 0, "y": 731, "z": 0 },
+      "bevelMm": 8,
+      "color": "#C7A27C",
+      "roughness": 0.58,
+      "metalness": 0.04
+    },
+    {
+      "label": "Long Apron",
+      "shape": "box",
+      "size": { "w": 1560, "h": 65, "d": 28 },
+      "at": { "x": 0, "y": 682, "z": 350 },
+      "color": "#B8936C",
+      "roughness": 0.62,
+      "metalness": 0.04,
+      "mirror": ["z"]
+    },
+    {
+      "label": "Short Apron",
+      "shape": "box",
+      "size": { "w": 28, "h": 65, "d": 700 },
+      "at": { "x": 780, "y": 682, "z": 0 },
+      "color": "#B8936C",
+      "roughness": 0.62,
+      "metalness": 0.04,
+      "mirror": ["x"]
+    },
+    {
+      "label": "Oak Leg",
+      "shape": "tapered_cylinder",
+      "size": { "w": 62, "h": 715, "d": 62 },
+      "at": { "x": 780, "y": 357, "z": 350 },
+      "color": "#B8936C",
+      "roughness": 0.62,
+      "metalness": 0.04,
+      "mirror": ["x", "z"]
+    }
+  ]
+}

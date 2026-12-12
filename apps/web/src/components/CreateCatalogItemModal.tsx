@@ -2078,6 +2078,24 @@ export function CreateCatalogItemModal() {
                     </span>
                   </div>
                   <p className="leading-relaxed">{proposalMeta.reasoning}</p>
+                  {activeProposal?.warnings && activeProposal.warnings.length > 0 && (
+                    <div
+                      data-testid="proposal-warnings"
+                      className="mt-2 rounded-lg border border-[#D97706]/35 bg-[#FEF3C7]/60 px-2.5 py-2 text-[11px] text-[#92400E]"
+                    >
+                      <div className="font-semibold">
+                        {activeProposal.warnings.length} geometry{' '}
+                        {activeProposal.warnings.length === 1 ? 'warning' : 'warnings'}
+                      </div>
+                      <ul className="mt-1 list-disc space-y-0.5 pl-4">
+                        {activeProposal.warnings.slice(0, 5).map((w, idx) => (
+                          <li key={idx} className="leading-snug">
+                            {w}
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
                 </div>
               )}
 

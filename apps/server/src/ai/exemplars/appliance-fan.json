@@ -1,0 +1,86 @@
+{
+  "id": "appliance-fan",
+  "family": "appliance",
+  "name": "Standing Pedestal Fan",
+  "category": "appliances",
+  "recipe": "generic_box",
+  "plan": "1 weighted round base (lathe, 390x55x390mm), 1 telescopic stand pole (cylinder, 36x880x36mm), 1 rear motor housing (cylinder rotated 90 deg on X), 1 rear safety grille + 1 front safety grille (dome/cylinder), 1 center spinner hub, 4 fan blades (box/rounded_box at 90 deg intervals).",
+  "parts": [
+    {
+      "label": "Weighted Base",
+      "shape": "lathe",
+      "size": { "w": 390, "h": 58, "d": 390 },
+      "at": { "x": 0, "y": 29, "z": 0 },
+      "profile": [
+        { "r": 195, "y": 0 },
+        { "r": 190, "y": 26 },
+        { "r": 145, "y": 46 },
+        { "r": 40, "y": 58 }
+      ],
+      "color": "#E8E8E6",
+      "roughness": 0.42,
+      "metalness": 0.08
+    },
+    {
+      "label": "Stand Pole",
+      "shape": "cylinder",
+      "size": { "w": 36, "h": 920, "d": 36 },
+      "at": { "x": 0, "y": 510, "z": 0 },
+      "color": "#B8BCC2",
+      "roughness": 0.34,
+      "metalness": 0.46
+    },
+    {
+      "label": "Motor Housing",
+      "shape": "cylinder",
+      "size": { "w": 115, "h": 160, "d": 115 },
+      "at": { "x": 0, "y": 1000, "z": -55 },
+      "rot": { "x": 90 },
+      "color": "#F0F0EE",
+      "roughness": 0.38,
+      "metalness": 0.08
+    },
+    {
+      "label": "Outer Cage Rim",
+      "shape": "cylinder",
+      "size": { "w": 420, "h": 95, "d": 420 },
+      "at": { "x": 0, "y": 1000, "z": 62 },
+      "rot": { "x": 90 },
+      "color": "#D4D6DA",
+      "roughness": 0.38,
+      "metalness": 0.44,
+      "opacity": 0.35
+    },
+    {
+      "label": "Spinner Hub",
+      "shape": "sphere",
+      "size": { "w": 75, "h": 75, "d": 55 },
+      "at": { "x": 0, "y": 1000, "z": 68 },
+      "color": "#E8E8E6",
+      "roughness": 0.36,
+      "metalness": 0.1
+    },
+    {
+      "label": "Vertical Blade",
+      "shape": "rounded_box",
+      "size": { "w": 86, "h": 340, "d": 16 },
+      "at": { "x": 0, "y": 1000, "z": 62 },
+      "rot": { "y": 18 },
+      "bevelMm": 14,
+      "color": "#F4F5F6",
+      "roughness": 0.36,
+      "metalness": 0.06
+    },
+    {
+      "label": "Horizontal Blade",
+      "shape": "rounded_box",
+      "size": { "w": 340, "h": 86, "d": 16 },
+      "at": { "x": 0, "y": 1000, "z": 62 },
+      "rot": { "x": 18 },
+      "bevelMm": 14,
+      "color": "#F4F5F6",
+      "roughness": 0.36,
+      "metalness": 0.06
+    }
+  ]
+}

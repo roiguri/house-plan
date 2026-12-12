@@ -1,0 +1,51 @@
+{
+  "id": "bed-nightstand",
+  "family": "bed",
+  "name": "Oak 2-Drawer Nightstand",
+  "category": "bedroom",
+  "recipe": "sideboard",
+  "plan": "4 tapered oak legs (mirror x+z, 150mm), oak cabinet carcass (500x390x410mm), 2 drawer fronts (repeat y, 456x170x20mm) with 2 brass knobs (repeat y, sphere).",
+  "parts": [
+    {
+      "label": "Oak Leg",
+      "shape": "tapered_cylinder",
+      "size": { "w": 38, "h": 150, "d": 38 },
+      "at": { "x": 205, "y": 75, "z": 165 },
+      "color": "#9E7954",
+      "roughness": 0.65,
+      "metalness": 0.04,
+      "mirror": ["x", "z"]
+    },
+    {
+      "label": "Carcass",
+      "shape": "rounded_box",
+      "size": { "w": 500, "h": 395, "d": 405 },
+      "at": { "x": 0, "y": 342, "z": -8 },
+      "bevelMm": 8,
+      "color": "#C7A27C",
+      "roughness": 0.62,
+      "metalness": 0.04
+    },
+    {
+      "label": "Drawer Front",
+      "shape": "rounded_box",
+      "size": { "w": 456, "h": 172, "d": 20 },
+      "at": { "x": 0, "y": 248, "z": 200 },
+      "bevelMm": 5,
+      "color": "#CFA983",
+      "roughness": 0.6,
+      "metalness": 0.04,
+      "repeat": { "count": 2, "step": { "y": 186 } }
+    },
+    {
+      "label": "Brass Knob",
+      "shape": "sphere",
+      "size": { "w": 24, "h": 24, "d": 24 },
+      "at": { "x": 0, "y": 248, "z": 218 },
+      "color": "#C49E5A",
+      "roughness": 0.34,
+      "metalness": 0.48,
+      "repeat": { "count": 2, "step": { "y": 186 } }
+    }
+  ]
+}

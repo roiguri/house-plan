@@ -1,0 +1,65 @@
+{
+  "id": "storage-wardrobe",
+  "family": "storage",
+  "name": "2-Door Matte Oak Wardrobe",
+  "category": "storage",
+  "recipe": "wardrobe",
+  "plan": "1 recessed plinth (1160x80x540mm), 1 carcass body (1200x2000x570mm), 1 top crown board (1200x24x595mm), 2 tall doors (mirror x, 588x1980x22mm), 2 vertical brass bar handles (mirror x, tube), 3 interior shelves (repeat y).",
+  "parts": [
+    {
+      "label": "Plinth",
+      "shape": "box",
+      "size": { "w": 1160, "h": 80, "d": 540 },
+      "at": { "x": 0, "y": 40, "z": -15 },
+      "color": "#9E7954",
+      "roughness": 0.68,
+      "metalness": 0.04
+    },
+    {
+      "label": "Carcass",
+      "shape": "rounded_box",
+      "size": { "w": 1200, "h": 2000, "d": 572 },
+      "at": { "x": 0, "y": 1080, "z": -14 },
+      "bevelMm": 4,
+      "color": "#ECE8E1",
+      "roughness": 0.66,
+      "metalness": 0.02
+    },
+    {
+      "label": "Top Cap",
+      "shape": "rounded_box",
+      "size": { "w": 1200, "h": 24, "d": 600 },
+      "at": { "x": 0, "y": 2088, "z": 0 },
+      "bevelMm": 4,
+      "color": "#C7A27C",
+      "roughness": 0.58,
+      "metalness": 0.04
+    },
+    {
+      "label": "Wardrobe Door",
+      "shape": "rounded_box",
+      "size": { "w": 588, "h": 1975, "d": 22 },
+      "at": { "x": 298, "y": 1078, "z": 286 },
+      "bevelMm": 4,
+      "color": "#F3F0EA",
+      "roughness": 0.62,
+      "metalness": 0.02,
+      "mirror": ["x"]
+    },
+    {
+      "label": "Door Handle",
+      "shape": "tube",
+      "path": [
+        { "x": 38, "y": 820, "z": 295 },
+        { "x": 38, "y": 820, "z": 325 },
+        { "x": 38, "y": 1160, "z": 325 },
+        { "x": 38, "y": 1160, "z": 295 }
+      ],
+      "radiusMm": 9,
+      "color": "#C49E5A",
+      "roughness": 0.34,
+      "metalness": 0.48,
+      "mirror": ["x"]
+    }
+  ]
+}

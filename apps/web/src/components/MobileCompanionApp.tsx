@@ -662,6 +662,21 @@ export function MobileCompanionApp() {
                         Using Gemini&apos;s sculpted 3D CAD mesh ({proposal.compoundParts?.length ?? 0} parts).
                         Switch to <strong>Flat Surface</strong> for rugs/artwork or <strong>Box Faces</strong> to AI-extract cabinet/fridge faces.
                       </div>
+                      {proposal.warnings && proposal.warnings.length > 0 && (
+                        <div className="rounded-lg border border-[#D97706]/35 bg-[#FEF3C7]/60 px-2.5 py-2 text-[11px] text-[#92400E]">
+                          <div className="font-semibold">
+                            {proposal.warnings.length} geometry{' '}
+                            {proposal.warnings.length === 1 ? 'warning' : 'warnings'}
+                          </div>
+                          <ul className="mt-1 list-disc space-y-0.5 pl-4">
+                            {proposal.warnings.slice(0, 4).map((w, idx) => (
+                              <li key={idx} className="leading-snug">
+                                {w}
+                              </li>
+                            ))}
+                          </ul>
+                        </div>
+                      )}
                       <button
                         type="button"
                         disabled={Boolean(busyMessage)}

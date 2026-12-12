@@ -1,0 +1,63 @@
+{
+  "id": "seating-armchair",
+  "family": "seating",
+  "name": "Sculpted Lounge Armchair",
+  "category": "seating",
+  "recipe": "armchair",
+  "plan": "4 tapered ash legs (mirror x+z, 200mm), under-seat frame (680x70x720mm), plush seat cushion (660x180x680mm), tilted backrest (680x440x170mm), 2 curved armrests (mirror x, 110x340x740mm).",
+  "parts": [
+    {
+      "label": "Ash Leg",
+      "shape": "tapered_cylinder",
+      "size": { "w": 48, "h": 200, "d": 48 },
+      "at": { "x": 310, "y": 100, "z": 310 },
+      "rot": { "x": 5, "z": -5 },
+      "color": "#B38E68",
+      "roughness": 0.64,
+      "metalness": 0.04,
+      "mirror": ["x", "z"]
+    },
+    {
+      "label": "Seat Deck",
+      "shape": "rounded_box",
+      "size": { "w": 700, "h": 75, "d": 720 },
+      "at": { "x": 0, "y": 230, "z": 0 },
+      "bevelMm": 12,
+      "color": "#B38E68",
+      "roughness": 0.64,
+      "metalness": 0.04
+    },
+    {
+      "label": "Seat Cushion",
+      "shape": "rounded_box",
+      "size": { "w": 620, "h": 180, "d": 670 },
+      "at": { "x": 0, "y": 350, "z": 35 },
+      "bevelMm": 36,
+      "color": "#D8D3CA",
+      "roughness": 0.9,
+      "metalness": 0.02
+    },
+    {
+      "label": "Backrest",
+      "shape": "rounded_box",
+      "size": { "w": 700, "h": 440, "d": 175 },
+      "at": { "x": 0, "y": 560, "z": -285 },
+      "rot": { "x": -11 },
+      "bevelMm": 38,
+      "color": "#D4CEC4",
+      "roughness": 0.9,
+      "metalness": 0.02
+    },
+    {
+      "label": "Armrest",
+      "shape": "rounded_box",
+      "size": { "w": 105, "h": 330, "d": 740 },
+      "at": { "x": 345, "y": 415, "z": -10 },
+      "bevelMm": 26,
+      "color": "#D4CEC4",
+      "roughness": 0.9,
+      "metalness": 0.02,
+      "mirror": ["x"]
+    }
+  ]
+}

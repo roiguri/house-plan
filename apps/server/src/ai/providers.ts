@@ -4,7 +4,6 @@ import path from 'node:path';
 import {
   AutoTraceWallsProposalSchema,
   CleanExtractResultSchema,
-  CompoundPartSchema,
   DetectedSceneItemSchema,
   DoorMatchProposalSchema,
   EnhanceCatalogItemProposalSchema,
@@ -19,6 +18,7 @@ import {
   quadFromGeminiQuad2D,
   type AiProvidersStatus,
   type AutoTraceWallsProposal,
+  type CatalogCategory,
   type CatalogItem,
   type CleanExtractMode,
   type CleanExtractResult,
@@ -35,6 +35,28 @@ import {
   type WindowMatchProposal,
 } from '@house-plan/shared';
 import { buildMockSculptedGlb, inspectGlbBuffer } from '../assets/glbUtils.js';
+import {
+  compoundToMmParts,
+  formatIssuesForRepair,
+  formatIssuesForWarnings,
+  mmPartsToCompound,
+  shouldTriggerRepair,
+  type MmPart,
+  type PartIssue,
+} from './partsMm.js';
+import {
+  MM_PART_SCHEMA_DOC,
+  PART_RULES_SHEET,
+  formatExemplarsForPrompt,
+  selectExemplars,
+} from './partRules.js';
+
+export type GeminiJsonCaller = (
+  prompt: string,
+  image?:
+    | { buffer: Buffer; mimeType: string }
+    | Array<{ buffer: Buffer; mimeType: string }>,
+) => Promise<unknown>;
 
 const DEFAULT_GEMINI_MODEL = 'gemini-3.8-flash';
 const DEFAULT_GEMINI_IMAGE_MODEL = 'gemini-3.1-flash-image';
@@ -271,42 +293,43 @@ async function callGeminiImageEdit(
 }
 
 function buildMockSideboardParts(primary: string, accent: string): CompoundPart[] {
-  return [
-    { label: 'Plinth Frame', shape: 'box', widthFrac: 0.94, heightFrac: 0.14, depthFrac: 0.88, cxFrac: 0, cyFrac: 0.07, czFrac: 0, color: accent, roughness: 0.65, metalness: 0.15, role: 'accent' },
-    { label: 'Cabinet Carcass', shape: 'rounded_box', widthFrac: 1, heightFrac: 0.84, depthFrac: 0.94, cxFrac: 0, cyFrac: 0.56, czFrac: -0.02, bevelMm: 10, color: primary, roughness: 0.72, metalness: 0.04, role: 'primary' },
-    { label: 'Left Door', shape: 'rounded_box', widthFrac: 0.31, heightFrac: 0.76, depthFrac: 0.05, cxFrac: -0.32, cyFrac: 0.56, czFrac: 0.47, bevelMm: 6, color: primary, roughness: 0.68, metalness: 0.04, role: 'primary' },
-    { label: 'Center Door', shape: 'rounded_box', widthFrac: 0.31, heightFrac: 0.76, depthFrac: 0.05, cxFrac: 0, cyFrac: 0.56, czFrac: 0.47, bevelMm: 6, color: primary, roughness: 0.68, metalness: 0.04, role: 'primary' },
-    { label: 'Right Door', shape: 'rounded_box', widthFrac: 0.31, heightFrac: 0.76, depthFrac: 0.05, cxFrac: 0.32, cyFrac: 0.56, czFrac: 0.47, bevelMm: 6, color: primary, roughness: 0.68, metalness: 0.04, role: 'primary' },
-    { label: 'Top Tray', shape: 'rounded_box', widthFrac: 1.01, heightFrac: 0.05, depthFrac: 1, cxFrac: 0, cyFrac: 0.975, czFrac: 0, bevelMm: 6, color: accent, roughness: 0.58, metalness: 0.06, role: 'accent' },
+  const mmParts: MmPart[] = [
+    { label: 'Plinth Frame', shape: 'box', size: { w: 1690, h: 110, d: 396 }, at: { x: 0, y: 55, z: 0 }, color: accent, roughness: 0.65, metalness: 0.15, role: 'accent' },
+    { label: 'Cabinet Carcass', shape: 'rounded_box', size: { w: 1790, h: 635, d: 422 }, at: { x: 0, y: 428, z: -10 }, bevelMm: 10, color: primary, roughness: 0.72, metalness: 0.04, role: 'primary' },
+    { label: 'Door', shape: 'rounded_box', size: { w: 560, h: 590, d: 22 }, at: { x: -575, y: 428, z: 212 }, bevelMm: 6, color: primary, roughness: 0.68, metalness: 0.04, role: 'primary', repeat: { count: 3, step: { x: 575 } } },
+    { label: 'Top Tray', shape: 'rounded_box', size: { w: 1800, h: 36, d: 450 }, at: { x: 0, y: 762, z: 0 }, bevelMm: 6, color: accent, roughness: 0.58, metalness: 0.06, role: 'accent' },
   ];
+  return mmPartsToCompound(mmParts, { category: 'storage' }).compoundParts;
 }
 
 function buildMockArmchairParts(primary: string, accent: string): CompoundPart[] {
-  return [
-    { label: 'FL Leg', shape: 'tapered_cylinder', widthFrac: 0.06, heightFrac: 0.24, depthFrac: 0.06, cxFrac: -0.38, cyFrac: 0.12, czFrac: 0.38, color: accent, roughness: 0.65, metalness: 0.05, role: 'accent' },
-    { label: 'FR Leg', shape: 'tapered_cylinder', widthFrac: 0.06, heightFrac: 0.24, depthFrac: 0.06, cxFrac: 0.38, cyFrac: 0.12, czFrac: 0.38, color: accent, roughness: 0.65, metalness: 0.05, role: 'accent' },
-    { label: 'BL Leg', shape: 'tapered_cylinder', widthFrac: 0.06, heightFrac: 0.24, depthFrac: 0.06, cxFrac: -0.38, cyFrac: 0.12, czFrac: -0.38, color: accent, roughness: 0.65, metalness: 0.05, role: 'accent' },
-    { label: 'BR Leg', shape: 'tapered_cylinder', widthFrac: 0.06, heightFrac: 0.24, depthFrac: 0.06, cxFrac: 0.38, cyFrac: 0.12, czFrac: -0.38, color: accent, roughness: 0.65, metalness: 0.05, role: 'accent' },
-    { label: 'Seat Cushion', shape: 'rounded_box', widthFrac: 0.88, heightFrac: 0.26, depthFrac: 0.84, cxFrac: 0, cyFrac: 0.37, czFrac: 0.04, bevelMm: 35, color: primary, roughness: 0.84, metalness: 0.02, role: 'primary' },
-    { label: 'Curved Backrest', shape: 'rounded_box', widthFrac: 0.94, heightFrac: 0.54, depthFrac: 0.26, cxFrac: 0, cyFrac: 0.72, czFrac: -0.34, bevelMm: 35, color: primary, roughness: 0.84, metalness: 0.02, role: 'primary' },
-    { label: 'Left Arm', shape: 'rounded_box', widthFrac: 0.15, heightFrac: 0.38, depthFrac: 0.82, cxFrac: -0.42, cyFrac: 0.55, czFrac: 0, bevelMm: 28, color: accent, roughness: 0.72, metalness: 0.04, role: 'accent' },
-    { label: 'Right Arm', shape: 'rounded_box', widthFrac: 0.15, heightFrac: 0.38, depthFrac: 0.82, cxFrac: 0.42, cyFrac: 0.55, czFrac: 0, bevelMm: 28, color: accent, roughness: 0.72, metalness: 0.04, role: 'accent' },
+  const mmParts: MmPart[] = [
+    { label: 'Oak Leg', shape: 'tapered_cylinder', size: { w: 50, h: 190, d: 50 }, at: { x: 312, y: 95, z: 318 }, color: accent, roughness: 0.65, metalness: 0.05, role: 'accent', mirror: ['x', 'z'] },
+    { label: 'Seat Cushion', shape: 'rounded_box', size: { w: 720, h: 205, d: 705 }, at: { x: 0, y: 292, z: 34 }, bevelMm: 35, color: primary, roughness: 0.9, metalness: 0.02, role: 'primary' },
+    { label: 'Curved Backrest', shape: 'rounded_box', size: { w: 770, h: 426, d: 218 }, at: { x: 0, y: 570, z: -285 }, bevelMm: 35, color: primary, roughness: 0.9, metalness: 0.02, role: 'primary' },
+    { label: 'Arm', shape: 'rounded_box', size: { w: 122, h: 300, d: 688 }, at: { x: 344, y: 434, z: 0 }, bevelMm: 28, color: accent, roughness: 0.72, metalness: 0.04, role: 'accent', mirror: ['x'] },
   ];
+  return mmPartsToCompound(mmParts, { category: 'seating' }).compoundParts;
 }
 
 function buildMockSofaParts(primary: string, accent: string): CompoundPart[] {
-  return [
-    { label: 'Base Rail', shape: 'rounded_box', widthFrac: 0.96, heightFrac: 0.12, depthFrac: 0.92, cxFrac: 0, cyFrac: 0.2, czFrac: 0, bevelMm: 12, color: accent, roughness: 0.68, metalness: 0.04, role: 'accent' },
-    { label: 'Left Cushion', shape: 'rounded_box', widthFrac: 0.41, heightFrac: 0.25, depthFrac: 0.78, cxFrac: -0.21, cyFrac: 0.39, czFrac: 0.07, bevelMm: 36, color: primary, roughness: 0.86, metalness: 0.02, role: 'primary' },
-    { label: 'Right Cushion', shape: 'rounded_box', widthFrac: 0.41, heightFrac: 0.25, depthFrac: 0.78, cxFrac: 0.21, cyFrac: 0.39, czFrac: 0.07, bevelMm: 36, color: primary, roughness: 0.86, metalness: 0.02, role: 'primary' },
-    { label: 'Back Cushion', shape: 'rounded_box', widthFrac: 0.86, heightFrac: 0.48, depthFrac: 0.24, cxFrac: 0, cyFrac: 0.72, czFrac: -0.35, bevelMm: 36, color: primary, roughness: 0.86, metalness: 0.02, role: 'primary' },
-    { label: 'Left Arm', shape: 'rounded_box', widthFrac: 0.12, heightFrac: 0.56, depthFrac: 0.96, cxFrac: -0.44, cyFrac: 0.46, czFrac: 0, bevelMm: 26, color: primary, roughness: 0.84, metalness: 0.02, role: 'primary' },
-    { label: 'Right Arm', shape: 'rounded_box', widthFrac: 0.12, heightFrac: 0.56, depthFrac: 0.96, cxFrac: 0.44, cyFrac: 0.46, czFrac: 0, bevelMm: 26, color: primary, roughness: 0.84, metalness: 0.02, role: 'primary' },
-    { label: 'FL Leg', shape: 'tapered_cylinder', widthFrac: 0.03, heightFrac: 0.16, depthFrac: 0.03, cxFrac: -0.44, cyFrac: 0.08, czFrac: 0.4, color: accent, roughness: 0.65, metalness: 0.06, role: 'accent' },
-    { label: 'FR Leg', shape: 'tapered_cylinder', widthFrac: 0.03, heightFrac: 0.16, depthFrac: 0.03, cxFrac: 0.44, cyFrac: 0.08, czFrac: 0.4, color: accent, roughness: 0.65, metalness: 0.06, role: 'accent' },
-    { label: 'BL Leg', shape: 'tapered_cylinder', widthFrac: 0.03, heightFrac: 0.16, depthFrac: 0.03, cxFrac: -0.44, cyFrac: 0.08, czFrac: -0.4, color: accent, roughness: 0.65, metalness: 0.06, role: 'accent' },
-    { label: 'BR Leg', shape: 'tapered_cylinder', widthFrac: 0.03, heightFrac: 0.16, depthFrac: 0.03, cxFrac: 0.44, cyFrac: 0.08, czFrac: -0.4, color: accent, roughness: 0.65, metalness: 0.06, role: 'accent' },
+  const mmParts: MmPart[] = [
+    { label: 'Leg', shape: 'tapered_cylinder', size: { w: 64, h: 128, d: 64 }, at: { x: 946, y: 64, z: 376 }, color: accent, roughness: 0.65, metalness: 0.06, role: 'accent', mirror: ['x', 'z'] },
+    { label: 'Base Rail', shape: 'rounded_box', size: { w: 2064, h: 96, d: 864 }, at: { x: 0, y: 160, z: 0 }, bevelMm: 12, color: accent, roughness: 0.68, metalness: 0.04, role: 'accent' },
+    { label: 'Seat Cushion', shape: 'rounded_box', size: { w: 880, h: 200, d: 734 }, at: { x: 452, y: 312, z: 66 }, bevelMm: 36, color: primary, roughness: 0.9, metalness: 0.02, role: 'primary', mirror: ['x'] },
+    { label: 'Back Cushion', shape: 'rounded_box', size: { w: 1850, h: 384, d: 226 }, at: { x: 0, y: 576, z: -330 }, bevelMm: 36, color: primary, roughness: 0.9, metalness: 0.02, role: 'primary' },
+    { label: 'Arm', shape: 'rounded_box', size: { w: 258, h: 448, d: 902 }, at: { x: 946, y: 368, z: 0 }, bevelMm: 26, color: primary, roughness: 0.9, metalness: 0.02, role: 'primary', mirror: ['x'] },
   ];
+  return mmPartsToCompound(mmParts, { category: 'seating' }).compoundParts;
+}
+
+function buildMockLampParts(primary: string, accent: string): CompoundPart[] {
+  const mmParts: MmPart[] = [
+    { label: 'Brass Base', shape: 'cylinder', size: { w: 172, h: 76, d: 172 }, at: { x: 0, y: 38, z: 0 }, color: accent, roughness: 0.34, metalness: 0.48, role: 'metal' },
+    { label: 'Stem', shape: 'cylinder', size: { w: 36, h: 248, d: 36 }, at: { x: 0, y: 190, z: 0 }, color: accent, roughness: 0.34, metalness: 0.48, role: 'metal' },
+    { label: 'Shade', shape: 'sphere', size: { w: 360, h: 248, d: 360 }, at: { x: 0, y: 416, z: 0 }, color: primary, roughness: 0.85, metalness: 0.02, role: 'primary' },
+  ];
+  return mmPartsToCompound(mmParts, { category: 'lighting' }).compoundParts;
 }
 
 function buildMockProposal(input: {
@@ -516,11 +539,7 @@ function buildMockProposal(input: {
       priceCents: 21_000,
       currency: 'EUR',
       clearanceZones: {},
-      compoundParts: [
-        { label: 'Brass Base', shape: 'cylinder', widthFrac: 0.48, heightFrac: 0.14, depthFrac: 0.48, cxFrac: 0, cyFrac: 0.07, czFrac: 0, color: '#B89763', roughness: 0.3, metalness: 0.72, role: 'metal' },
-        { label: 'Stem', shape: 'cylinder', widthFrac: 0.1, heightFrac: 0.46, depthFrac: 0.1, cxFrac: 0, cyFrac: 0.35, czFrac: 0, color: '#B89763', roughness: 0.3, metalness: 0.72, role: 'metal' },
-        { label: 'Shade', shape: 'sphere', widthFrac: 1, heightFrac: 0.46, depthFrac: 1, cxFrac: 0, cyFrac: 0.77, czFrac: 0, color: '#F5F2EB', roughness: 0.85, metalness: 0.02, role: 'primary' },
-      ],
+      compoundParts: buildMockLampParts('#F5F2EB', '#B89763'),
       sourcePhotoUrl: input.photoUrl,
       confidencePct: 92,
       dimensionAnchorsFound: 2,
@@ -676,16 +695,65 @@ function buildMockProposal(input: {
   });
 }
 
+function logPartConversionAttempt(
+  tag: string,
+  attempt: number,
+  issues: PartIssue[],
+  plan?: string,
+): void {
+  let errors = 0;
+  let warns = 0;
+  let infos = 0;
+  for (const issue of issues) {
+    if (issue.severity === 'error') errors++;
+    else if (issue.severity === 'warn') warns++;
+    else infos++;
+  }
+  const planPreview = plan ? ` plan="${plan.slice(0, 140)}"` : '';
+  console.info(
+    `[ai:${tag}] attempt=${attempt} errors=${errors} warns=${warns} infos=${infos}${planPreview}`,
+  );
+}
+
+function buildRepairPrompt(originalJson: unknown, issueReport: string): string {
+  return `Your previous JSON response had geometry or validation problems.
+Fix ONLY these problems and return the FULL corrected JSON matching the exact same schema. Keep all valid fields and valid parts intact.
+
+PROBLEMS TO FIX:
+${issueReport}
+
+YOUR PREVIOUS JSON:
+${JSON.stringify(originalJson)}`;
+}
+
+interface NormalizedVisionItemResult {
+  proposal: VisionItemProposal | null;
+  issues: PartIssue[];
+  plan?: string;
+}
+
 function normalizeGeminiVisionItem(
   rawItem: unknown,
   photoUrl: string | undefined,
   extractedInMs: number,
-): VisionItemProposal | null {
+  opts?: {
+    knownDimensions?: { widthMm?: number; depthMm?: number; heightMm?: number };
+    skipPartsConversion?: boolean;
+  },
+): NormalizedVisionItemResult {
   const cleaned = stripNullProperties(rawItem);
-  if (!cleaned || typeof cleaned !== 'object') return null;
+  if (!cleaned || typeof cleaned !== 'object') {
+    return {
+      proposal: null,
+      issues: [{ severity: 'error', message: 'Item entry is not a valid JSON object.' }],
+    };
+  }
   const obj = cleaned as Record<string, unknown>;
   const roundInt = (v: unknown) =>
     typeof v === 'number' && Number.isFinite(v) ? Math.round(v) : v;
+
+  const plan =
+    typeof obj.plan === 'string' && obj.plan.trim().length > 0 ? obj.plan.trim() : undefined;
 
   const rawClearance =
     obj.clearanceZones && typeof obj.clearanceZones === 'object'
@@ -707,42 +775,40 @@ function normalizeGeminiVisionItem(
     bboxNorm = bboxFromQuadNorm(surfaceQuadNorm);
   }
 
-  const clamp = (v: unknown, min: number, max: number, fallback: number): number =>
-    typeof v === 'number' && Number.isFinite(v) ? Math.max(min, Math.min(max, v)) : fallback;
+  const rawParts = Array.isArray(obj.parts)
+    ? obj.parts
+    : Array.isArray(obj.compoundParts)
+      ? obj.compoundParts
+      : [];
 
-  const sanitizedParts: CompoundPart[] = [];
-  if (Array.isArray(obj.compoundParts)) {
-    for (const rawPart of obj.compoundParts.slice(0, 48)) {
-      if (!rawPart || typeof rawPart !== 'object') continue;
-      const p = rawPart as Record<string, unknown>;
-      const candidate: Record<string, unknown> = {
-        ...p,
-        widthFrac: clamp(p.widthFrac, 0.01, 1.2, 0.2),
-        heightFrac: clamp(p.heightFrac, 0.01, 1.2, 0.2),
-        depthFrac: clamp(p.depthFrac, 0.01, 1.2, 0.2),
-        cxFrac: clamp(p.cxFrac, -0.6, 0.6, 0),
-        cyFrac: clamp(p.cyFrac, 0, 1.1, 0.5),
-        czFrac: clamp(p.czFrac, -0.6, 0.6, 0),
-        rotXDeg: typeof p.rotXDeg === 'number' && Number.isFinite(p.rotXDeg) ? clamp(p.rotXDeg, -180, 180, 0) : undefined,
-        rotYDeg: typeof p.rotYDeg === 'number' && Number.isFinite(p.rotYDeg) ? clamp(p.rotYDeg, -180, 180, 0) : undefined,
-        rotZDeg: typeof p.rotZDeg === 'number' && Number.isFinite(p.rotZDeg) ? clamp(p.rotZDeg, -180, 180, 0) : undefined,
-        bevelMm: typeof p.bevelMm === 'number' && Number.isFinite(p.bevelMm) ? Math.round(clamp(p.bevelMm, 0, 80, 12)) : undefined,
-        tubeRadiusFrac: typeof p.tubeRadiusFrac === 'number' && Number.isFinite(p.tubeRadiusFrac) ? clamp(p.tubeRadiusFrac, 0.015, 0.35, 0.08) : undefined,
-        roughness: clamp(p.roughness, 0, 1, 0.75),
-        metalness: clamp(p.metalness, 0, 1, 0.05),
-      };
-      const res = CompoundPartSchema.safeParse(candidate);
-      if (res.success) {
-        sanitizedParts.push(res.data);
-      }
+  let compoundParts: CompoundPart[] = [];
+  let issues: PartIssue[] = [];
+  let widthMm = roundInt(obj.widthMm);
+  let depthMm = roundInt(obj.depthMm);
+  let heightMm = roundInt(obj.heightMm);
+
+  const isPhotoMapped = obj.recommendedMode === 'photo_mapped' || opts?.skipPartsConversion;
+  if (!isPhotoMapped && rawParts.length > 0) {
+    const converted = mmPartsToCompound(rawParts, {
+      category: typeof obj.category === 'string' ? (obj.category as CatalogCategory) : undefined,
+      knownDimensions: opts?.knownDimensions,
+    });
+    compoundParts = converted.compoundParts;
+    issues = converted.issues;
+    if (compoundParts.length > 0) {
+      widthMm = converted.widthMm;
+      depthMm = converted.depthMm;
+      heightMm = converted.heightMm;
     }
   }
 
+  const warnings = formatIssuesForWarnings(issues);
+
   const parsed = VisionItemProposalSchema.safeParse({
     ...obj,
-    widthMm: roundInt(obj.widthMm),
-    depthMm: roundInt(obj.depthMm),
-    heightMm: roundInt(obj.heightMm),
+    widthMm,
+    depthMm,
+    heightMm,
     defaultElevationMm:
       typeof obj.defaultElevationMm === 'number' && Number.isFinite(obj.defaultElevationMm)
         ? Math.max(0, Math.round(obj.defaultElevationMm))
@@ -756,7 +822,8 @@ function normalizeGeminiVisionItem(
         ? Math.max(0, Math.round(obj.dimensionAnchorsFound))
         : 0,
     clearanceZones,
-    compoundParts: sanitizedParts,
+    compoundParts,
+    warnings,
     priceCents:
       typeof obj.priceCents === 'number' && Number.isFinite(obj.priceCents)
         ? Math.max(0, Math.round(obj.priceCents))
@@ -774,7 +841,18 @@ function normalizeGeminiVisionItem(
     extractedInMs: Math.max(1, extractedInMs),
   });
 
-  return parsed.success ? parsed.data : null;
+  if (!parsed.success) {
+    issues = [
+      ...issues,
+      {
+        severity: 'error',
+        message: `Proposal schema error: ${parsed.error.issues[0]?.path.join('.') ?? ''} ${parsed.error.issues[0]?.message ?? 'invalid'}.`,
+      },
+    ];
+    return { proposal: null, issues, plan };
+  }
+
+  return { proposal: parsed.data, issues, plan };
 }
 
 function buildMockRoomScene(input: {
@@ -888,12 +966,13 @@ export async function extractSceneItemsFromPhoto(input: {
   photoUrl?: string;
   hintText?: string;
   originalFileName?: string;
+  callJson?: GeminiJsonCaller;
 }): Promise<VisionSceneProposal> {
   const status = getAiProvidersStatus();
   const startedAt = Date.now();
   const text = `${input.hintText ?? ''} ${input.originalFileName ?? ''}`.toLowerCase();
 
-  if (!status.geminiConfigured || !input.imageBuffer) {
+  if (!input.callJson && (!status.geminiConfigured || !input.imageBuffer)) {
     if (
       (/\b(scene|multi|interior|room)\b/.test(text) || text.includes('multi-item')) &&
       !text.includes('living room photo') &&
@@ -910,6 +989,10 @@ export async function extractSceneItemsFromPhoto(input: {
       extractedInMs: single.extractedInMs,
     });
   }
+
+  const exemplarsText = formatExemplarsForPrompt(
+    selectExemplars({ hintText: input.hintText, maxCount: 3 }),
+  );
 
   const prompt = `Analyze this interior/home photo or spec sheet. Detect up to 6 distinct furniture, appliance, decor, or architectural fixture items visible (including built-in closet/alcove doors, sliding doors, AC units, radiators, range hoods, curtains, wall panels, floating shelves, utility niches, or freestanding furniture).
 Return strictly valid JSON matching this schema:
@@ -933,7 +1016,7 @@ Return strictly valid JSON matching this schema:
       "priceCents": integer | null,
       "currency": "EUR" | "USD" | "GBP" | "ILS",
       "clearanceZones": { "frontMm"?: integer, "leftMm"?: integer, "rightMm"?: integer },
-      "compoundParts": [{ "label"?: string, "shape": "box"|"rounded_box"|"cylinder"|"tapered_cylinder"|"sphere"|"dome"|"lathe"|"extrude"|"tube", "widthFrac": 0.01..1.2, "heightFrac": 0.01..1.2, "depthFrac": 0.01..1.2, "cxFrac": -0.6..0.6, "cyFrac": 0..1.1, "czFrac": -0.6..0.6, "rotXDeg"?: -180..180, "rotYDeg"?: -180..180, "rotZDeg"?: -180..180, "bevelMm"?: 0..80, "profile"?: [{ "r": 0..0.6, "y": 0..1 }], "polygon"?: [{ "x": -0.6..0.6, "y": -0.6..0.6 }], "path"?: [{ "x": -0.6..0.6, "y": -0.6..0.6, "z": -0.6..0.6 }], "tubeRadiusFrac"?: 0.015..0.35, "color": "#RRGGBB", "roughness": 0..1, "metalness": 0..1 }],
+      ${MM_PART_SCHEMA_DOC},
       "box_2d": [ymin, xmin, ymax, xmax] (integers 0..1000 tightly enclosing ONLY this item),
       "quad_2d": [[y_tl, x_tl], [y_tr, x_tr], [y_br, x_br], [y_bl, x_bl]] (for rug, wall_art, mirror: the exact 4 physical corners of that flat surface on the 0..1000 image grid clockwise starting top-left),
       "isOccluded": boolean (true if tables, furniture legs, pillows, people, or other items partially cover or block parts of this item),
@@ -944,47 +1027,82 @@ Return strictly valid JSON matching this schema:
     }
   ]
 }
-Critical localization & 3D CAD mesh rules:
+
+Critical localization rules:
 1. box_2d MUST tightly isolate ONLY that object — never include surrounding walls, floor, or neighboring furniture.
-2. Whenever recipe is "rug", "wall_art", or "mirror", use "recommendedMode": "photo_mapped" and provide quad_2d tracing the 4 exact visible corners of the rug/frame surface in perspective (even when trapezoidal on a floor) so it can be dewarped cleanly.
-3. For 3D furniture ("sofa", "armchair", "chair", "lamp", "coffee_table", "dining_table", "sideboard", "bookshelf", "bed", "vanity_sink", etc.), prefer "recommendedMode": "compound" with 10–24 detailed sculpted sub-parts matching the photo's real silhouette:
-   - Use "rounded_box" (bevelMm 24–55) for plush cushions, armrests, pillows, and soft edges.
-   - Use "lathe" (with profile [{r, y}]) for revolved shapes: lampshades, vases, pendant lights, round pedestals, sinks, bowls.
-   - Use "extrude" (with polygon [{x, y}]) for curved silhouettes, arched headboards/mirrors, sculpted chair profiles.
-   - Use "tube" (with 3D path [{x, y, z}] and tubeRadiusFrac) for tubular metal legs/frames, gooseneck faucets, arched floor lamps, handles.
-   - Use "dome" for hemispheres/pendant shades, and rotXDeg/rotYDeg/rotZDeg for tilted backrests, splayed legs, and angled pillows.
-4. cyFrac is the normalized part CENTER Y fraction from bottom=0 to top=1 so parts rest on y=0. Front faces +Z (czFrac > 0). Read any printed dimensions faithfully. User hint: ${input.hintText ?? 'none'}.`;
+2. Whenever recipe is "rug", "wall_art", or "mirror", use "recommendedMode": "photo_mapped", set "parts": [], and provide quad_2d tracing the 4 exact visible corners in perspective.
+3. For 3D furniture/fixtures/appliances/plants/lighting, prefer "recommendedMode": "compound" with accurate millimetre "parts". Read any printed dimensions faithfully.
 
-  const raw = await callGeminiJson(prompt, {
-    buffer: input.imageBuffer,
-    mimeType: input.mimeType ?? 'image/png',
-  });
-  const elapsed = Math.max(1, Date.now() - startedAt);
-  const cleanedRoot = stripNullProperties(raw);
-  const rootObj =
-    cleanedRoot && typeof cleanedRoot === 'object'
-      ? (cleanedRoot as Record<string, unknown>)
-      : {};
+${PART_RULES_SHEET}
 
-  const rawList = Array.isArray(rootObj.items) ? rootObj.items : [cleanedRoot];
-  const validItems: VisionItemProposal[] = [];
-  for (const entry of rawList.slice(0, 8)) {
-    const parsed = normalizeGeminiVisionItem(entry, input.photoUrl, elapsed);
-    if (parsed) validItems.push(parsed);
+${exemplarsText}
+
+User hint: ${input.hintText ?? 'none'}.`;
+
+  const caller = input.callJson ?? callGeminiJson;
+  const imgArg = input.imageBuffer
+    ? { buffer: input.imageBuffer, mimeType: input.mimeType ?? 'image/png' }
+    : undefined;
+
+  const parseScenePayload = (rawPayload: unknown, attempt: number) => {
+    const elapsed = Math.max(1, Date.now() - startedAt);
+    const cleanedRoot = stripNullProperties(rawPayload);
+    const rootObj =
+      cleanedRoot && typeof cleanedRoot === 'object'
+        ? (cleanedRoot as Record<string, unknown>)
+        : {};
+    const rawList = Array.isArray(rootObj.items) ? rootObj.items : [cleanedRoot];
+    const results = rawList
+      .slice(0, 8)
+      .map((entry) => normalizeGeminiVisionItem(entry, input.photoUrl, elapsed));
+    const allIssues: PartIssue[] = [];
+    results.forEach((r, idx) => {
+      for (const issue of r.issues) {
+        allIssues.push({
+          ...issue,
+          part: issue.part ? `item[${idx}].${issue.part}` : `item[${idx}]`,
+        });
+      }
+    });
+    const combinedPlan = results
+      .map((r) => r.plan)
+      .filter(Boolean)
+      .join(' | ');
+    logPartConversionAttempt('scene-extract', attempt, allIssues, combinedPlan || undefined);
+    return { rootObj, results, allIssues, elapsed };
+  };
+
+  const raw1 = await caller(prompt, imgArg);
+  let state = parseScenePayload(raw1, 1);
+
+  if (state.results.some((r) => shouldTriggerRepair(r.issues)) || state.results.every((r) => !r.proposal)) {
+    const issueReport = formatIssuesForRepair(state.allIssues);
+    if (issueReport) {
+      const repairPrompt = buildRepairPrompt(raw1, issueReport);
+      const raw2 = await caller(repairPrompt, imgArg);
+      const repaired = parseScenePayload(raw2, 2);
+      if (repaired.results.some((r) => r.proposal !== null)) {
+        state = repaired;
+      }
+    }
   }
+
+  const validItems = state.results
+    .map((r) => r.proposal)
+    .filter((p): p is VisionItemProposal => p !== null);
 
   if (validItems.length === 0) {
     throw new Error('Gemini returned no valid furniture items for this photo.');
   }
 
   const rawPrimary =
-    typeof rootObj.primaryIndex === 'number' && Number.isFinite(rootObj.primaryIndex)
-      ? Math.round(rootObj.primaryIndex)
+    typeof state.rootObj.primaryIndex === 'number' && Number.isFinite(state.rootObj.primaryIndex)
+      ? Math.round(state.rootObj.primaryIndex)
       : 0;
   const primaryIndex = Math.max(0, Math.min(validItems.length - 1, rawPrimary));
   const sceneSummary =
-    typeof rootObj.sceneSummary === 'string' && rootObj.sceneSummary.trim().length > 0
-      ? rootObj.sceneSummary.trim().slice(0, 400)
+    typeof state.rootObj.sceneSummary === 'string' && state.rootObj.sceneSummary.trim().length > 0
+      ? state.rootObj.sceneSummary.trim().slice(0, 400)
       : `Detected ${validItems.length} item${validItems.length === 1 ? '' : 's'} in photo.`;
 
   return VisionSceneProposalSchema.parse({
@@ -992,7 +1110,7 @@ Critical localization & 3D CAD mesh rules:
     primaryIndex,
     sceneSummary,
     provider: 'gemini',
-    extractedInMs: elapsed,
+    extractedInMs: state.elapsed,
   });
 }
 
@@ -1323,8 +1441,10 @@ export async function extractFurnitureFromPhoto(input: {
   surfaceQuadNorm?: NormalizedQuad2D;
   selectedLabel?: string;
   preferredMode?: 'photo_mapped' | 'shape_3d';
+  knownDimensions?: { widthMm?: number; depthMm?: number; heightMm?: number };
+  callJson?: GeminiJsonCaller;
 }): Promise<VisionItemProposal> {
-  if (!input.bboxNorm && !input.selectedLabel && !input.preferredMode) {
+  if (!input.bboxNorm && !input.selectedLabel && !input.preferredMode && !input.knownDimensions && !input.callJson) {
     const scene = await extractSceneItemsFromPhoto(input);
     return scene.items[scene.primaryIndex] ?? scene.items[0]!;
   }
@@ -1333,7 +1453,7 @@ export async function extractFurnitureFromPhoto(input: {
   const startedAt = Date.now();
   const effectiveHint = [input.selectedLabel, input.hintText].filter(Boolean).join(' · ');
 
-  if (!status.geminiConfigured || !input.imageBuffer) {
+  if (!input.callJson && (!status.geminiConfigured || !input.imageBuffer)) {
     const prop = buildMockProposal({
       photoUrl: input.photoUrl,
       hintText: effectiveHint || undefined,
@@ -1377,26 +1497,36 @@ export async function extractFurnitureFromPhoto(input: {
     ? `[${Math.round(input.bboxNorm.yMin * 1000)}, ${Math.round(input.bboxNorm.xMin * 1000)}, ${Math.round(input.bboxNorm.yMax * 1000)}, ${Math.round(input.bboxNorm.xMax * 1000)}]`
     : 'full frame';
 
+  const knownDimLine = input.knownDimensions
+    ? `Known target dimensions (match within 3%): ${[
+        input.knownDimensions.widthMm ? `width=${input.knownDimensions.widthMm}mm` : '',
+        input.knownDimensions.depthMm ? `depth=${input.knownDimensions.depthMm}mm` : '',
+        input.knownDimensions.heightMm ? `height=${input.knownDimensions.heightMm}mm` : '',
+      ]
+        .filter(Boolean)
+        .join(', ')}.`
+    : '';
+
+  const exemplarsText =
+    input.preferredMode === 'photo_mapped'
+      ? ''
+      : formatExemplarsForPrompt(selectExemplars({ hintText: effectiveHint, maxCount: 3 }));
+
   const modeGuidance =
     input.preferredMode === 'photo_mapped'
       ? `The user chose PHOTO-TEXTURED 3D:
-- Set "recommendedMode": "photo_mapped" and "compoundParts": [].
+- Set "recommendedMode": "photo_mapped" and "parts": [].
 - Estimate true real-world integer millimeter widthMm, depthMm, heightMm for this object.
 - Set primaryColor to the outer frame / side finish hex color (e.g. pine wood or painted metal carcass).
 - Provide quad_2d (4 clockwise [y, x] corners on 0..1000 grid) tightly tracing the outer edges of the object's front elevation face (or flat floor surface if it is a rug).`
       : `The user chose 3D CAD MESH:
-- Prefer "recommendedMode": "compound" with 10–28 detailed, sculpted sub-parts that faithfully recreate the exact furniture in the photo (silhouette, cushions, legs, handles, curves, shelves, trim, and colors).
-- Use the full CAD primitive toolkit so it does NOT look like simple boxes:
-  * "rounded_box" (bevelMm 24–55) for plush sofa cushions, padded armrests, pillows, soft-edged tabletops.
-  * "lathe" (with profile: [{r: 0..0.55, y: 0..1}, ...]) for revolved shapes: lampshades, vases, pedestal tables, sinks, bowls, turned legs.
-  * "extrude" (with polygon: [{x: -0.5..0.5, y: -0.5..0.5}, ...]) for arched mirrors/headboards, curved chair/sofa silhouettes, organic tops.
-  * "tube" (with path: [{x, y, z}, ...] in -0.5..0.5 and tubeRadiusFrac) for tubular metal chair/table frames, arched floor lamps, gooseneck faucets, handles.
-  * "dome" for pendant shades, rounded bowls, curved tops.
-  * "rotXDeg" / "rotYDeg" / "rotZDeg" for tilted backrests (e.g. rotXDeg: -10), splayed legs (±8°), and angled throw pillows.
+- Prefer "recommendedMode": "compound" with detailed, sculpted millimetre "parts" that faithfully recreate the exact item in the photo (silhouette, cushions, legs, handles, curves, shelves, trim, and colors).
 - CRITICAL for open shelving/bookcases/cabinets: include ALL visible horizontal shelves, vertical side uprights, doors/handles, and legs/plinth.
-- CRITICAL for architectural fixtures (double closet/alcove doors, sliding doors, louvered utility doors, AC units, wall TVs, radiators, range hoods, curtains, slat wall panels): use category "fixtures", accurate thin depthMm (e.g. 60-100 mm for closet/alcove door fronts), and model the frame, door leaves, handles, louvers, or vents cleanly.
-- Local coordinates: X = width (-0.5..+0.5), Y = height (0 = floor .. 1 = top, cyFrac is part center), Z = depth (-0.5 back .. +0.5 front).
-- Provide accurate integer millimeter widthMm, depthMm, heightMm and front clearance.`;
+- CRITICAL for architectural fixtures (double closet/alcove doors, sliding doors, louvered utility doors, AC units, wall TVs, radiators, range hoods, curtains, slat wall panels): use category "fixtures" and accurate thin depthMm (e.g. 60-100 mm for door fronts).
+${knownDimLine ? `- ${knownDimLine}\n` : ''}
+${PART_RULES_SHEET}
+
+${exemplarsText}`;
 
   const prompt = `Analyze ONLY the single marked item in this photo inside box_2d=${boxCoords}${input.selectedLabel ? ` (labeled "${input.selectedLabel}")` : ''}.
 Ignore everything outside box_2d. Return strictly valid JSON matching this schema:
@@ -1416,7 +1546,7 @@ Ignore everything outside box_2d. Return strictly valid JSON matching this schem
   "priceCents": integer | null,
   "currency": "EUR" | "USD" | "GBP" | "ILS",
   "clearanceZones": { "frontMm"?: integer, "leftMm"?: integer, "rightMm"?: integer },
-  "compoundParts": [{ "label"?: string, "shape": "box"|"rounded_box"|"cylinder"|"tapered_cylinder"|"sphere"|"dome"|"lathe"|"extrude"|"tube", "widthFrac": 0.01..1.2, "heightFrac": 0.01..1.2, "depthFrac": 0.01..1.2, "cxFrac": -0.6..0.6, "cyFrac": 0..1.1, "czFrac": -0.6..0.6, "rotXDeg"?: -180..180, "rotYDeg"?: -180..180, "rotZDeg"?: -180..180, "bevelMm"?: 0..80, "profile"?: [{ "r": 0..0.6, "y": 0..1 }], "polygon"?: [{ "x": -0.6..0.6, "y": -0.6..0.6 }], "path"?: [{ "x": -0.6..0.6, "y": -0.6..0.6, "z": -0.6..0.6 }], "tubeRadiusFrac"?: 0.015..0.35, "color": "#RRGGBB", "roughness": 0..1, "metalness": 0..1 }],
+  ${MM_PART_SCHEMA_DOC},
   "box_2d": [ymin, xmin, ymax, xmax],
   "quad_2d": [[y_tl, x_tl], [y_tr, x_tr], [y_br, x_br], [y_bl, x_bl]] | null,
   "isOccluded": boolean,
@@ -1428,12 +1558,38 @@ Ignore everything outside box_2d. Return strictly valid JSON matching this schem
 ${modeGuidance}
 User hint: ${effectiveHint || 'none'}.`;
 
-  const raw = await callGeminiJson(prompt, {
-    buffer: input.imageBuffer,
-    mimeType: input.mimeType ?? 'image/png',
+  const caller = input.callJson ?? callGeminiJson;
+  const imgArg = input.imageBuffer
+    ? { buffer: input.imageBuffer, mimeType: input.mimeType ?? 'image/png' }
+    : undefined;
+
+  const skipPartsConversion = input.preferredMode === 'photo_mapped';
+  const raw1 = await caller(prompt, imgArg);
+  const elapsed1 = Math.max(1, Date.now() - startedAt);
+  let result = normalizeGeminiVisionItem(raw1, input.photoUrl, elapsed1, {
+    knownDimensions: input.knownDimensions,
+    skipPartsConversion,
   });
-  const elapsed = Math.max(1, Date.now() - startedAt);
-  const normalized = normalizeGeminiVisionItem(raw, input.photoUrl, elapsed);
+  logPartConversionAttempt('item-extract', 1, result.issues, result.plan);
+
+  if (!skipPartsConversion && (shouldTriggerRepair(result.issues) || !result.proposal)) {
+    const issueReport = formatIssuesForRepair(result.issues);
+    if (issueReport) {
+      const repairPrompt = buildRepairPrompt(raw1, issueReport);
+      const raw2 = await caller(repairPrompt, imgArg);
+      const elapsed2 = Math.max(1, Date.now() - startedAt);
+      const repaired = normalizeGeminiVisionItem(raw2, input.photoUrl, elapsed2, {
+        knownDimensions: input.knownDimensions,
+        skipPartsConversion,
+      });
+      logPartConversionAttempt('item-extract', 2, repaired.issues, repaired.plan);
+      if (repaired.proposal) {
+        result = repaired;
+      }
+    }
+  }
+
+  const normalized = result.proposal;
   if (!normalized) {
     throw new Error('Gemini returned an invalid proposal for the marked region.');
   }
@@ -1448,6 +1604,7 @@ User hint: ${effectiveHint || 'none'}.`;
       ...normalized,
       recommendedMode: 'photo_mapped',
       compoundParts: [],
+      warnings: undefined,
       photoTextureUrl: input.photoUrl,
       bboxNorm: finalBBox,
       surfaceQuadNorm:
@@ -1885,11 +2042,12 @@ export async function enhanceCatalogItemWithAi(input: {
   prompt: string;
   keepDimensions: boolean;
   images: Array<{ buffer: Buffer; mimeType: string }>;
+  callJson?: GeminiJsonCaller;
 }): Promise<EnhanceCatalogItemProposal> {
   const status = getAiProvidersStatus();
   const promptText = input.prompt.trim();
 
-  if (!status.geminiConfigured) {
+  if (!input.callJson && !status.geminiConfigured) {
     const palette = inferMockPaletteFromPrompt(
       promptText,
       input.item.primaryColor,
@@ -1901,88 +2059,65 @@ export async function enhanceCatalogItemWithAi(input: {
             ...p,
             color: idx % 3 === 0 ? palette.primary : idx % 3 === 1 ? palette.accent : p.color,
           }))
-        : [
-            {
-              label: 'Main Body',
-              shape: 'rounded_box',
-              widthFrac: 0.96,
-              heightFrac: 0.72,
-              depthFrac: 0.94,
-              cxFrac: 0,
-              cyFrac: 0.52,
-              czFrac: 0,
-              bevelMm: 22,
-              color: palette.primary,
-              roughness: 0.65,
-              metalness: 0.05,
-            },
-            {
-              label: 'Top Trim',
-              shape: 'rounded_box',
-              widthFrac: 1.0,
-              heightFrac: 0.08,
-              depthFrac: 1.0,
-              cxFrac: 0,
-              cyFrac: 0.94,
-              czFrac: 0,
-              bevelMm: 10,
-              color: palette.accent,
-              roughness: 0.42,
-              metalness: 0.15,
-            },
-            {
-              label: 'Base Leg FL',
-              shape: 'tapered_cylinder',
-              widthFrac: 0.06,
-              heightFrac: 0.18,
-              depthFrac: 0.06,
-              cxFrac: -0.42,
-              cyFrac: 0.09,
-              czFrac: 0.4,
-              color: palette.accent,
-              roughness: 0.35,
-              metalness: 0.7,
-            },
-            {
-              label: 'Base Leg FR',
-              shape: 'tapered_cylinder',
-              widthFrac: 0.06,
-              heightFrac: 0.18,
-              depthFrac: 0.06,
-              cxFrac: 0.42,
-              cyFrac: 0.09,
-              czFrac: 0.4,
-              color: palette.accent,
-              roughness: 0.35,
-              metalness: 0.7,
-            },
-            {
-              label: 'Base Leg BL',
-              shape: 'tapered_cylinder',
-              widthFrac: 0.06,
-              heightFrac: 0.18,
-              depthFrac: 0.06,
-              cxFrac: -0.42,
-              cyFrac: 0.09,
-              czFrac: -0.4,
-              color: palette.accent,
-              roughness: 0.35,
-              metalness: 0.7,
-            },
-            {
-              label: 'Base Leg BR',
-              shape: 'tapered_cylinder',
-              widthFrac: 0.06,
-              heightFrac: 0.18,
-              depthFrac: 0.06,
-              cxFrac: 0.42,
-              cyFrac: 0.09,
-              czFrac: -0.4,
-              color: palette.accent,
-              roughness: 0.35,
-              metalness: 0.7,
-            },
-          ];
+        : mmPartsToCompound(
+            [
+              {
+                label: 'Base Leg',
+                shape: 'tapered_cylinder',
+                size: {
+                  w: Math.max(24, Math.round(input.item.widthMm * 0.06)),
+                  h: Math.max(40, Math.round(input.item.heightMm * 0.18)),
+                  d: Math.max(24, Math.round(input.item.depthMm * 0.06)),
+                },
+                at: {
+                  x: Math.round(input.item.widthMm * 0.42),
+                  y: Math.round(input.item.heightMm * 0.09),
+                  z: Math.round(input.item.depthMm * 0.4),
+                },
+                color: palette.accent,
+                roughness: 0.35,
+                metalness: 0.48,
+                mirror: ['x', 'z'],
+              },
+              {
+                label: 'Main Body',
+                shape: 'rounded_box',
+                size: {
+                  w: Math.round(input.item.widthMm * 0.96),
+                  h: Math.round(input.item.heightMm * 0.74),
+                  d: Math.round(input.item.depthMm * 0.94),
+                },
+                at: {
+                  x: 0,
+                  y: Math.round(input.item.heightMm * 0.55),
+                  z: 0,
+                },
+                bevelMm: 22,
+                color: palette.primary,
+                roughness: 0.65,
+                metalness: 0.05,
+              },
+              {
+                label: 'Top Trim',
+                shape: 'rounded_box',
+                size: {
+                  w: input.item.widthMm,
+                  h: Math.max(16, Math.round(input.item.heightMm * 0.08)),
+                  d: input.item.depthMm,
+                },
+                at: {
+                  x: 0,
+                  y: Math.round(input.item.heightMm * 0.96),
+                  z: 0,
+                },
+                bevelMm: 10,
+                color: palette.accent,
+                roughness: 0.42,
+                metalness: 0.15,
+              },
+            ],
+            { category: input.item.category },
+          ).compoundParts;
 
     return EnhanceCatalogItemProposalSchema.parse({
       name: `${input.item.name} (Enhanced)`,
@@ -2000,6 +2135,7 @@ export async function enhanceCatalogItemWithAi(input: {
     });
   }
 
+  const existingPartsMm = compoundToMmParts(input.item);
   const existingSummary = {
     name: input.item.name,
     category: input.item.category,
@@ -2011,20 +2147,29 @@ export async function enhanceCatalogItemWithAi(input: {
     primaryColor: input.item.primaryColor,
     accentColor: input.item.accentColor,
     materialSpec: input.item.materialSpec,
-    existingCompoundPartsCount: input.item.compoundParts?.length ?? 0,
-    existingCompoundParts: (input.item.compoundParts ?? []).slice(0, 20),
+    existingPartsCount: existingPartsMm.length,
+    existingPartsMm,
   };
 
   const dimensionRule = input.keepDimensions
-    ? `MUST keep exact dimensions: widthMm=${input.item.widthMm}, depthMm=${input.item.depthMm}, heightMm=${input.item.heightMm}.`
+    ? `MUST keep exact overall dimensions within 3%: widthMm=${input.item.widthMm}, depthMm=${input.item.depthMm}, heightMm=${input.item.heightMm}.`
     : `You may adjust widthMm, depthMm, heightMm (positive integers in mm) if the user's prompt or reference photos clearly call for different proportions; otherwise keep close to ${input.item.widthMm}x${input.item.depthMm}x${input.item.heightMm} mm.`;
+
+  const exemplarsText = formatExemplarsForPrompt(
+    selectExemplars({
+      category: input.item.category,
+      recipe: input.item.recipe,
+      hintText: promptText,
+      maxCount: 3,
+    }),
+  );
 
   const geminiPrompt = `You are a senior architectural furniture CAD designer.
 Enhance the following existing catalog item based on the user's instructions${
     input.images.length > 0 ? ` and the ${input.images.length} attached reference photo(s)` : ''
   }.
 
-EXISTING ITEM:
+EXISTING ITEM (all ${existingPartsMm.length} existing parts in item-local millimetres):
 ${JSON.stringify(existingSummary, null, 2)}
 
 USER ENHANCEMENT REQUEST:
@@ -2032,16 +2177,11 @@ ${promptText || 'Enhance visual realism, proportions, trim, hardware, and surfac
 
 RULES:
 - ${dimensionRule}
-- Set "renderMode": "compound" and generate 10–30 detailed, sculpted sub-parts in "compoundParts" so the 3D piece looks refined and realistic (NOT simple boxes).
-- Use the full CAD primitive toolkit:
-  * "rounded_box" (bevelMm 15–50) for cushions, padded arms, tabletops, cabinetry fronts.
-  * "lathe" (profile: [{r: 0..0.55, y: 0..1}]) for turned legs, sinks, bowls, lampshades, vases, pedestals.
-  * "extrude" (polygon: [{x: -0.5..0.5, y: -0.5..0.5}]) for arched mirrors/headboards, curved backs, organic silhouettes.
-  * "tube" (path: [{x, y, z}] in -0.5..0.5, tubeRadiusFrac: 0.015..0.15) for faucets, metal legs/frames, handles, arches.
-  * "dome", "cylinder", "tapered_cylinder", "sphere", "box" for hardware, knobs, legs, shelves, drawers.
-  * "rotXDeg", "rotYDeg", "rotZDeg" for tilted backrests, splayed legs, angled pillows.
-- Local normalized coordinates: X = width (-0.5..+0.5), Y = height (0 = bottom .. 1 = top, cyFrac is part center), Z = depth (-0.5 back .. +0.5 front).
-- Every part must have accurate hex "color" (#RRGGBB), "roughness" (0..1), and "metalness" (0..1).
+- Set "renderMode": "compound" and return the complete enhanced millimetre "parts" list.
+
+${PART_RULES_SHEET}
+
+${exemplarsText}
 
 Return strictly valid JSON matching:
 {
@@ -2054,31 +2194,73 @@ Return strictly valid JSON matching:
   "primaryColor": "#RRGGBB",
   "accentColor": "#RRGGBB",
   "materialSpec": string,
-  "compoundParts": [{ "label"?: string, "shape": "box"|"rounded_box"|"cylinder"|"tapered_cylinder"|"sphere"|"dome"|"lathe"|"extrude"|"tube", "widthFrac": 0.01..1.2, "heightFrac": 0.01..1.2, "depthFrac": 0.01..1.2, "cxFrac": -0.6..0.6, "cyFrac": 0..1.1, "czFrac": -0.6..0.6, "rotXDeg"?: -180..180, "rotYDeg"?: -180..180, "rotZDeg"?: -180..180, "bevelMm"?: 0..80, "profile"?: [{ "r": 0..0.6, "y": 0..1 }], "polygon"?: [{ "x": -0.6..0.6, "y": -0.6..0.6 }], "path"?: [{ "x": -0.6..0.6, "y": -0.6..0.6, "z": -0.6..0.6 }], "tubeRadiusFrac"?: 0.015..0.35, "color": "#RRGGBB", "roughness": 0..1, "metalness": 0..1 }],
+  ${MM_PART_SCHEMA_DOC},
   "reasoning": string (brief summary of what was enhanced, max 350 chars)
 }`;
 
-  const raw = await callGeminiJson(geminiPrompt, input.images.length > 0 ? input.images : undefined);
-  const cleaned = stripNullProperties(raw) as Record<string, unknown>;
+  const caller = input.callJson ?? callGeminiJson;
+  const imgArg = input.images.length > 0 ? input.images : undefined;
+  const convertOpts = {
+    category: input.item.category,
+    knownDimensions: input.keepDimensions
+      ? {
+          widthMm: input.item.widthMm,
+          depthMm: input.item.depthMm,
+          heightMm: input.item.heightMm,
+        }
+      : undefined,
+  };
 
-  const rawParts = Array.isArray(cleaned.compoundParts) ? cleaned.compoundParts : [];
-  const validParts: CompoundPart[] = [];
-  for (const rp of rawParts) {
-    const parsedPart = CompoundPartSchema.safeParse(rp);
-    if (parsedPart.success) {
-      validParts.push(parsedPart.data);
+  const evaluateEnhancePayload = (rawPayload: unknown, attempt: number) => {
+    const cleaned = (stripNullProperties(rawPayload) as Record<string, unknown>) ?? {};
+    const plan =
+      typeof cleaned.plan === 'string' && cleaned.plan.trim().length > 0
+        ? cleaned.plan.trim()
+        : undefined;
+    const rawParts = Array.isArray(cleaned.parts)
+      ? cleaned.parts
+      : Array.isArray(cleaned.compoundParts)
+        ? cleaned.compoundParts
+        : [];
+    const converted = mmPartsToCompound(rawParts, convertOpts);
+    logPartConversionAttempt('enhance', attempt, converted.issues, plan);
+    return { cleaned, converted };
+  };
+
+  const raw1 = await caller(geminiPrompt, imgArg);
+  let state = evaluateEnhancePayload(raw1, 1);
+
+  if (shouldTriggerRepair(state.converted.issues)) {
+    const issueReport = formatIssuesForRepair(state.converted.issues);
+    if (issueReport) {
+      const repairPrompt = buildRepairPrompt(raw1, issueReport);
+      const raw2 = await caller(repairPrompt, imgArg);
+      const repaired = evaluateEnhancePayload(raw2, 2);
+      if (repaired.converted.compoundParts.length > 0 || state.converted.compoundParts.length === 0) {
+        state = repaired;
+      }
     }
   }
 
+  const { cleaned, converted } = state;
+  const validParts = converted.compoundParts;
+  const warnings = formatIssuesForWarnings(converted.issues);
+
   const widthMm = input.keepDimensions
     ? input.item.widthMm
-    : Math.max(50, Math.round(Number(cleaned.widthMm) || input.item.widthMm));
+    : validParts.length > 0
+      ? converted.widthMm
+      : Math.max(50, Math.round(Number(cleaned.widthMm) || input.item.widthMm));
   const depthMm = input.keepDimensions
     ? input.item.depthMm
-    : Math.max(20, Math.round(Number(cleaned.depthMm) || input.item.depthMm));
+    : validParts.length > 0
+      ? converted.depthMm
+      : Math.max(20, Math.round(Number(cleaned.depthMm) || input.item.depthMm));
   const heightMm = input.keepDimensions
     ? input.item.heightMm
-    : Math.max(20, Math.round(Number(cleaned.heightMm) || input.item.heightMm));
+    : validParts.length > 0
+      ? converted.heightMm
+      : Math.max(20, Math.round(Number(cleaned.heightMm) || input.item.heightMm));
 
   return EnhanceCatalogItemProposalSchema.parse({
     name:
@@ -2107,6 +2289,7 @@ Return strictly valid JSON matching:
       typeof cleaned.reasoning === 'string' && cleaned.reasoning.trim()
         ? cleaned.reasoning.trim().slice(0, 400)
         : 'Enhanced geometry, proportions, and surface materials.',
+    warnings,
     provider: 'gemini',
   });
 }

@@ -310,4 +310,26 @@ describe('useEditorStore planned changes', () => {
     expect(mirrorAfterApply.position).toEqual({ x: -1400, z: 500 });
     expect(mirrorAfterApply.locked).toBe(true);
   });
+
+  it('Put on floor resets elevationMm to 0 and clears hostItemId/hostSurfaceId on a stacked floor item', () => {
+    const project = makeBedroomProject();
+    project.variants![0]!.items = project.variants![0]!.items.map((it) =>
+      it.id === 'item-c8f71e51'
+        ? { ...it, elevationMm: 656, hostItemId: 'item-c25cf068', hostSurfaceId: 'top' }
+        : it,
+    );
+    useEditorStore.getState().openLoadedProject(project);
+
+    useEditorStore.getState().updatePlacedItem('item-c8f71e51', {
+      elevationMm: 0,
+      hostItemId: null,
+      hostSurfaceId: null,
+    });
+    const hamper = getActiveVariant(useEditorStore.getState().project!).items.find(
+      (i) => i.id === 'item-c8f71e51',
+    )!;
+    expect(hamper.elevationMm).toBe(0);
+    expect(hamper.hostItemId).toBeUndefined();
+    expect(hamper.hostSurfaceId).toBeUndefined();
+  });
 });

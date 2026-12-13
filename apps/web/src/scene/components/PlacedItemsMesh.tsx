@@ -12,6 +12,7 @@ import {
   getItemFootprint2D,
   getPlacedItemOwnership,
   getPlannedChangesFor,
+  getSnapItemsForItem,
   isPlacedItemInRoom,
   itemHasMotion,
   kelvinToHexColor,
@@ -1322,6 +1323,7 @@ export function PlacedItemsMesh({
       raycaster.setFromCamera(ndc, camera);
 
       const {
+        project: curProject,
         floor: curFloor,
         items: curItems,
         editingMoveGhostItem: curGhost,
@@ -1332,6 +1334,11 @@ export function PlacedItemsMesh({
         ? curGhost
         : curItems.find((i) => i.id === session.itemId);
       if (!activeItem) return;
+
+      const snapOtherItems =
+        !session.isPlannedMoveGhost && curProject
+          ? getSnapItemsForItem(getActiveVariant(curProject).items, activeItem.id, curFloor.id)
+          : curItems;
 
       // Wall-mounted items in 3D view: slide along host wall + drag vertically to change height!
       if (activeItem.mountType === 'wall' && session.hostWall) {
@@ -1367,7 +1374,7 @@ export function PlacedItemsMesh({
                 alongMm,
                 rawElevMm,
                 curFloor.walls,
-                curItems,
+                snapOtherItems,
                 {
                   gridStepMm: gridStep,
                   freeMove: e.shiftKey,
@@ -1432,7 +1439,7 @@ export function PlacedItemsMesh({
           mountType: activeItem.mountType,
         },
         curFloor.walls,
-        curItems,
+        snapOtherItems,
         {
           gridStepMm: gridStep,
           freeMove: e.shiftKey,
@@ -1532,9 +1539,20 @@ export function PlacedItemsMesh({
     const session = dragSessionRef.current;
     const rawPos = lastDragRawPosRef.current;
     if (!draggingId || !session?.active || !rawPos) return;
-    const { floor: curFloor, items: curItems, gridStep, elevationMm: curElevMm } = stateRef.current;
+    const {
+      project: curProject,
+      floor: curFloor,
+      items: curItems,
+      gridStep,
+      elevationMm: curElevMm,
+    } = stateRef.current;
     const activeItem = curItems.find((i) => i.id === session.itemId);
     if (!activeItem) return;
+
+    const snapOtherItems =
+      !session.isPlannedMoveGhost && curProject
+        ? getSnapItemsForItem(getActiveVariant(curProject).items, activeItem.id, curFloor.id)
+        : curItems;
 
     const snapped = snapPlacedItem(
       {
@@ -1549,7 +1567,7 @@ export function PlacedItemsMesh({
         mountType: activeItem.mountType,
       },
       curFloor.walls,
-      curItems,
+      snapOtherItems,
       {
         gridStepMm: gridStep,
         freeMove: false,

@@ -1,4 +1,5 @@
 import type {
+  CatalogCategory,
   Floor,
   MountType,
   PlacedItem,
@@ -190,21 +191,33 @@ export function getItemFootprint2D(
 }
 
 const WALL_HOST_RECIPES = new Set(['bookshelf', 'kitchen_wall_cabinet']);
+const NO_DEFAULT_STACK_CATEGORIES = new Set<CatalogCategory>([
+  'plants',
+  'decor',
+  'lighting',
+  'electronics',
+]);
+
+export const FLOOR_STACK_HOST_ID = '__floor__';
+export const FLOOR_STACK_SURFACE_ID = 'floor';
 
 export function resolveStackSurfaces(
   item: Pick<
     PlacedItem,
     'widthMm' | 'depthMm' | 'heightMm' | 'mountType' | 'recipe' | 'stackSurfaces' | 'noCollision'
-  >,
+  > & { category?: CatalogCategory },
 ): StackSurface[] {
+  if (item.stackSurfaces !== undefined) {
+    return item.stackSurfaces;
+  }
   if (item.noCollision) {
     return [];
   }
-  if (item.mountType === 'ceiling' && item.stackSurfaces === undefined) {
+  if (item.mountType === 'ceiling') {
     return [];
   }
-  if (item.stackSurfaces !== undefined) {
-    return item.stackSurfaces;
+  if (item.category && NO_DEFAULT_STACK_CATEGORIES.has(item.category)) {
+    return [];
   }
   if (item.mountType === 'wall' && !WALL_HOST_RECIPES.has(item.recipe)) {
     return [];
@@ -770,12 +783,6 @@ export function snapPlacedItem(
 
     if (candidatesHere.length > 0) {
       candidatesHere.sort((a, b) => b.worldH - a.worldH);
-      const rawIdx = options.stackSurfaceIndex ?? 0;
-      const pickedIdx = ((rawIdx % candidatesHere.length) + candidatesHere.length) % candidatesHere.length;
-      const pick = candidatesHere[pickedIdx]!;
-      const surfaceSuffix = pick.surface.label
-        ? ` · ${pick.surface.label.toUpperCase()}`
-        : '';
       const stackOptions: StackOption[] = candidatesHere.map((c) => ({
         hostItemId: c.host.id,
         surfaceId: c.surface.id,
@@ -783,6 +790,41 @@ export function snapPlacedItem(
         heightMm: Math.round(c.worldH),
         rect: c.surface.rect,
       }));
+      if (candidate.mountType === 'floor') {
+        stackOptions.push({
+          hostItemId: FLOOR_STACK_HOST_ID,
+          surfaceId: FLOOR_STACK_SURFACE_ID,
+          label: 'Floor',
+          heightMm: 0,
+          rect: {
+            cxMm: 0,
+            czMm: 0,
+            widthMm: candidate.widthMm,
+            depthMm: candidate.depthMm,
+          },
+        });
+      }
+
+      const rawIdx = options.stackSurfaceIndex ?? 0;
+      const pickedIdx = ((rawIdx % stackOptions.length) + stackOptions.length) % stackOptions.length;
+      if (pickedIdx >= candidatesHere.length) {
+        return {
+          position: { x: posX, z: posZ },
+          elevationMm: 0,
+          rotationDeg,
+          snappedTo: 'stack',
+          snapLabel: 'FLOOR (0 CM)',
+          guides: [],
+          hostItemId: undefined,
+          hostSurfaceId: FLOOR_STACK_SURFACE_ID,
+          stackOptions,
+        };
+      }
+
+      const pick = candidatesHere[pickedIdx]!;
+      const surfaceSuffix = pick.surface.label
+        ? ` · ${pick.surface.label.toUpperCase()}`
+        : '';
 
       return {
         position: { x: posX, z: posZ },

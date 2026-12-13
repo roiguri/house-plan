@@ -504,6 +504,29 @@ export function applyVisibleToBuyPlannedChanges(items: PlacedItem[]): PlacedItem
 }
 
 /**
+ * Returns the floor items list to use for snapping, stacking, and overlap checks
+ * when moving/dropping `movingItemId`.
+ * - For a `to_buy` item with `plannedChanges`, uses its "after buying" layout
+ *   (`applyPlannedChangesPreview`) so replaced items are ignored and moved items
+ *   count at their planned position.
+ * - For owned items or to-buy items without `plannedChanges`, returns the real
+ *   visible floor items as-is.
+ */
+export function getSnapItemsForItem(
+  variantItems: PlacedItem[],
+  movingItemId: string,
+  floorId: string,
+): PlacedItem[] {
+  const moving = variantItems.find((i) => i.id === movingItemId);
+  if (moving && getPlacedItemOwnership(moving) === 'to_buy' && hasPlannedChanges(moving)) {
+    return applyPlannedChangesPreview(variantItems, movingItemId).filter(
+      (item) => item.floorId === floorId && item.visibleOnPlan !== false,
+    );
+  }
+  return variantItems.filter((item) => item.floorId === floorId && item.visibleOnPlan !== false);
+}
+
+/**
  * Lists all to-buy items in `variant` that replace or move `ownedItemId`.
  */
 export function getItemsReferencing(

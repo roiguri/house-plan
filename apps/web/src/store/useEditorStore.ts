@@ -1,5 +1,7 @@
 import { create } from 'zustand';
 import {
+  applyPlannedChangesPreview,
+  commitPlannedChanges,
   computeBlueprintCalibration,
   convertPlacedToPlannedItem,
   convertPlannedToPlacedItem,
@@ -12,7 +14,10 @@ import {
   getActiveVariant,
   getFloorPlacedItems,
   getPlacedItemOwnership,
+  getPlannedChangesFor,
+  hasPlannedChanges,
   normalizeAngleDeg,
+  removePlannedChangeReferences,
   roomCeilingHeightAt,
   syncCeilingItemElevations,
   validateAndClampOpening,
@@ -46,6 +51,7 @@ import {
   type OpeningKind,
   type PlacedItem,
   type PlannedItem,
+  type PlannedReplaceFate,
   type Point2DMm,
   type Point3DMm,
   type Project,
@@ -98,6 +104,19 @@ export interface PlacingPreviewState {
   elevationMm: number;
   rotationDeg: number;
   snapLabel: string | null;
+}
+
+export interface PlannedChangePickMode {
+  toBuyItemId: string;
+  kind: 'replaces' | 'moves';
+}
+
+export interface EditingPlannedMoveState {
+  toBuyItemId: string;
+  movedItemId: string;
+  position: Point2DMm;
+  rotationDeg: number;
+  elevationMm: number;
 }
 
 export type PlacedItemPatch = Partial<
@@ -424,6 +443,12 @@ export interface EditorState {
   bomDrawerWidthPx: number;
   readOnlyMode: boolean;
 
+  // Planned changes on to-buy items (ephemeral screen state, never saved)
+  plannedChangePickMode: PlannedChangePickMode | null;
+  editingPlannedMove: EditingPlannedMoveState | null;
+  plannedChangePreviewItemId: string | null;
+  pendingOwnershipCommitItemId: string | null;
+
   toasts: ToastItem[];
 
   // Lifecycle & persistence
@@ -726,6 +751,25 @@ export interface EditorState {
   setReadOnlyMode: (value: boolean) => void;
   nudgeSelectedItem: (dxMm: number, dzMm: number) => void;
 
+  // Planned changes on to-buy items
+  startPickingPlannedChange: (toBuyItemId: string, kind: 'replaces' | 'moves') => void;
+  cancelPickingPlannedChange: () => void;
+  pickOwnedItemForPlannedChange: (ownedItemId: string) => void;
+  removePlannedReplace: (toBuyItemId: string, targetItemId: string) => void;
+  setPlannedReplaceFate: (toBuyItemId: string, targetItemId: string, fate: PlannedReplaceFate) => void;
+  startEditingPlannedMove: (toBuyItemId: string, movedItemId: string) => void;
+  updateEditingPlannedMove: (
+    patch: Partial<Pick<EditingPlannedMoveState, 'position' | 'rotationDeg' | 'elevationMm'>>,
+  ) => void;
+  commitEditingPlannedMove: () => void;
+  cancelEditingPlannedMove: () => void;
+  removePlannedMove: (toBuyItemId: string, targetItemId: string) => void;
+  setPlannedChangePreview: (itemId: string | null) => void;
+  requestMarkItemOwned: (itemId: string) => void;
+  confirmApplyPlannedChanges: (itemId: string) => void;
+  confirmKeepLayoutAsIs: (itemId: string) => void;
+  cancelOwnershipCommit: () => void;
+
   // Toasts
   pushToast: (tone: ToastItem['tone'], message: string) => void;
   dismissToast: (id: string) => void;
@@ -753,6 +797,7 @@ async function runAutosaveNow(getState: () => EditorState, setState: StoreSetSta
         s.project && s.project.id === saved.id
           ? { ...s.project, updatedAt: saved.updatedAt }
           : s.project,
+      plannedChangePreviewItemId: null,
       ...(gen === lastSaveGeneration && !saveQueuedAfterInFlight
         ? { saveState: 'saved', saveError: null }
         : {}),
@@ -943,6 +988,11 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   bomDrawerWidthPx: 340,
   readOnlyMode: false,
 
+  plannedChangePickMode: null,
+  editingPlannedMove: null,
+  plannedChangePreviewItemId: null,
+  pendingOwnershipCommitItemId: null,
+
   toasts: [],
 
   async loadProject(id: string) {
@@ -1037,6 +1087,10 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       measureHover: null,
       calibration: { active: false, p1Px: null, p2Px: null, autoDeskew: false },
       calibrationModalOpen: false,
+      plannedChangePickMode: null,
+      editingPlannedMove: null,
+      plannedChangePreviewItemId: null,
+      pendingOwnershipCommitItemId: null,
       cameraFitTick: get().cameraFitTick + 1,
     });
     if (get().catalogItems.length === 0) {
@@ -1090,6 +1144,10 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       measureHover: null,
       calibration: { active: false, p1Px: null, p2Px: null, autoDeskew: false },
       calibrationModalOpen: false,
+      plannedChangePickMode: null,
+      editingPlannedMove: null,
+      plannedChangePreviewItemId: null,
+      pendingOwnershipCommitItemId: null,
       cameraFitTick: get().cameraFitTick + 1,
     });
   },
@@ -1268,6 +1326,10 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       measureHover: null,
       calibrationModalOpen: false,
       calibration: { active: false, p1Px: null, p2Px: null, autoDeskew: false },
+      plannedChangePickMode: null,
+      editingPlannedMove: null,
+      plannedChangePreviewItemId: null,
+      pendingOwnershipCommitItemId: null,
     });
   },
 
@@ -1282,9 +1344,9 @@ export const useEditorStore = create<EditorState>((set, get) => ({
 
     if (pushHistory) {
       const nextPast = [...get().past, current].slice(-MAX_HISTORY_STEPS);
-      set({ project: next, past: nextPast, future: [] });
+      set({ project: next, past: nextPast, future: [], plannedChangePreviewItemId: null });
     } else {
-      set({ project: next });
+      set({ project: next, plannedChangePreviewItemId: null });
     }
     scheduleAutosave(get, set);
   },
@@ -1429,11 +1491,20 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   },
 
   setSelection(selection) {
-    set((s) => ({
-      selection,
-      hoveringSelectedObject: selection === null ? false : s.hoveringSelectedObject,
-      bomDrawerOpen: selection !== null ? false : s.bomDrawerOpen,
-    }));
+    set((s) => {
+      const keepsPreview =
+        selection?.kind === 'item' &&
+        s.plannedChangePreviewItemId !== null &&
+        selection.id === s.plannedChangePreviewItemId;
+      return {
+        selection,
+        hoveringSelectedObject: selection === null ? false : s.hoveringSelectedObject,
+        bomDrawerOpen: selection !== null ? false : s.bomDrawerOpen,
+        plannedChangePickMode: null,
+        editingPlannedMove: null,
+        plannedChangePreviewItemId: keepsPreview ? s.plannedChangePreviewItemId : null,
+      };
+    });
   },
 
   setFocusedRoomId(roomId) {
@@ -2743,11 +2814,13 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       get().mutateProject((p) =>
         updateActiveVariantInProject(p, (variant) => ({
           ...variant,
-          items: variant.items.map((item) =>
-            item.id === itemId
-              ? { ...item, ownership: 'owned' as ItemOwnership, visibleOnPlan: true, planGroup: undefined }
-              : item,
-          ),
+          items: variant.items.map((item) => {
+            if (item.id !== itemId) return item;
+            const { plannedChanges: _pc, planGroup: _pg, ...rest } = item;
+            void _pc;
+            void _pg;
+            return { ...rest, ownership: 'owned' as ItemOwnership, visibleOnPlan: true };
+          }),
         })),
       );
       get().pushToast('success', 'Marked item as Owned.');
@@ -3039,9 +3112,11 @@ export const useEditorStore = create<EditorState>((set, get) => ({
             return item;
           }
           const { priceCents: patchPrice, planGroup: patchGroup, ...restPatch } = patch;
+          const clearPlanned = restPatch.ownership === 'owned';
           return {
             ...item,
             ...restPatch,
+            ...(clearPlanned ? { plannedChanges: undefined } : {}),
             priceCents:
               patchPrice === null
                 ? undefined
@@ -3137,8 +3212,10 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     const activeVar = getActiveVariant(project);
     const source = activeVar.items.find((i) => i.id === itemId);
     if (!source) return;
+    const { plannedChanges: _pc, ...sourceWithoutPlanned } = source;
+    void _pc;
     const clone: PlacedItem = {
-      ...source,
+      ...sourceWithoutPlanned,
       id: makeId('item'),
       position: { x: source.position.x + 250, z: source.position.z + 250 },
       locked: false,
@@ -3163,12 +3240,25 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       }
     }
     get().mutateProject((p) =>
-      updateActiveVariantInProject(p, (variant) => ({
-        ...variant,
-        items: variant.items.filter((i) => i.id !== itemId),
-      })),
+      updateActiveVariantInProject(p, (variant) =>
+        removePlannedChangeReferences(
+          {
+            ...variant,
+            items: variant.items.filter((i) => i.id !== itemId),
+          },
+          itemId,
+        ),
+      ),
     );
-    set((s) => (s.selection?.kind === 'item' && s.selection.id === itemId ? { selection: null } : s));
+    set((s) => ({
+      ...(s.selection?.kind === 'item' && s.selection.id === itemId ? { selection: null } : {}),
+      ...(s.plannedChangePreviewItemId === itemId ? { plannedChangePreviewItemId: null } : {}),
+      ...(s.plannedChangePickMode?.toBuyItemId === itemId ? { plannedChangePickMode: null } : {}),
+      ...(s.editingPlannedMove &&
+      (s.editingPlannedMove.toBuyItemId === itemId || s.editingPlannedMove.movedItemId === itemId)
+        ? { editingPlannedMove: null }
+        : {}),
+    }));
   },
 
   switchVariant(variantId) {
@@ -3187,6 +3277,10 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   activeStackHostId: null,
   activeStackSelectedSurfaceId: null,
       selection: s.selection?.kind === 'item' ? null : s.selection,
+      plannedChangePickMode: null,
+      editingPlannedMove: null,
+      plannedChangePreviewItemId: null,
+      pendingOwnershipCommitItemId: null,
     }));
   },
 
@@ -3224,6 +3318,10 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   activeStackHostId: null,
   activeStackSelectedSurfaceId: null,
       selection: s.selection?.kind === 'item' ? null : s.selection,
+      plannedChangePickMode: null,
+      editingPlannedMove: null,
+      plannedChangePreviewItemId: null,
+      pendingOwnershipCommitItemId: null,
     }));
     get().pushToast('success', `Switched to "${trimmed}".`);
   },
@@ -3268,6 +3366,10 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   activeStackHostId: null,
   activeStackSelectedSurfaceId: null,
       selection: s.selection?.kind === 'item' ? null : s.selection,
+      plannedChangePickMode: null,
+      editingPlannedMove: null,
+      plannedChangePreviewItemId: null,
+      pendingOwnershipCommitItemId: null,
     }));
   },
 
@@ -4284,7 +4386,16 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   },
 
   nudgeSelectedItem(dxMm, dzMm) {
-    const { project, selection } = get();
+    const { project, selection, editingPlannedMove } = get();
+    if (editingPlannedMove) {
+      get().updateEditingPlannedMove({
+        position: {
+          x: Math.round(editingPlannedMove.position.x + dxMm),
+          z: Math.round(editingPlannedMove.position.z + dzMm),
+        },
+      });
+      return;
+    }
     if (!project || !selection) return;
     if (selection.kind === 'item') {
       const floor = getActiveFloorFromProject(project);
@@ -4328,6 +4439,317 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     }
   },
 
+  startPickingPlannedChange(toBuyItemId, kind) {
+    const { project, readOnlyMode } = get();
+    if (!project || readOnlyMode) return;
+    const item = getActiveVariant(project).items.find((i) => i.id === toBuyItemId);
+    if (!item || getPlacedItemOwnership(item) !== 'to_buy') return;
+    set({
+      plannedChangePickMode: { toBuyItemId, kind },
+      editingPlannedMove: null,
+      plannedChangePreviewItemId: null,
+      activeTool: 'select',
+      placingCatalogItemId: null,
+      placingPreview: null,
+    });
+  },
+
+  cancelPickingPlannedChange() {
+    set({ plannedChangePickMode: null });
+  },
+
+  pickOwnedItemForPlannedChange(ownedItemId) {
+    const { project, plannedChangePickMode } = get();
+    if (!project || !plannedChangePickMode) return;
+    const { toBuyItemId, kind } = plannedChangePickMode;
+    if (ownedItemId === toBuyItemId) return;
+    const variant = getActiveVariant(project);
+    const toBuy = variant.items.find((i) => i.id === toBuyItemId);
+    const target = variant.items.find((i) => i.id === ownedItemId);
+    if (!toBuy || getPlacedItemOwnership(toBuy) !== 'to_buy') return;
+    if (!target || getPlacedItemOwnership(target) !== 'owned') {
+      get().pushToast('warning', 'Pick an owned item on the plan.');
+      return;
+    }
+
+    if (kind === 'replaces') {
+      const existingReplaces = toBuy.plannedChanges?.replaces ?? [];
+      if (existingReplaces.some((r) => r.itemId === ownedItemId)) {
+        set({ plannedChangePickMode: null });
+        return;
+      }
+      if (existingReplaces.length >= 8) {
+        get().pushToast('warning', 'Maximum of 8 replaced items per purchase.');
+        set({ plannedChangePickMode: null });
+        return;
+      }
+      get().mutateProject((p) =>
+        updateActiveVariantInProject(p, (v) => ({
+          ...v,
+          items: v.items.map((it) => {
+            if (it.id !== toBuyItemId) return it;
+            const prev = it.plannedChanges;
+            const nextReplaces = [...(prev?.replaces ?? []), { itemId: ownedItemId, fate: 'store' as PlannedReplaceFate }];
+            const nextMoves = (prev?.moves ?? []).filter((m) => m.itemId !== ownedItemId);
+            return {
+              ...it,
+              plannedChanges: {
+                replaces: nextReplaces,
+                ...(nextMoves.length > 0 ? { moves: nextMoves } : {}),
+              },
+            };
+          }),
+        })),
+      );
+      set({ plannedChangePickMode: null });
+      return;
+    }
+
+    // kind === 'moves'
+    const existingMoves = toBuy.plannedChanges?.moves ?? [];
+    const existingMove = existingMoves.find((m) => m.itemId === ownedItemId);
+    if (!existingMove && existingMoves.length >= 8) {
+      get().pushToast('warning', 'Maximum of 8 moved items per purchase.');
+      set({ plannedChangePickMode: null });
+      return;
+    }
+    set({
+      plannedChangePickMode: null,
+      editingPlannedMove: {
+        toBuyItemId,
+        movedItemId: ownedItemId,
+        position: existingMove
+          ? { x: existingMove.position.x, z: existingMove.position.z }
+          : { x: target.position.x, z: target.position.z },
+        rotationDeg: existingMove ? existingMove.rotationDeg : target.rotationDeg,
+        elevationMm: existingMove?.elevationMm ?? target.elevationMm,
+      },
+    });
+  },
+
+  removePlannedReplace(toBuyItemId, targetItemId) {
+    get().mutateProject((p) =>
+      updateActiveVariantInProject(p, (v) => ({
+        ...v,
+        items: v.items.map((it) => {
+          if (it.id !== toBuyItemId || !it.plannedChanges) return it;
+          const nextReplaces = (it.plannedChanges.replaces ?? []).filter(
+            (r) => r.itemId !== targetItemId,
+          );
+          const nextMoves = it.plannedChanges.moves ?? [];
+          if (nextReplaces.length === 0 && nextMoves.length === 0) {
+            const { plannedChanges: _pc, ...rest } = it;
+            void _pc;
+            return rest;
+          }
+          return {
+            ...it,
+            plannedChanges: {
+              ...(nextReplaces.length > 0 ? { replaces: nextReplaces } : {}),
+              ...(nextMoves.length > 0 ? { moves: nextMoves } : {}),
+            },
+          };
+        }),
+      })),
+    );
+  },
+
+  setPlannedReplaceFate(toBuyItemId, targetItemId, fate) {
+    get().mutateProject((p) =>
+      updateActiveVariantInProject(p, (v) => ({
+        ...v,
+        items: v.items.map((it) => {
+          if (it.id !== toBuyItemId || !it.plannedChanges?.replaces) return it;
+          return {
+            ...it,
+            plannedChanges: {
+              ...it.plannedChanges,
+              replaces: it.plannedChanges.replaces.map((r) =>
+                r.itemId === targetItemId ? { ...r, fate } : r,
+              ),
+            },
+          };
+        }),
+      })),
+    );
+  },
+
+  startEditingPlannedMove(toBuyItemId, movedItemId) {
+    const { project, readOnlyMode } = get();
+    if (!project || readOnlyMode) return;
+    const variant = getActiveVariant(project);
+    const toBuy = variant.items.find((i) => i.id === toBuyItemId);
+    const target = variant.items.find((i) => i.id === movedItemId);
+    if (!toBuy || !target) return;
+    const existing = toBuy.plannedChanges?.moves?.find((m) => m.itemId === movedItemId);
+    set({
+      plannedChangePickMode: null,
+      plannedChangePreviewItemId: null,
+      editingPlannedMove: {
+        toBuyItemId,
+        movedItemId,
+        position: existing
+          ? { x: existing.position.x, z: existing.position.z }
+          : { x: target.position.x, z: target.position.z },
+        rotationDeg: existing ? existing.rotationDeg : target.rotationDeg,
+        elevationMm: existing?.elevationMm ?? target.elevationMm,
+      },
+    });
+  },
+
+  updateEditingPlannedMove(patch) {
+    set((s) => {
+      if (!s.editingPlannedMove) return s;
+      return {
+        editingPlannedMove: {
+          ...s.editingPlannedMove,
+          ...(patch.position
+            ? { position: { x: Math.round(patch.position.x), z: Math.round(patch.position.z) } }
+            : {}),
+          ...(patch.rotationDeg !== undefined
+            ? { rotationDeg: normalizeAngleDeg(patch.rotationDeg) }
+            : {}),
+          ...(patch.elevationMm !== undefined
+            ? { elevationMm: Math.max(0, Math.round(patch.elevationMm)) }
+            : {}),
+        },
+      };
+    });
+  },
+
+  commitEditingPlannedMove() {
+    const { editingPlannedMove } = get();
+    if (!editingPlannedMove) return;
+    const { toBuyItemId, movedItemId, position, rotationDeg, elevationMm } = editingPlannedMove;
+    get().mutateProject((p) =>
+      updateActiveVariantInProject(p, (v) => ({
+        ...v,
+        items: v.items.map((it) => {
+          if (it.id !== toBuyItemId) return it;
+          const prev = it.plannedChanges;
+          const nextReplaces = (prev?.replaces ?? []).filter((r) => r.itemId !== movedItemId);
+          const filteredMoves = (prev?.moves ?? []).filter((m) => m.itemId !== movedItemId);
+          const nextMoves = [
+            ...filteredMoves,
+            {
+              itemId: movedItemId,
+              position: { x: Math.round(position.x), z: Math.round(position.z) },
+              rotationDeg: normalizeAngleDeg(rotationDeg),
+              elevationMm: Math.max(0, Math.round(elevationMm)),
+            },
+          ];
+          return {
+            ...it,
+            plannedChanges: {
+              ...(nextReplaces.length > 0 ? { replaces: nextReplaces } : {}),
+              moves: nextMoves,
+            },
+          };
+        }),
+      })),
+    );
+    set({ editingPlannedMove: null });
+  },
+
+  cancelEditingPlannedMove() {
+    set({ editingPlannedMove: null });
+  },
+
+  removePlannedMove(toBuyItemId, targetItemId) {
+    get().mutateProject((p) =>
+      updateActiveVariantInProject(p, (v) => ({
+        ...v,
+        items: v.items.map((it) => {
+          if (it.id !== toBuyItemId || !it.plannedChanges) return it;
+          const nextReplaces = it.plannedChanges.replaces ?? [];
+          const nextMoves = (it.plannedChanges.moves ?? []).filter(
+            (m) => m.itemId !== targetItemId,
+          );
+          if (nextReplaces.length === 0 && nextMoves.length === 0) {
+            const { plannedChanges: _pc, ...rest } = it;
+            void _pc;
+            return rest;
+          }
+          return {
+            ...it,
+            plannedChanges: {
+              ...(nextReplaces.length > 0 ? { replaces: nextReplaces } : {}),
+              ...(nextMoves.length > 0 ? { moves: nextMoves } : {}),
+            },
+          };
+        }),
+      })),
+    );
+    set((s) =>
+      s.editingPlannedMove?.toBuyItemId === toBuyItemId &&
+      s.editingPlannedMove?.movedItemId === targetItemId
+        ? { editingPlannedMove: null }
+        : s,
+    );
+  },
+
+  setPlannedChangePreview(itemId) {
+    if (itemId === null) {
+      set({ plannedChangePreviewItemId: null });
+      return;
+    }
+    const { project } = get();
+    if (!project) return;
+    const item = getActiveVariant(project).items.find((i) => i.id === itemId);
+    if (!item || getPlacedItemOwnership(item) !== 'to_buy' || !hasPlannedChanges(item)) {
+      set({ plannedChangePreviewItemId: null });
+      return;
+    }
+    set({
+      plannedChangePreviewItemId: itemId,
+      plannedChangePickMode: null,
+      editingPlannedMove: null,
+    });
+  },
+
+  requestMarkItemOwned(itemId) {
+    const { project, readOnlyMode } = get();
+    if (!project || readOnlyMode) return;
+    const variant = getActiveVariant(project);
+    const item = variant.items.find((i) => i.id === itemId);
+    if (!item) return;
+    const resolved = getPlannedChangesFor(variant, itemId);
+    if (resolved.replaces.length > 0 || resolved.moves.length > 0) {
+      set({ pendingOwnershipCommitItemId: itemId });
+      return;
+    }
+    get().markPlannedItemOwned(itemId, 'placed');
+  },
+
+  confirmApplyPlannedChanges(itemId) {
+    const { project, readOnlyMode } = get();
+    if (!project || readOnlyMode) return;
+    get().mutateProject((p) =>
+      updateActiveVariantInProject(p, (variant) => commitPlannedChanges(variant, itemId)),
+    );
+    set({
+      pendingOwnershipCommitItemId: null,
+      plannedChangePreviewItemId: null,
+      plannedChangePickMode: null,
+      editingPlannedMove: null,
+    });
+    get().pushToast('success', 'Applied planned changes and marked item as Owned.');
+  },
+
+  confirmKeepLayoutAsIs(itemId) {
+    get().markPlannedItemOwned(itemId, 'placed');
+    set({
+      pendingOwnershipCommitItemId: null,
+      plannedChangePreviewItemId: null,
+      plannedChangePickMode: null,
+      editingPlannedMove: null,
+    });
+  },
+
+  cancelOwnershipCommit() {
+    set({ pendingOwnershipCommitItemId: null });
+  },
+
   pushToast(tone, message) {
     const id = makeId('toast');
     set((s) => ({
@@ -4346,6 +4768,20 @@ export const useEditorStore = create<EditorState>((set, get) => ({
 // Helper exports for UI components
 export function useActiveFloor(): Floor | null {
   return useEditorStore((s) => (s.project ? getActiveFloorFromProject(s.project) : null));
+}
+
+export function getEffectiveFloorPlacedItems(
+  project: Project,
+  floorId: string,
+  previewItemId: string | null,
+): PlacedItem[] {
+  if (!previewItemId) {
+    return getFloorPlacedItems(project, floorId);
+  }
+  const variant = getActiveVariant(project);
+  return applyPlannedChangesPreview(variant.items, previewItemId).filter(
+    (item) => item.floorId === floorId && item.visibleOnPlan !== false,
+  );
 }
 
 export function getWallDirectionUnit(wall: Wall) {

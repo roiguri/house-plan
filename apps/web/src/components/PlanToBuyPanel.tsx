@@ -13,11 +13,14 @@ import {
   Trash2,
 } from 'lucide-react';
 import {
+  PLANNED_REPLACE_FATE_LABELS,
+  describePlannedMoveDelta,
   ensureProjectVariants,
   formatLength,
   formatPriceCents,
   getActiveVariant,
   getCatalogItemOwnership,
+  getPlannedChangesFor,
   getVariantPlanToBuyEntries,
   type CurrencyCode,
   type VariantPlanEntry,
@@ -60,6 +63,7 @@ export function PlanToBuyPanel({
   const updatePlannedItem = useEditorStore((s) => s.updatePlannedItem);
   const updatePlacedItem = useEditorStore((s) => s.updatePlacedItem);
   const markPlannedItemOwned = useEditorStore((s) => s.markPlannedItemOwned);
+  const requestMarkItemOwned = useEditorStore((s) => s.requestMarkItemOwned);
   const togglePlanItemVisibility = useEditorStore((s) => s.togglePlanItemVisibility);
   const soloPlanItem = useEditorStore((s) => s.soloPlanItem);
   const setAllPlanItemsVisibility = useEditorStore((s) => s.setAllPlanItemsVisibility);
@@ -170,6 +174,34 @@ export function PlanToBuyPanel({
       })
       .slice(0, 12);
   }, [catalogItems, quickAddQuery]);
+
+  const plannedChangesById = useMemo(() => {
+    const map = new Map<string, ReturnType<typeof getPlannedChangesFor>>();
+    if (!activeVariant) return map;
+    for (const entry of entries) {
+      if (entry.kind !== 'placed') continue;
+      const resolved = getPlannedChangesFor(activeVariant, entry.id);
+      if (resolved.replaces.length > 0 || resolved.moves.length > 0) {
+        map.set(entry.id, resolved);
+      }
+    }
+    return map;
+  }, [activeVariant, entries]);
+
+  const whenItArrives = useMemo(() => {
+    const list: Array<{
+      entry: VariantPlanEntry;
+      changes: ReturnType<typeof getPlannedChangesFor>;
+    }> = [];
+    for (const entry of entries) {
+      if (entry.kind !== 'placed') continue;
+      const changes = plannedChangesById.get(entry.id);
+      if (changes && (changes.replaces.length > 0 || changes.moves.length > 0)) {
+        list.push({ entry, changes });
+      }
+    }
+    return list;
+  }, [entries, plannedChangesById]);
 
   if (!normalized || !activeVariant) {
     return null;
@@ -451,6 +483,37 @@ export function PlanToBuyPanel({
                               )}
                             </div>
 
+                            {/* Planned changes suffix */}
+                            {(() => {
+                              const ch = isPlaced ? plannedChangesById.get(entry.id) : undefined;
+                              if (!ch) return null;
+                              const parts: string[] = [];
+                              if (ch.replaces.length > 0) {
+                                parts.push(`replaces ${ch.replaces.map((r) => r.item.name).join(', ')}`);
+                              }
+                              if (ch.moves.length > 0) {
+                                parts.push(`moves ${ch.moves.map((m) => m.item.name).join(', ')}`);
+                              }
+                              return (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    if (isPlaced && entry.floorId) {
+                                      if (!isVisible) {
+                                        togglePlanItemVisibility(entry.id);
+                                      }
+                                      setActiveFloor(entry.floorId);
+                                      setSelection({ kind: 'item', id: entry.id });
+                                      onSelectEntry?.();
+                                    }
+                                  }}
+                                  className="mt-0.5 block max-w-full truncate text-left text-[10.5px] font-medium text-[#2F5FD0] hover:underline"
+                                >
+                                  → {parts.join(' · ')}
+                                </button>
+                              );
+                            })()}
+
                             {/* Action Buttons */}
                             <div className="mt-1.5 flex flex-wrap items-center gap-1">
                               {isPlaced ? (
@@ -537,7 +600,13 @@ export function PlanToBuyPanel({
                                   <button
                                     type="button"
                                     title="Mark as Owned"
-                                    onClick={() => markPlannedItemOwned(entry.id, entry.kind)}
+                                    onClick={() => {
+                                      if (entry.kind === 'placed') {
+                                        requestMarkItemOwned(entry.id);
+                                      } else {
+                                        markPlannedItemOwned(entry.id, 'unplaced');
+                                      }
+                                    }}
                                     className="ml-auto flex items-center gap-0.5 rounded border border-[#1E7F5C]/30 bg-[#1E7F5C]/8 px-1.5 py-0.5 text-[10.5px] font-medium text-[#1E7F5C] hover:bg-[#1E7F5C]/15"
                                   >
                                     <Check className="h-3 w-3" />
@@ -589,6 +658,56 @@ export function PlanToBuyPanel({
               </div>
             );
           })}
+
+          {/* When it arrives summary */}
+          {whenItArrives.length > 0 && (
+            <div className="overflow-hidden rounded-lg border border-[#E5E2DC] bg-white">
+              <div className="border-b border-[#EFECE6] bg-[#FAF9F6] px-2.5 py-1.5 text-[10.5px] font-semibold tracking-wider text-[#57534E] uppercase">
+                When it arrives
+              </div>
+              <div className="divide-y divide-[#F2EFE9] p-2 space-y-2">
+                {whenItArrives.map(({ entry, changes }) => (
+                  <div key={`arrives-${entry.id}`} className="pt-1.5 first:pt-0">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (entry.floorId) {
+                          if (!entry.visibleOnPlan) {
+                            togglePlanItemVisibility(entry.id);
+                          }
+                          setActiveFloor(entry.floorId);
+                          setSelection({ kind: 'item', id: entry.id });
+                          onSelectEntry?.();
+                        }
+                      }}
+                      className="text-left text-[11.5px] font-semibold text-[#18181B] hover:text-[#2F5FD0]"
+                    >
+                      {entry.name}
+                    </button>
+                    <ul className="mt-0.5 space-y-0.5 pl-2.5 text-[11px] text-[#57534E]">
+                      {changes.replaces.map((rep) => (
+                        <li key={`arr-rep-${rep.itemId}`}>
+                          {rep.item.name} — {PLANNED_REPLACE_FATE_LABELS[rep.fate ?? 'store'].toLowerCase()}
+                        </li>
+                      ))}
+                      {changes.moves.map((mv) => (
+                        <li key={`arr-mv-${mv.itemId}`} className="font-mono-num">
+                          {mv.item.name} —{' '}
+                          {describePlannedMoveDelta(
+                            mv.item.position,
+                            mv.position,
+                            mv.item.rotationDeg,
+                            mv.rotationDeg,
+                            normalized.unitSystem,
+                          )}
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
         </div>
       )}
     </div>

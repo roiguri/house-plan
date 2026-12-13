@@ -238,28 +238,40 @@ describe('useEditorStore planned changes', () => {
     expect(origHamper.plannedChanges).toBeUndefined();
   });
 
-  it('hides replaced item whenever its to-buy item is presented on the plan, and restores it when hidden', () => {
+  it('hides replaced item and shifts moved item away from its original spot whenever to-buy is presented, restoring both when hidden', () => {
     const project = makeBedroomProject();
     useEditorStore.getState().openLoadedProject(project);
     useEditorStore.getState().setSelection({ kind: 'item', id: 'item-c8f71e51' });
 
     useEditorStore.getState().startPickingPlannedChange('item-c8f71e51', 'replaces');
     useEditorStore.getState().pickOwnedItemForPlannedChange('item-c25cf068');
+    useEditorStore.getState().startPickingPlannedChange('item-c8f71e51', 'moves');
+    useEditorStore.getState().pickOwnedItemForPlannedChange('item-8cf16d32');
+    useEditorStore.getState().updateEditingPlannedMove({ position: { x: -1400, z: 500 } });
+    useEditorStore.getState().commitEditingPlannedMove();
 
     const proj1 = useEditorStore.getState().project!;
     const floorId = proj1.floors[0]!.id;
 
-    // Hamper is visibleOnPlan === true -> KLUNKA bag must not appear even with preview off
+    // Hamper is visibleOnPlan === true -> KLUNKA bag hidden, mirror at planned spot (not original)
     const visibleItems = getEffectiveFloorPlacedItems(proj1, floorId, null);
     expect(visibleItems.find((i) => i.id === 'item-c8f71e51')).toBeDefined();
     expect(visibleItems.find((i) => i.id === 'item-c25cf068')).toBeUndefined();
+    expect(visibleItems.find((i) => i.id === 'item-8cf16d32')?.position).toEqual({
+      x: -1400,
+      z: 500,
+    });
 
-    // Hide the hamper -> KLUNKA bag reappears
+    // Hide the hamper -> KLUNKA bag reappears and mirror returns to original spot
     useEditorStore.getState().togglePlanItemVisibility('item-c8f71e51');
     const proj2 = useEditorStore.getState().project!;
     const itemsWhenHidden = getEffectiveFloorPlacedItems(proj2, floorId, null);
     expect(itemsWhenHidden.find((i) => i.id === 'item-c8f71e51')).toBeUndefined();
     expect(itemsWhenHidden.find((i) => i.id === 'item-c25cf068')).toBeDefined();
+    expect(itemsWhenHidden.find((i) => i.id === 'item-8cf16d32')?.position).toEqual({
+      x: -1400,
+      z: 900,
+    });
   });
 
   it('allows moving a locked owned item only during to-buy move edit and on apply', () => {

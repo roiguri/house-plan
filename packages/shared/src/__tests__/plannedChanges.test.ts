@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   applyPlannedChangesPreview,
+  applyVisibleToBuyPlannedChanges,
   commitPlannedChanges,
   describePlannedMoveDelta,
   getItemsReferencing,
@@ -264,5 +265,38 @@ describe('plannedChanges shared helpers', () => {
 
     const hamperHidden = { ...hamperVisible, visibleOnPlan: false };
     expect(getReplacedByVisibleToBuyIds([bag, hamperHidden]).has('item-bag')).toBe(false);
+  });
+
+  it('applyVisibleToBuyPlannedChanges hides replaced items and shifts moved items when to-buy is visible', () => {
+    const bag = makeItem({ id: 'item-bag', name: 'KLUNKA bag', ownership: 'owned' });
+    const mirror = makeItem({
+      id: 'item-mirror',
+      name: 'Leaning mirror',
+      ownership: 'owned',
+      position: { x: 800, z: 1000 },
+    });
+    const hamperVisible = makeItem({
+      id: 'item-hamper',
+      name: 'Twin hamper',
+      ownership: 'to_buy',
+      visibleOnPlan: true,
+      plannedChanges: {
+        replaces: [{ itemId: 'item-bag', fate: 'store' }],
+        moves: [{ itemId: 'item-mirror', position: { x: 800, z: 600 }, rotationDeg: 90 }],
+      },
+    });
+
+    const shown = applyVisibleToBuyPlannedChanges([bag, mirror, hamperVisible]);
+    expect(shown.find((i) => i.id === 'item-bag')).toBeUndefined();
+    expect(shown.find((i) => i.id === 'item-mirror')?.position).toEqual({ x: 800, z: 600 });
+    expect(shown.find((i) => i.id === 'item-mirror')?.rotationDeg).toBe(90);
+
+    const hidden = applyVisibleToBuyPlannedChanges([
+      bag,
+      mirror,
+      { ...hamperVisible, visibleOnPlan: false },
+    ]);
+    expect(hidden.find((i) => i.id === 'item-bag')).toBeDefined();
+    expect(hidden.find((i) => i.id === 'item-mirror')?.position).toEqual({ x: 800, z: 1000 });
   });
 });

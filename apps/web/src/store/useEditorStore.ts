@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import {
   applyPlannedChangesPreview,
+  applyVisibleToBuyPlannedChanges,
   commitPlannedChanges,
   computeBlueprintCalibration,
   convertPlacedToPlannedItem,
@@ -15,7 +16,6 @@ import {
   getFloorPlacedItems,
   getPlacedItemOwnership,
   getPlannedChangesFor,
-  getReplacedByVisibleToBuyIds,
   hasPlannedChanges,
   normalizeAngleDeg,
   removePlannedChangeReferences,
@@ -4778,18 +4778,12 @@ export function getEffectiveFloorPlacedItems(
 ): PlacedItem[] {
   const variant = getActiveVariant(project);
   if (previewItemId) {
-    const previewed = applyPlannedChangesPreview(variant.items, previewItemId);
-    const hiddenByOtherVisible = getReplacedByVisibleToBuyIds(previewed);
-    return previewed.filter(
-      (item) =>
-        item.floorId === floorId &&
-        item.visibleOnPlan !== false &&
-        !hiddenByOtherVisible.has(item.id),
+    return applyPlannedChangesPreview(variant.items, previewItemId).filter(
+      (item) => item.floorId === floorId && item.visibleOnPlan !== false,
     );
   }
-  const replacedByVisible = getReplacedByVisibleToBuyIds(variant.items);
-  return getFloorPlacedItems(project, floorId).filter(
-    (item) => !replacedByVisible.has(item.id),
+  return applyVisibleToBuyPlannedChanges(variant.items).filter(
+    (item) => item.floorId === floorId && item.visibleOnPlan !== false,
   );
 }
 

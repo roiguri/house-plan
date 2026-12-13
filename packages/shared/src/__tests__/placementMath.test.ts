@@ -2,11 +2,13 @@ import { describe, expect, it } from 'vitest';
 import {
   CatalogItemSchema,
   CreateCatalogItemInputSchema,
+  FLOOR_STACK_HOST_ID,
   applyDistanceCalloutEdit,
   compute3DMeasure,
   computeItemDistanceCallouts,
   createPlacedItemFromCatalog,
   getItemFootprint2D,
+  resolveStackSurfaces,
   snapAngleDeg,
   snapItemOnHostWall,
   snapPlacedItem,
@@ -322,7 +324,8 @@ describe('placementMath — rotation, wall snap, stacking, distance callouts & 3
         x: 2000,
         z: 500,
       }),
-      name: 'Golden Pothos',
+      name: 'Hanging Box',
+      category: 'storage' as const,
       heightMm: 260,
       hangBelowMm: 180,
       elevationMm: pothosSnap.elevationMm,
@@ -664,5 +667,99 @@ describe('placementMath — rotation, wall snap, stacking, distance callouts & 3
     expect(hangCandSnap.snappedTo).toBe('stack');
     expect(hangCandSnap.hostSurfaceId).toBe('mid');
     expect(hangCandSnap.elevationMm).toBe(1300);
+  });
+
+  it('offers Floor plus host top in stackOptions for floor items and respects category defaults in resolveStackSurfaces', () => {
+    const tableHost = createPlacedItemFromCatalog(getCatalog('cat-oak-coffee-table'), 'tbl-1', 'f1', {
+      x: 2000,
+      z: 2000,
+    });
+    // Single host + floor item -> switcher offers [host top, Floor]
+    const snapTop = snapPlacedItem(
+      {
+        position: { x: 2000, z: 2000 },
+        elevationMm: 0,
+        rotationDeg: 0,
+        widthMm: 450,
+        depthMm: 400,
+        heightMm: 500,
+        mountType: 'floor',
+      },
+      [northWall, westWall],
+      [tableHost],
+      { gridStepMm: 50, stackSurfaceIndex: 0 },
+    );
+    expect(snapTop.snappedTo).toBe('stack');
+    expect(snapTop.elevationMm).toBe(tableHost.heightMm);
+    expect(snapTop.stackOptions).toHaveLength(2);
+    expect(snapTop.stackOptions?.[1]).toMatchObject({
+      hostItemId: FLOOR_STACK_HOST_ID,
+      label: 'Floor',
+      heightMm: 0,
+    });
+
+    // Cycling to index 1 picks Floor (elevation 0, no hostItemId)
+    const snapFloor = snapPlacedItem(
+      {
+        position: { x: 2000, z: 2000 },
+        elevationMm: 0,
+        rotationDeg: 0,
+        widthMm: 450,
+        depthMm: 400,
+        heightMm: 500,
+        mountType: 'floor',
+      },
+      [northWall, westWall],
+      [tableHost],
+      { gridStepMm: 50, stackSurfaceIndex: 1 },
+    );
+    expect(snapFloor.snappedTo).toBe('stack');
+    expect(snapFloor.elevationMm).toBe(0);
+    expect(snapFloor.hostItemId).toBeUndefined();
+    expect(snapFloor.stackOptions).toHaveLength(2);
+
+    // resolveStackSurfaces category defaults
+    expect(
+      resolveStackSurfaces({
+        category: 'decor',
+        widthMm: 500,
+        depthMm: 400,
+        heightMm: 1600,
+        mountType: 'floor',
+        recipe: 'mirror',
+      }),
+    ).toEqual([]);
+    expect(
+      resolveStackSurfaces({
+        category: 'plants',
+        widthMm: 400,
+        depthMm: 400,
+        heightMm: 900,
+        mountType: 'floor',
+        recipe: 'plant',
+      }),
+    ).toEqual([]);
+    expect(
+      resolveStackSurfaces({
+        category: 'tables',
+        widthMm: 1200,
+        depthMm: 600,
+        heightMm: 750,
+        mountType: 'floor',
+        recipe: 'dining_table',
+      }),
+    ).toHaveLength(1);
+    // Explicit stackSurfaces always wins
+    expect(
+      resolveStackSurfaces({
+        category: 'decor',
+        widthMm: 500,
+        depthMm: 400,
+        heightMm: 800,
+        mountType: 'floor',
+        recipe: 'generic_box',
+        stackSurfaces: [{ id: 's1', heightMm: 800, rect: { cxMm: 0, czMm: 0, widthMm: 500, depthMm: 400 } }],
+      }),
+    ).toHaveLength(1);
   });
 });

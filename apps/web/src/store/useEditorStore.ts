@@ -148,6 +148,8 @@ export type PlacedItemPatch = Partial<
 > & {
   priceCents?: number | null;
   planGroup?: string | null;
+  hostItemId?: string | null;
+  hostSurfaceId?: string | null;
 };
 
 export interface PlannedItemPatch {
@@ -3085,9 +3087,17 @@ export const useEditorStore = create<EditorState>((set, get) => ({
 
     if (isInteractiveOnlyPatch && get().readOnlyMode) {
       // Allow interactive lamp switching/dimming and item open/close during Mobile View-Only tours
-      const { priceCents: _p, planGroup: _g, ...safePatch } = patch;
+      const {
+        priceCents: _p,
+        planGroup: _g,
+        hostItemId: _h,
+        hostSurfaceId: _hs,
+        ...safePatch
+      } = patch;
       void _p;
       void _g;
+      void _h;
+      void _hs;
       set((s) => {
         if (!s.project) return s;
         return {
@@ -3112,12 +3122,24 @@ export const useEditorStore = create<EditorState>((set, get) => ({
             blockedLocked = true;
             return item;
           }
-          const { priceCents: patchPrice, planGroup: patchGroup, ...restPatch } = patch;
+          const {
+            priceCents: patchPrice,
+            planGroup: patchGroup,
+            hostItemId: patchHostItemId,
+            hostSurfaceId: patchHostSurfaceId,
+            ...restPatch
+          } = patch;
           const clearPlanned = restPatch.ownership === 'owned';
           return {
             ...item,
             ...restPatch,
             ...(clearPlanned ? { plannedChanges: undefined } : {}),
+            ...(patchHostItemId !== undefined
+              ? { hostItemId: patchHostItemId ?? undefined }
+              : {}),
+            ...(patchHostSurfaceId !== undefined
+              ? { hostSurfaceId: patchHostSurfaceId ?? undefined }
+              : {}),
             priceCents:
               patchPrice === null
                 ? undefined

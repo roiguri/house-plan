@@ -914,31 +914,34 @@ export function Mobile3DViewer({ projectId, onBack, onOpenSnap }: Mobile3DViewer
         {cameraMode === 'walk' && !catalogOpen && <MobileWalkJoystick />}
 
         {/* Mobile Stack Surface Stepper ("Shelf ▲▼") when multiple surfaces fit under drag/place */}
-        {activeStackOptions.length > 1 && (
-          <div className="pointer-events-auto absolute top-14 left-1/2 z-30 flex -translate-x-1/2 items-center gap-1 rounded-full border border-[#1E7F5C]/40 bg-[#FFFFFF]/95 px-2.5 py-1 shadow-md backdrop-blur-xs">
-            <span className="text-[11px] font-semibold text-[#1E7F5C]">
-              Shelf:{' '}
-              {activeStackOptions[activeStackSurfaceIndex % activeStackOptions.length]?.label ||
-                `${(activeStackSurfaceIndex % activeStackOptions.length) + 1}/${activeStackOptions.length}`}
-            </span>
-            <button
-              type="button"
-              aria-label="Higher shelf"
-              onClick={() => stepStackSurfaceIndex(-1)}
-              className="rounded-full border border-[#E5E2DC] bg-[#F7F6F3] px-1.5 py-0.5 text-[10px] font-bold text-[#18181B] active:bg-[#EDF2FA]"
-            >
-              ▲
-            </button>
-            <button
-              type="button"
-              aria-label="Lower shelf"
-              onClick={() => stepStackSurfaceIndex(1)}
-              className="rounded-full border border-[#E5E2DC] bg-[#F7F6F3] px-1.5 py-0.5 text-[10px] font-bold text-[#18181B] active:bg-[#EDF2FA]"
-            >
-              ▼
-            </button>
-          </div>
-        )}
+        {activeStackOptions.length > 1 && (() => {
+          const len = activeStackOptions.length;
+          const idx = ((activeStackSurfaceIndex % len) + len) % len;
+          const activeOpt = activeStackOptions[idx];
+          return (
+            <div className="pointer-events-auto absolute top-14 left-1/2 z-30 flex -translate-x-1/2 items-center gap-1 rounded-full border border-[#1E7F5C]/40 bg-[#FFFFFF]/95 px-2.5 py-1 shadow-md backdrop-blur-xs">
+              <span className="text-[11px] font-semibold text-[#1E7F5C]">
+                Shelf: {activeOpt?.label || `${idx + 1}/${len}`}
+              </span>
+              <button
+                type="button"
+                aria-label="Higher shelf"
+                onClick={() => stepStackSurfaceIndex(-1)}
+                className="rounded-full border border-[#E5E2DC] bg-[#F7F6F3] px-1.5 py-0.5 text-[10px] font-bold text-[#18181B] active:bg-[#EDF2FA]"
+              >
+                ▲
+              </button>
+              <button
+                type="button"
+                aria-label="Lower shelf"
+                onClick={() => stepStackSurfaceIndex(1)}
+                className="rounded-full border border-[#E5E2DC] bg-[#F7F6F3] px-1.5 py-0.5 text-[10px] font-bold text-[#18181B] active:bg-[#EDF2FA]"
+              >
+                ▼
+              </button>
+            </div>
+          );
+        })()}
 
         {/* Mobile Selection / Edit Bottom Sheet (Draggable Peek ↔ Expanded + frosted glass) */}
         <MobileBottomSheet
@@ -1386,6 +1389,61 @@ export function Mobile3DViewer({ projectId, onBack, onOpenSnap }: Mobile3DViewer
                         <span className="font-mono text-[10.5px] font-medium tabular-nums text-[#57534E]">
                           Bottom at <strong className="text-[#18181B]">{formatLength(selectedItem.elevationMm, unit)}</strong>
                         </span>
+                      </div>
+                    )}
+
+                    {!selectedItem.locked && selectedItem.mountType === 'floor' && (
+                      <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-[#F7F6F3] px-2.5 py-1.5">
+                        <span className="font-mono text-[10.5px] font-medium tabular-nums text-[#57534E]">
+                          Height: <strong className="text-[#18181B]">{formatLength(selectedItem.elevationMm, unit)}</strong>
+                        </span>
+                        <div className="flex items-center gap-1">
+                          {selectedItem.elevationMm > 0 && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                updatePlacedItem(selectedItem.id, {
+                                  elevationMm: 0,
+                                  hostItemId: null,
+                                  hostSurfaceId: null,
+                                })
+                              }
+                              className="rounded-md border border-[#1E7F5C]/35 bg-[#E7F5EE] px-2 py-1 text-[10.5px] font-semibold text-[#1E7F5C]"
+                            >
+                              Put on floor
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const nextElev = Math.max(0, selectedItem.elevationMm - 50);
+                              updatePlacedItem(selectedItem.id, {
+                                elevationMm: nextElev,
+                                ...(nextElev === 0 ? { hostItemId: null, hostSurfaceId: null } : {}),
+                              });
+                            }}
+                            aria-label="Lower 5 cm"
+                            className="rounded-md border border-[#E5E2DC] bg-white px-2 py-1 text-[10.5px] font-semibold text-[#18181B]"
+                          >
+                            ↓ 5cm
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const maxElev = Math.max(
+                                0,
+                                (activeFloor?.ceilingHeightMm ?? 2700) - selectedItem.heightMm,
+                              );
+                              updatePlacedItem(selectedItem.id, {
+                                elevationMm: Math.min(maxElev, selectedItem.elevationMm + 50),
+                              });
+                            }}
+                            aria-label="Raise 5 cm"
+                            className="rounded-md border border-[#E5E2DC] bg-white px-2 py-1 text-[10.5px] font-semibold text-[#18181B]"
+                          >
+                            ↑ 5cm
+                          </button>
+                        </div>
                       </div>
                     )}
 

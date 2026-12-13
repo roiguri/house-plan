@@ -3,11 +3,15 @@ import {
   applyPlannedChangesPreview,
   applyVisibleToBuyPlannedChanges,
   commitPlannedChanges,
+  createDefaultFloor,
   describePlannedMoveDelta,
+  evaluateFloorClearances,
   getItemsReferencing,
   getPlannedChangesFor,
   getReplacedByVisibleToBuyIds,
+  getSnapItemsForItem,
   removePlannedChangeReferences,
+  snapPlacedItem,
   validatePlannedChanges,
   type LayoutVariant,
   type PlacedItem,
@@ -298,5 +302,74 @@ describe('plannedChanges shared helpers', () => {
     ]);
     expect(hidden.find((i) => i.id === 'item-bag')).toBeDefined();
     expect(hidden.find((i) => i.id === 'item-mirror')?.position).toEqual({ x: 800, z: 1000 });
+  });
+
+  it('to-buy item replacing a 600 mm tall owned item lands on floor (height 0) with no stack option and no overlap warning', () => {
+    const floor = createDefaultFloor('floor-0', 0, 'Ground');
+    const ownedBox = makeItem({
+      id: 'item-owned-600',
+      name: 'Owned 600mm hamper',
+      category: 'storage',
+      ownership: 'owned',
+      position: { x: 2000, z: 2000 },
+      widthMm: 600,
+      depthMm: 450,
+      heightMm: 600,
+    });
+    const toBuyWithReplace = makeItem({
+      id: 'item-new-hamper',
+      name: 'New hamper',
+      category: 'storage',
+      ownership: 'to_buy',
+      position: { x: 2000, z: 2000 },
+      widthMm: 500,
+      depthMm: 400,
+      heightMm: 650,
+      plannedChanges: {
+        replaces: [{ itemId: 'item-owned-600', fate: 'store' }],
+      },
+    });
+
+    // With plannedChanges: uses after-buying list -> lands at height 0, no stack option, no overlap
+    const afterBuyingItems = getSnapItemsForItem([ownedBox, toBuyWithReplace], toBuyWithReplace.id, 'floor-0');
+    const snapWith = snapPlacedItem(
+      {
+        id: toBuyWithReplace.id,
+        position: { x: 2000, z: 2000 },
+        elevationMm: 0,
+        rotationDeg: 0,
+        widthMm: toBuyWithReplace.widthMm,
+        depthMm: toBuyWithReplace.depthMm,
+        heightMm: toBuyWithReplace.heightMm,
+        mountType: 'floor',
+      },
+      floor.walls,
+      afterBuyingItems,
+      { gridStepMm: 50 },
+    );
+    expect(snapWith.elevationMm).toBe(0);
+    expect(snapWith.stackOptions).toBeUndefined();
+    expect(evaluateFloorClearances(floor, afterBuyingItems)).toHaveLength(0);
+
+    // Same item WITHOUT plannedChanges stacks on the 600mm owned box as today
+    const toBuyPlain: PlacedItem = { ...toBuyWithReplace, plannedChanges: undefined };
+    const plainItems = getSnapItemsForItem([ownedBox, toBuyPlain], toBuyPlain.id, 'floor-0');
+    const snapWithout = snapPlacedItem(
+      {
+        id: toBuyPlain.id,
+        position: { x: 2000, z: 2000 },
+        elevationMm: 0,
+        rotationDeg: 0,
+        widthMm: toBuyPlain.widthMm,
+        depthMm: toBuyPlain.depthMm,
+        heightMm: toBuyPlain.heightMm,
+        mountType: 'floor',
+      },
+      floor.walls,
+      plainItems,
+      { gridStepMm: 50 },
+    );
+    expect(snapWithout.snappedTo).toBe('stack');
+    expect(snapWithout.elevationMm).toBe(600);
   });
 });

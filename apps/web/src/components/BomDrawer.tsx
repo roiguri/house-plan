@@ -11,11 +11,10 @@ import {
   formatLength,
   formatPriceCents,
   getActiveVariant,
-  getFloorPlacedItems,
   getPlannedChangesFor,
   type BomScope,
 } from '@house-plan/shared';
-import { useEditorStore } from '../store/useEditorStore';
+import { getEffectiveFloorPlacedItems, useEditorStore } from '../store/useEditorStore';
 import { CatalogThumbnail } from './CatalogThumbnail';
 
 export function BomDrawer() {
@@ -46,7 +45,7 @@ export function BomDrawer() {
   const allFloorIssues = useMemo(() => {
     if (!normalized) return [];
     return normalized.floors.flatMap((floor) =>
-      evaluateFloorClearances(floor, getFloorPlacedItems(normalized, floor.id)),
+      evaluateFloorClearances(floor, getEffectiveFloorPlacedItems(normalized, floor.id, null)),
     );
   }, [normalized]);
 

@@ -2,15 +2,15 @@ import { useMemo, useRef } from 'react';
 import { Canvas } from '@react-three/fiber';
 import { Grid } from '@react-three/drei';
 import * as THREE from 'three';
-import { Focus, X } from 'lucide-react';
+import { Check, Eye, Focus, RotateCw, X } from 'lucide-react';
 import {
   computeFloorElevationsMm,
   detectRooms,
   filterFloorToRoom,
-  getFloorPlacedItems,
+  getActiveVariant,
   isPlacedItemInRoom,
 } from '@house-plan/shared';
-import { useEditorStore } from '../../store/useEditorStore';
+import { getEffectiveFloorPlacedItems, useEditorStore } from '../../store/useEditorStore';
 import { SceneCameraRig } from './SceneCameraRig';
 import { BlueprintPlane } from './BlueprintPlane';
 import { WallsMesh } from './WallsMesh';
@@ -40,6 +40,14 @@ export function StudioCanvas() {
   const placingCatalogItemId = useEditorStore((s) => s.placingCatalogItemId);
   const placingWalkPin = useEditorStore((s) => s.placingWalkPin);
   const setPlacingWalkPin = useEditorStore((s) => s.setPlacingWalkPin);
+  const plannedChangePickMode = useEditorStore((s) => s.plannedChangePickMode);
+  const cancelPickingPlannedChange = useEditorStore((s) => s.cancelPickingPlannedChange);
+  const editingPlannedMove = useEditorStore((s) => s.editingPlannedMove);
+  const updateEditingPlannedMove = useEditorStore((s) => s.updateEditingPlannedMove);
+  const commitEditingPlannedMove = useEditorStore((s) => s.commitEditingPlannedMove);
+  const cancelEditingPlannedMove = useEditorStore((s) => s.cancelEditingPlannedMove);
+  const plannedChangePreviewItemId = useEditorStore((s) => s.plannedChangePreviewItemId);
+  const setPlannedChangePreview = useEditorStore((s) => s.setPlannedChangePreview);
   const pointerDownPosRef = useRef<{ x: number; y: number } | null>(null);
 
   const sortedFloors = useMemo(() => {
@@ -58,9 +66,28 @@ export function StudioCanvas() {
   }, [project, sortedFloors]);
 
   const activeFloorItems = useMemo(
-    () => (project && activeFloor ? getFloorPlacedItems(project, activeFloor.id) : []),
-    [project, activeFloor],
+    () =>
+      project && activeFloor
+        ? getEffectiveFloorPlacedItems(project, activeFloor.id, plannedChangePreviewItemId)
+        : [],
+    [project, activeFloor, plannedChangePreviewItemId],
   );
+
+  const previewItemName = useMemo(() => {
+    if (!project || !plannedChangePreviewItemId) return null;
+    return (
+      getActiveVariant(project).items.find((i) => i.id === plannedChangePreviewItemId)?.name ??
+      null
+    );
+  }, [project, plannedChangePreviewItemId]);
+
+  const editingMoveItemName = useMemo(() => {
+    if (!project || !editingPlannedMove) return null;
+    return (
+      getActiveVariant(project).items.find((i) => i.id === editingPlannedMove.movedItemId)?.name ??
+      null
+    );
+  }, [project, editingPlannedMove]);
 
   const focusedRoom = useMemo(() => {
     if (!activeFloor || !focusedRoomId) return null;
@@ -97,7 +124,10 @@ export function StudioCanvas() {
     ? placingWalkPin === 'drag'
       ? 'grabbing'
       : 'crosshair'
-    : calibrationActive || placingCatalogItemId || (activeTool !== 'select' && activeTool !== 'view')
+    : calibrationActive ||
+        placingCatalogItemId ||
+        plannedChangePickMode ||
+        (activeTool !== 'select' && activeTool !== 'view')
       ? 'crosshair'
       : activeTool === 'view'
         ? 'grab'
@@ -133,7 +163,14 @@ export function StudioCanvas() {
         onPointerMissed={(e) => {
           const down = pointerDownPosRef.current;
           const dist = down ? Math.hypot(e.clientX - down.x, e.clientY - down.y) : 0;
-          if (e.button === 0 && dist <= 5 && activeTool === 'select' && !calibrationActive) {
+          if (
+            e.button === 0 &&
+            dist <= 5 &&
+            activeTool === 'select' &&
+            !calibrationActive &&
+            !plannedChangePickMode &&
+            !editingPlannedMove
+          ) {
             setSelection(null);
           }
         }}
@@ -242,6 +279,75 @@ export function StudioCanvas() {
 
       {/* 16:10 Cover Framing Viewfinder Overlay */}
       <CoverFrameOverlay />
+
+      {/* Planned-changes Pick Mode banner */}
+      {plannedChangePickMode && (
+        <div className="pointer-events-auto absolute top-3 left-1/2 z-30 flex -translate-x-1/2 items-center gap-2 rounded-full border border-[#2F5FD0]/40 bg-[#FFFFFF]/96 px-3.5 py-1.5 text-[12px] font-medium text-[#18181B] shadow-md backdrop-blur-xs">
+          <span>
+            {plannedChangePickMode.kind === 'replaces'
+              ? 'Click an owned item to replace'
+              : 'Click an owned item that moves'}
+          </span>
+          <button
+            type="button"
+            onClick={() => cancelPickingPlannedChange()}
+            className="ml-1 inline-flex items-center gap-1 rounded-full border border-[#E5E2DC] bg-[#F7F6F3] px-2 py-0.5 text-[11px] font-semibold text-[#57534E] hover:bg-[#EFECE6]"
+          >
+            Cancel (Esc)
+          </button>
+        </div>
+      )}
+
+      {/* Planned-move ghost editing banner */}
+      {editingPlannedMove && (
+        <div className="pointer-events-auto absolute top-3 left-1/2 z-30 flex -translate-x-1/2 items-center gap-2 rounded-full border border-[#2F5FD0]/40 bg-[#FFFFFF]/96 px-3.5 py-1.5 text-[12px] font-medium text-[#18181B] shadow-md backdrop-blur-xs">
+          <span>
+            Drag <strong className="font-semibold text-[#2F5FD0]">{editingMoveItemName ?? 'item'}</strong> ghost to planned spot
+          </span>
+          <button
+            type="button"
+            onClick={() =>
+              updateEditingPlannedMove({ rotationDeg: editingPlannedMove.rotationDeg + 90 })
+            }
+            className="inline-flex items-center gap-1 rounded-full border border-[#E5E2DC] bg-[#F7F6F3] px-2 py-0.5 text-[11px] font-semibold text-[#18181B] hover:bg-[#EFECE6]"
+          >
+            <RotateCw className="h-3 w-3" />
+            90°
+          </button>
+          <button
+            type="button"
+            onClick={() => commitEditingPlannedMove()}
+            className="inline-flex items-center gap-1 rounded-full bg-[#2F5FD0] px-2.5 py-0.5 text-[11px] font-semibold text-white hover:bg-[#254DB0]"
+          >
+            <Check className="h-3 w-3" />
+            Done
+          </button>
+          <button
+            type="button"
+            onClick={() => cancelEditingPlannedMove()}
+            className="inline-flex items-center gap-1 rounded-full border border-[#E5E2DC] bg-[#F7F6F3] px-2 py-0.5 text-[11px] font-semibold text-[#57534E] hover:bg-[#EFECE6]"
+          >
+            Cancel
+          </button>
+        </div>
+      )}
+
+      {/* Per-item Preview banner */}
+      {plannedChangePreviewItemId && !editingPlannedMove && !plannedChangePickMode && (
+        <div className="pointer-events-auto absolute top-3 left-1/2 z-30 flex -translate-x-1/2 items-center gap-2 rounded-full border border-[#1E7F5C]/40 bg-[#E7F5EE]/96 px-3.5 py-1.5 text-[12px] font-medium text-[#1E7F5C] shadow-md backdrop-blur-xs">
+          <Eye className="h-3.5 w-3.5" />
+          <span>
+            Previewing after buying <strong>{previewItemName ?? 'item'}</strong>
+          </span>
+          <button
+            type="button"
+            onClick={() => setPlannedChangePreview(null)}
+            className="ml-1 inline-flex items-center gap-1 rounded-full border border-[#1E7F5C]/30 bg-white px-2 py-0.5 text-[11px] font-semibold text-[#1E7F5C] hover:bg-[#F7F6F3]"
+          >
+            Exit preview
+          </button>
+        </div>
+      )}
 
       {/* Click-to-drop Pegman banner */}
       {placingWalkPin === 'click' && (

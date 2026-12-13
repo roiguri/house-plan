@@ -41,6 +41,7 @@ import {
 import { useEditorStore } from '../store/useEditorStore';
 import { apiClient } from '../api/client';
 import { LengthInput } from './LengthInput';
+import { PlannedChangesSection } from './PlannedChangesSection';
 
 export function RightInspector() {
   const project = useEditorStore((s) => s.project);
@@ -3402,13 +3403,17 @@ export function RightInspector() {
                 <div className="grid grid-cols-2 gap-1 rounded-lg bg-[#EFECE6] p-0.5 text-[11px]">
                   <button
                     type="button"
-                    onClick={() =>
-                      updatePlacedItem(selectedItem.id, {
-                        ownership: 'owned',
-                        visibleOnPlan: true,
-                        planGroup: null,
-                      })
-                    }
+                    onClick={() => {
+                      if (getPlacedItemOwnership(selectedItem) === 'to_buy') {
+                        useEditorStore.getState().requestMarkItemOwned(selectedItem.id);
+                      } else {
+                        updatePlacedItem(selectedItem.id, {
+                          ownership: 'owned',
+                          visibleOnPlan: true,
+                          planGroup: null,
+                        });
+                      }
+                    }}
                     className={`rounded-md py-1 font-semibold transition-colors ${
                       getPlacedItemOwnership(selectedItem) === 'owned'
                         ? 'bg-[#FFFFFF] text-[#1E7F5C] shadow-xs'
@@ -3522,6 +3527,8 @@ export function RightInspector() {
                   </button>
                 )}
               </div>
+
+              <PlannedChangesSection item={selectedItem} />
 
               <div className="grid grid-cols-2 gap-2 border-t border-[#E5E2DC] pt-3.5">
                 <button

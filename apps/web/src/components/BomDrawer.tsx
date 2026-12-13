@@ -1,8 +1,10 @@
 import { useMemo, useState } from 'react';
 import { ArrowRight, Check, Download, ExternalLink, MapPin, Package, X } from 'lucide-react';
 import {
+  PLANNED_REPLACE_FATE_LABELS,
   compareVariantsBom,
   computeVariantBom,
+  describePlannedMoveDelta,
   ensureProjectVariants,
   evaluateFloorClearances,
   formatBomCsv,
@@ -10,6 +12,7 @@ import {
   formatPriceCents,
   getActiveVariant,
   getFloorPlacedItems,
+  getPlannedChangesFor,
   type BomScope,
 } from '@house-plan/shared';
 import { useEditorStore } from '../store/useEditorStore';
@@ -27,6 +30,7 @@ export function BomDrawer() {
   const setBomDrawerWidthPx = useEditorStore((s) => s.setBomDrawerWidthPx);
   const startPlacingPlannedItem = useEditorStore((s) => s.startPlacingPlannedItem);
   const markPlannedItemOwned = useEditorStore((s) => s.markPlannedItemOwned);
+  const requestMarkItemOwned = useEditorStore((s) => s.requestMarkItemOwned);
   const [scope, setScope] = useState<BomScope>('to_buy');
 
   const normalized = useMemo(
@@ -50,6 +54,30 @@ export function BomDrawer() {
     if (!activeVariant) return null;
     return computeVariantBom(activeVariant, allFloorIssues, { scope });
   }, [activeVariant, allFloorIssues, scope]);
+
+  const whenItArrives = useMemo(() => {
+    if (!activeVariant || (scope !== 'to_buy' && scope !== 'to_buy_visible')) return [];
+    const seen = new Set<string>();
+    const list: Array<{
+      id: string;
+      name: string;
+      floorId: string;
+      changes: ReturnType<typeof getPlannedChangesFor>;
+    }> = [];
+    for (const line of bom?.lines ?? []) {
+      for (const id of line.itemIds) {
+        if (seen.has(id)) continue;
+        seen.add(id);
+        const item = activeVariant.items.find((i) => i.id === id);
+        if (!item) continue;
+        const changes = getPlannedChangesFor(activeVariant, id);
+        if (changes.replaces.length > 0 || changes.moves.length > 0) {
+          list.push({ id: item.id, name: item.name, floorId: item.floorId, changes });
+        }
+      }
+    }
+    return list;
+  }, [activeVariant, bom, scope]);
 
   const nextVariantComparison = useMemo(() => {
     if (!normalized || !activeVariant || !bom || normalized.variants.length < 2) return null;
@@ -241,6 +269,22 @@ export function BomDrawer() {
                         {formatLength(line.depthMm, normalized.unitSystem)} ×{' '}
                         {formatLength(line.heightMm, normalized.unitSystem)}
                       </div>
+                      {line.ownership === 'to_buy' && firstId && (() => {
+                        const ch = getPlannedChangesFor(activeVariant, firstId);
+                        if (ch.replaces.length === 0 && ch.moves.length === 0) return null;
+                        const parts: string[] = [];
+                        if (ch.replaces.length > 0) {
+                          parts.push(`replaces ${ch.replaces.map((r) => r.item.name).join(', ')}`);
+                        }
+                        if (ch.moves.length > 0) {
+                          parts.push(`moves ${ch.moves.map((m) => m.item.name).join(', ')}`);
+                        }
+                        return (
+                          <div className="mt-0.5 truncate text-[10.5px] font-medium text-[#2F5FD0]">
+                            → {parts.join(' · ')}
+                          </div>
+                        );
+                      })()}
                     </div>
                   </button>
                   {line.productUrl && (
@@ -293,7 +337,7 @@ export function BomDrawer() {
                       <button
                         type="button"
                         onClick={() => {
-                          for (const id of line.itemIds) markPlannedItemOwned(id, 'placed');
+                          for (const id of line.itemIds) requestMarkItemOwned(id);
                           for (const id of line.plannedItemIds) markPlannedItemOwned(id, 'unplaced');
                         }}
                         className="inline-flex items-center gap-0.5 rounded border border-[#1E7F5C]/30 bg-[#1E7F5C]/10 px-1.5 py-0.5 text-[10px] font-semibold text-[#1E7F5C] hover:bg-[#1E7F5C]/20"
@@ -312,6 +356,51 @@ export function BomDrawer() {
               </div>
             );
           })
+        )}
+
+        {whenItArrives.length > 0 && (
+          <div className="mt-3 rounded-xl border border-[#E5E2DC] bg-[#F7F6F3]/80 p-3">
+            <div className="text-[10.5px] font-semibold tracking-[0.06em] text-[#57534E] uppercase">
+              When it arrives
+            </div>
+            <div className="mt-2 space-y-2">
+              {whenItArrives.map((entry) => (
+                <div key={`bom-arrives-${entry.id}`}>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (entry.floorId !== normalized.activeFloorId) {
+                        setActiveFloor(entry.floorId);
+                      }
+                      setSelection({ kind: 'item', id: entry.id });
+                    }}
+                    className="text-left text-[12px] font-semibold text-[#18181B] hover:text-[#2F5FD0]"
+                  >
+                    {entry.name}
+                  </button>
+                  <ul className="mt-0.5 space-y-0.5 pl-3 text-[11px] text-[#57534E]">
+                    {entry.changes.replaces.map((rep) => (
+                      <li key={`bom-rep-${rep.itemId}`}>
+                        {rep.item.name} — {PLANNED_REPLACE_FATE_LABELS[rep.fate ?? 'store'].toLowerCase()}
+                      </li>
+                    ))}
+                    {entry.changes.moves.map((mv) => (
+                      <li key={`bom-mv-${mv.itemId}`} className="font-mono-num">
+                        {mv.item.name} —{' '}
+                        {describePlannedMoveDelta(
+                          mv.item.position,
+                          mv.position,
+                          mv.item.rotationDeg,
+                          mv.rotationDeg,
+                          normalized.unitSystem,
+                        )}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              ))}
+            </div>
+          </div>
         )}
       </div>
 

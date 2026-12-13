@@ -21,6 +21,7 @@ import { SharedTourViewer } from './components/SharedTourViewer';
 import { PhoneSyncModal } from './components/PhoneSyncModal';
 import { ShortcutsModal } from './components/ShortcutsModal';
 import { ToastStack } from './components/ToastStack';
+import { ApplyPlannedChangesModal } from './components/ApplyPlannedChangesModal';
 
 function StudioWorkspace() {
   const zenMode = useEditorStore((s) => s.zenMode);
@@ -109,7 +110,15 @@ function StudioWorkspace() {
       }
 
       if (e.key === 'Escape') {
-        if (store.commandPaletteOpen) {
+        if (store.pendingOwnershipCommitItemId) {
+          store.cancelOwnershipCommit();
+        } else if (store.editingPlannedMove) {
+          store.cancelEditingPlannedMove();
+        } else if (store.plannedChangePickMode) {
+          store.cancelPickingPlannedChange();
+        } else if (store.plannedChangePreviewItemId) {
+          store.setPlannedChangePreview(null);
+        } else if (store.commandPaletteOpen) {
           store.setCommandPaletteOpen(false);
         } else if (store.shortcutsOpen) {
           store.setShortcutsOpen(false);
@@ -176,8 +185,9 @@ function StudioWorkspace() {
       // Arrow-key nudging for selected furniture/column/soffit/light/MEP (not in walkthrough mode)
       if (
         store.cameraMode !== 'walk' &&
-        store.selection &&
-        ['item', 'column', 'soffit', 'light', 'mep'].includes(store.selection.kind) &&
+        (store.editingPlannedMove ||
+          (store.selection &&
+            ['item', 'column', 'soffit', 'light', 'mep'].includes(store.selection.kind))) &&
         (e.key === 'ArrowUp' || e.key === 'ArrowDown' || e.key === 'ArrowLeft' || e.key === 'ArrowRight')
       ) {
         e.preventDefault();
@@ -201,7 +211,11 @@ function StudioWorkspace() {
           store.setTool('wall');
           break;
         case 'r':
-          if (store.placingCatalogItemId) {
+          if (store.editingPlannedMove) {
+            store.updateEditingPlannedMove({
+              rotationDeg: store.editingPlannedMove.rotationDeg + 90,
+            });
+          } else if (store.placingCatalogItemId) {
             store.rotatePlacingItem(90);
           } else if (store.selection?.kind === 'item') {
             store.rotatePlacedItem(store.selection.id, 90);
@@ -332,6 +346,7 @@ function DesktopStudioApp() {
   return (
     <>
       {project ? <StudioWorkspace /> : <ProjectsDashboard />}
+      <ApplyPlannedChangesModal />
       <SaveConflictBanner />
       <ToastStack />
     </>
@@ -374,6 +389,7 @@ export function App() {
     return (
       <>
         <MobileCompanionApp />
+        <ApplyPlannedChangesModal />
         <SaveConflictBanner />
         <ToastStack />
       </>

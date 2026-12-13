@@ -578,6 +578,29 @@ export type MountType = z.infer<typeof MountTypeSchema>;
 export const ItemOwnershipSchema = z.enum(['owned', 'to_buy']);
 export type ItemOwnership = z.infer<typeof ItemOwnershipSchema>;
 
+export const PlannedReplaceFateSchema = z.enum(['store', 'give_away', 'sell', 'discard']);
+export type PlannedReplaceFate = z.infer<typeof PlannedReplaceFateSchema>;
+
+export const PlannedReplaceSchema = z.object({
+  itemId: z.string().min(1),
+  fate: PlannedReplaceFateSchema.optional(),
+});
+export type PlannedReplace = z.infer<typeof PlannedReplaceSchema>;
+
+export const PlannedMoveSchema = z.object({
+  itemId: z.string().min(1),
+  position: Point2DMmSchema,
+  rotationDeg: z.number().finite(),
+  elevationMm: z.number().int().nonnegative().optional(),
+});
+export type PlannedMove = z.infer<typeof PlannedMoveSchema>;
+
+export const PlannedChangesSchema = z.object({
+  replaces: z.array(PlannedReplaceSchema).max(8).optional(),
+  moves: z.array(PlannedMoveSchema).max(8).optional(),
+});
+export type PlannedChanges = z.infer<typeof PlannedChangesSchema>;
+
 export const CurrencyCodeSchema = z.enum(['EUR', 'USD', 'GBP', 'ILS']);
 export type CurrencyCode = z.infer<typeof CurrencyCodeSchema>;
 
@@ -889,6 +912,7 @@ export const PlacedItemSchema = z
     ownership: ItemOwnershipSchema.optional(),
     planGroup: z.string().trim().min(1).max(60).optional(),
     visibleOnPlan: z.boolean().optional(),
+    plannedChanges: PlannedChangesSchema.optional(),
     brand: z.string().optional(),
     store: z.string().optional(),
     productUrl: z.string().optional(),

@@ -9,6 +9,7 @@ import {
   createDefaultProject,
   ensureProjectVariants,
   extractProjectPreview,
+  validatePlannedChanges,
   type Project,
   type ProjectPreview,
   type ProjectSummary,
@@ -197,8 +198,30 @@ export function registerProjectRoutes(
         return { kind: 'invalid', details: parsed.error.flatten() };
       }
 
-      upsertProjectRow(db, parsed.data);
-      return { kind: 'ok', project: parsed.data };
+      let sanitizedProject = parsed.data;
+      if (sanitizedProject.variants && sanitizedProject.variants.length > 0) {
+        const allWarnings: string[] = [];
+        const nextVariants = sanitizedProject.variants.map((variant) => {
+          const res = validatePlannedChanges(variant);
+          if (res.warnings.length > 0) {
+            allWarnings.push(...res.warnings);
+          }
+          return res.variant;
+        });
+        if (allWarnings.length > 0) {
+          req.log.warn(
+            { projectId: req.params.id, warnings: allWarnings },
+            'Sanitized invalid plannedChanges references on project save',
+          );
+          sanitizedProject = {
+            ...sanitizedProject,
+            variants: nextVariants,
+          };
+        }
+      }
+
+      upsertProjectRow(db, sanitizedProject);
+      return { kind: 'ok', project: sanitizedProject };
     });
 
     const result = executePut();

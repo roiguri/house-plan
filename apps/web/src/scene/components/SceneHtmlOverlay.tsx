@@ -12,13 +12,14 @@ import {
   evaluateFloorClearances,
   formatArea,
   formatLength,
-  getFloorPlacedItems,
+  getActiveVariant,
+  getPlannedChangesFor,
   parseLength,
   wallDirection,
   wallLengthMm,
   type DistanceCallout,
 } from '@house-plan/shared';
-import { useEditorStore } from '../../store/useEditorStore';
+import { getEffectiveFloorPlacedItems, useEditorStore } from '../../store/useEditorStore';
 
 const MM_TO_M = 0.001;
 
@@ -133,6 +134,7 @@ export function SceneHtmlOverlay() {
   const measureStart = useEditorStore((s) => s.measureStart);
   const measureEnd = useEditorStore((s) => s.measureEnd);
   const measureHover = useEditorStore((s) => s.measureHover);
+  const plannedChangePreviewItemId = useEditorStore((s) => s.plannedChangePreviewItemId);
   const setSelection = useEditorStore((s) => s.setSelection);
   const movePlacedItem = useEditorStore((s) => s.movePlacedItem);
   const updateOpening = useEditorStore((s) => s.updateOpening);
@@ -175,9 +177,29 @@ export function SceneHtmlOverlay() {
   }, [activeFloor, focusedRoomId]);
 
   const placedItems = useMemo(
-    () => (project && activeFloor ? getFloorPlacedItems(project, activeFloor.id) : []),
-    [project, activeFloor],
+    () =>
+      project && activeFloor
+        ? getEffectiveFloorPlacedItems(project, activeFloor.id, plannedChangePreviewItemId)
+        : [],
+    [project, activeFloor, plannedChangePreviewItemId],
   );
+
+  const replacedBadges = useMemo(() => {
+    if (
+      !project ||
+      !activeFloor ||
+      plannedChangePreviewItemId ||
+      cameraMode === 'walk' ||
+      selection?.kind !== 'item'
+    ) {
+      return [];
+    }
+    const variant = getActiveVariant(project);
+    const changes = getPlannedChangesFor(variant, selection.id);
+    return changes.replaces
+      .filter((r) => r.item.floorId === activeFloor.id && r.item.visibleOnPlan !== false)
+      .map((r) => r.item);
+  }, [project, activeFloor, plannedChangePreviewItemId, cameraMode, selection]);
 
   const selectedItem = useMemo(() => {
     if (selection?.kind !== 'item') return null;
@@ -606,6 +628,22 @@ export function SceneHtmlOverlay() {
           </ProjectedPin>
         );
       })}
+
+      {/* "replaced" labels for owned items replaced by the selected to-buy item */}
+      {replacedBadges.map((item) => (
+        <ProjectedPin
+          key={`replaced-badge-${item.id}`}
+          position={[
+            item.position.x * MM_TO_M,
+            yM + (item.elevationMm - (item.hangBelowMm ?? 0) + item.heightMm + 140) * MM_TO_M,
+            item.position.z * MM_TO_M,
+          ]}
+        >
+          <div className="rounded-full border border-[#C83232]/50 bg-[#C83232] px-2 py-0.5 text-[10px] font-semibold tracking-wide text-white uppercase shadow-sm whitespace-nowrap">
+            replaced
+          </div>
+        </ProjectedPin>
+      ))}
 
       {/* 3D Tape Measure Readout */}
       {activeTool === 'measure' && measureStart && activeMeasureEnd && (() => {

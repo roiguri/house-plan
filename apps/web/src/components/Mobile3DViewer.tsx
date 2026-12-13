@@ -56,6 +56,7 @@ import { MobileBottomSheet, type MobileSheetDetent } from './mobile/MobileBottom
 import { MobileMaterialsSheet } from './mobile/MobileMaterialsSheet';
 import { MobileSceneSheet } from './mobile/MobileSceneSheet';
 import { MobileToBuySheet } from './mobile/MobileToBuySheet';
+import { PlannedChangesSection } from './PlannedChangesSection';
 
 interface Mobile3DViewerProps {
   projectId: string;
@@ -1021,13 +1022,15 @@ export function Mobile3DViewer({ projectId, onBack, onOpenSnap }: Mobile3DViewer
                       <button
                         type="button"
                         onClick={() => {
-                          const next: ItemOwnership =
-                            getPlacedItemOwnership(selectedItem) === 'to_buy' ? 'owned' : 'to_buy';
-                          updatePlacedItem(selectedItem.id, {
-                            ownership: next,
-                            visibleOnPlan: true,
-                            ...(next === 'owned' ? { planGroup: null } : {}),
-                          });
+                          const current = getPlacedItemOwnership(selectedItem);
+                          if (current === 'to_buy') {
+                            useEditorStore.getState().requestMarkItemOwned(selectedItem.id);
+                          } else {
+                            updatePlacedItem(selectedItem.id, {
+                              ownership: 'to_buy',
+                              visibleOnPlan: true,
+                            });
+                          }
                         }}
                         className={`inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[11px] font-semibold ${
                           getPlacedItemOwnership(selectedItem) === 'to_buy'
@@ -1211,6 +1214,12 @@ export function Mobile3DViewer({ projectId, onBack, onOpenSnap }: Mobile3DViewer
                     )}
                   </div>
                 </div>
+
+                <PlannedChangesSection
+                  item={selectedItem}
+                  readOnly={!editMode}
+                  onStartPickOrEdit={() => setSheetDetent('peek')}
+                />
 
                 {/* Mobile Edit Actions */}
                 {editMode && (

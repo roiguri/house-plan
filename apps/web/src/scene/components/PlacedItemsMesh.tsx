@@ -8,8 +8,10 @@ import {
   computeMotionTransform,
   createCeilingHeightResolver,
   effectiveOpenAmount,
-  getFloorPlacedItems,
+  getActiveVariant,
   getItemFootprint2D,
+  getPlacedItemOwnership,
+  getPlannedChangesFor,
   isPlacedItemInRoom,
   itemHasMotion,
   kelvinToHexColor,
@@ -24,7 +26,7 @@ import {
   type Point2DMm,
   type Wall,
 } from '@house-plan/shared';
-import { useEditorStore } from '../../store/useEditorStore';
+import { getEffectiveFloorPlacedItems, useEditorStore } from '../../store/useEditorStore';
 import { buildFurnitureParts } from '../geometry/buildFurnitureGeometry';
 import { NormalizedGlbModel } from './NormalizedGlbModel';
 import { publishLiveDrawBadge } from './SceneHtmlOverlay';
@@ -80,7 +82,13 @@ interface SinglePlacedItemMeshProps {
   ghost: boolean;
   preview?: boolean;
   emitLightNode?: boolean;
+  replacedMarker?: boolean;
+  pickEligible?: boolean;
+  pickKind?: 'replaces' | 'moves' | null;
+  draggableGhost?: boolean;
+  dashedFootprint?: boolean;
   onSelect: () => void;
+  onPick?: () => void;
   onPrepareDrag: (
     item: PlacedItem,
     grabOffsetMm: Point2DMm,
@@ -258,7 +266,13 @@ function SinglePlacedItemMesh({
   ghost,
   preview = false,
   emitLightNode = false,
+  replacedMarker = false,
+  pickEligible = false,
+  pickKind = null,
+  draggableGhost = false,
+  dashedFootprint = false,
   onSelect,
+  onPick,
   onPrepareDrag,
   onLockedDragAttempt,
   onMeasureHit,
@@ -269,6 +283,10 @@ function SinglePlacedItemMesh({
   const hoveredRef = useRef(false);
   const ownsHoverLockRef = useRef(false);
   const lockedAttemptCleanupRef = useRef<(() => void) | null>(null);
+  const [pickHovered, setPickHovered] = useState(false);
+  useEffect(() => {
+    if (!pickEligible) setPickHovered(false);
+  }, [pickEligible]);
   const isLockedSelection = selected && Boolean(item.locked) && !ghost && !preview;
   const isGlbModel = item.renderMode === 'mesh_glb' && Boolean(item.modelAsset);
   const isMultiFaceBox =
@@ -564,7 +582,30 @@ function SinglePlacedItemMesh({
     updatePlacedItem(item.id, { openAmount: targetOpenAmount < 0.5 ? 1 : 0 });
   };
   const handlePointerDown = (e: ThreeEvent<PointerEvent>) => {
-    if (ghost || preview || placingCatalogItemId) return;
+    if (ghost || placingCatalogItemId) return;
+    if (draggableGhost) {
+      if (e.button !== 0) return;
+      e.stopPropagation();
+      const hitXMm = Math.round(e.point.x / MM_TO_M);
+      const hitYMm = Math.round(e.point.y / MM_TO_M);
+      const hitZMm = Math.round(e.point.z / MM_TO_M);
+      onPrepareDrag(
+        item,
+        {
+          x: item.position.x - hitXMm,
+          z: item.position.z - hitZMm,
+        },
+        hitYMm,
+        e.clientX,
+        e.clientY,
+      );
+      return;
+    }
+    if (preview) return;
+    if (pickKind) {
+      if (e.button === 0) e.stopPropagation();
+      return;
+    }
     if (activeTool === 'measure') {
       if (e.button === 0) {
         e.stopPropagation();
@@ -627,6 +668,15 @@ function SinglePlacedItemMesh({
 
   const handleClick = (e: ThreeEvent<MouseEvent>) => {
     if (ghost || preview || placingCatalogItemId) return;
+    if (pickKind) {
+      if (e.button !== 0) return;
+      e.stopPropagation();
+      if (pickEligible && (e.delta ?? 0) <= 10) {
+        publishLiveDrawBadge(null);
+        onPick?.();
+      }
+      return;
+    }
     if (isViewOnlyMode && hasLight) {
       e.stopPropagation();
       if ((e.delta ?? 0) <= 10) {
@@ -708,7 +758,38 @@ function SinglePlacedItemMesh({
   }, [selected, item.locked, activeTool, ghost, preview, setHoveringSelectedObject]);
 
   const handlePointerOver = (e: ThreeEvent<PointerEvent>) => {
-    if (ghost || preview) return;
+    if (ghost) return;
+    if (draggableGhost) {
+      e.stopPropagation();
+      hoveredRef.current = true;
+      ownsHoverLockRef.current = true;
+      setHoveringSelectedObject(true);
+      if (document.body.style.cursor !== 'grabbing') {
+        document.body.style.cursor = 'grab';
+      }
+      return;
+    }
+    if (preview) return;
+    if (pickKind) {
+      if (pickEligible) {
+        e.stopPropagation();
+        hoveredRef.current = true;
+        setPickHovered(true);
+        document.body.style.cursor = 'pointer';
+        publishLiveDrawBadge({
+          worldPos: [
+            item.position.x * MM_TO_M,
+            (item.elevationMm - (item.hangBelowMm ?? 0) + item.heightMm + 160) * MM_TO_M,
+            item.position.z * MM_TO_M,
+          ],
+          text:
+            pickKind === 'replaces'
+              ? `Replace: ${item.name}`
+              : `Move: ${item.name}`,
+        });
+      }
+      return;
+    }
     if (isViewOnlyMode && (hasLight || canClickToggleMotion)) {
       e.stopPropagation();
       hoveredRef.current = true;
@@ -740,6 +821,10 @@ function SinglePlacedItemMesh({
 
   const handlePointerOut = (e: ThreeEvent<PointerEvent>) => {
     hoveredRef.current = false;
+    if (pickHovered) {
+      setPickHovered(false);
+      publishLiveDrawBadge(null);
+    }
     if (viewTooltipShownRef.current) {
       viewTooltipShownRef.current = false;
       publishLiveDrawBadge(null);
@@ -890,23 +975,108 @@ function SinglePlacedItemMesh({
 
       {(selected || preview) && !ghost && (
         <group>
-          {selected && !preview && (
+          {(selected || draggableGhost) && (!preview || draggableGhost) && (
             <lineSegments geometry={bboxEdges} raycast={() => null}>
-              <lineBasicMaterial color={highlightColor} />
+              <lineBasicMaterial color={draggableGhost ? '#2F5FD0' : highlightColor} />
             </lineSegments>
           )}
           <Line
             points={footprintPts}
-            color={highlightColor}
+            color={draggableGhost ? '#2F5FD0' : dashedFootprint ? '#2F5FD0' : highlightColor}
             lineWidth={2.4}
+            dashed={dashedFootprint}
+            dashSize={0.12}
+            gapSize={0.07}
           />
           <Line
             points={frontChevronPts}
-            color={highlightColor}
+            color={draggableGhost ? '#2F5FD0' : dashedFootprint ? '#2F5FD0' : highlightColor}
             lineWidth={2.2}
           />
         </group>
       )}
+
+      {replacedMarker && !selected && !ghost && !preview && (
+        <group>
+          <lineSegments geometry={bboxEdges} raycast={() => null}>
+            <lineBasicMaterial color="#C83232" />
+          </lineSegments>
+          <Line points={footprintPts} color="#C83232" lineWidth={2.6} />
+        </group>
+      )}
+
+      {pickHovered && pickEligible && !ghost && !preview && (
+        <group>
+          <lineSegments geometry={bboxEdges} raycast={() => null}>
+            <lineBasicMaterial color={pickKind === 'replaces' ? '#C83232' : '#2F5FD0'} />
+          </lineSegments>
+          <Line
+            points={footprintPts}
+            color={pickKind === 'replaces' ? '#C83232' : '#2F5FD0'}
+            lineWidth={2.6}
+          />
+        </group>
+      )}
+    </group>
+  );
+}
+
+function MoveArrow3D({
+  from,
+  to,
+  color = '#2F5FD0',
+}: {
+  from: Point2DMm;
+  to: Point2DMm;
+  color?: string;
+}) {
+  const dx = to.x - from.x;
+  const dz = to.z - from.z;
+  const len = Math.hypot(dx, dz);
+  if (len < 20) return null;
+
+  const y = 0.036;
+  const ux = dx / len;
+  const uz = dz / len;
+  const headLen = Math.min(180, len * 0.35);
+  const angleRad = (28 * Math.PI) / 180;
+  const cosA = Math.cos(angleRad);
+  const sinA = Math.sin(angleRad);
+
+  // Rotate (-ux, -uz) by +/- angleRad
+  const bx = -ux;
+  const bz = -uz;
+  const leftX = to.x + (bx * cosA - bz * sinA) * headLen;
+  const leftZ = to.z + (bx * sinA + bz * cosA) * headLen;
+  const rightX = to.x + (bx * cosA + bz * sinA) * headLen;
+  const rightZ = to.z + (-bx * sinA + bz * cosA) * headLen;
+
+  return (
+    <group>
+      <Line
+        points={[
+          [from.x * MM_TO_M, y, from.z * MM_TO_M],
+          [to.x * MM_TO_M, y, to.z * MM_TO_M],
+        ]}
+        color={color}
+        lineWidth={2.4}
+        dashed
+        dashSize={0.12}
+        gapSize={0.07}
+      />
+      <Line
+        points={[
+          [leftX * MM_TO_M, y, leftZ * MM_TO_M],
+          [to.x * MM_TO_M, y, to.z * MM_TO_M],
+          [rightX * MM_TO_M, y, rightZ * MM_TO_M],
+        ]}
+        color={color}
+        lineWidth={2.4}
+      />
+      <mesh position={[from.x * MM_TO_M, y, from.z * MM_TO_M]} rotation={[-Math.PI / 2, 0, 0]}>
+        <circleGeometry args={[0.045, 16]} />
+        <meshBasicMaterial color={color} />
+      </mesh>
     </group>
   );
 }
@@ -1006,12 +1176,18 @@ export function PlacedItemsMesh({
   const catalogItems = useEditorStore((s) => s.catalogItems);
   const placingCatalogItemId = useEditorStore((s) => s.placingCatalogItemId);
   const placingPreview = useEditorStore((s) => s.placingPreview);
+  const cameraMode = useEditorStore((s) => s.cameraMode);
+  const plannedChangePickMode = useEditorStore((s) => s.plannedChangePickMode);
+  const editingPlannedMove = useEditorStore((s) => s.editingPlannedMove);
+  const plannedChangePreviewItemId = useEditorStore((s) => s.plannedChangePreviewItemId);
 
   const setSelection = useEditorStore((s) => s.setSelection);
   const movePlacedItem = useEditorStore((s) => s.movePlacedItem);
   const pushUndoSnapshot = useEditorStore((s) => s.pushUndoSnapshot);
   const setDraggingHandle = useEditorStore((s) => s.setDraggingHandle);
   const setActiveSnapGuides = useEditorStore((s) => s.setActiveSnapGuides);
+  const pickOwnedItemForPlannedChange = useEditorStore((s) => s.pickOwnedItemForPlannedChange);
+  const updateEditingPlannedMove = useEditorStore((s) => s.updateEditingPlannedMove);
   const activeStackSurfaceIndex = useEditorStore((s) => s.activeStackSurfaceIndex);
   const activeStackOptions = useEditorStore((s) => s.activeStackOptions);
   const activeStackHostId = useEditorStore((s) => s.activeStackHostId);
@@ -1025,13 +1201,55 @@ export function PlacedItemsMesh({
 
   const items = useMemo(() => {
     if (!project) return [];
-    const all = getFloorPlacedItems(project, floor.id);
+    const all = getEffectiveFloorPlacedItems(
+      project,
+      floor.id,
+      ghost ? null : plannedChangePreviewItemId,
+    );
     return focusedRoom ? all.filter((item) => isPlacedItemInRoom(item, focusedRoom)) : all;
-  }, [project, floor.id, focusedRoom]);
+  }, [project, floor.id, focusedRoom, ghost, plannedChangePreviewItemId]);
+
+  const activeVariant = useMemo(
+    () => (project ? getActiveVariant(project) : null),
+    [project],
+  );
+
+  const showMarkers =
+    !ghost && !plannedChangePreviewItemId && cameraMode !== 'walk' && selection?.kind === 'item';
+
+  const activePlannedChanges = useMemo(() => {
+    if (!showMarkers || !activeVariant || selection?.kind !== 'item') {
+      return { replaces: [], moves: [] };
+    }
+    return getPlannedChangesFor(activeVariant, selection.id);
+  }, [showMarkers, activeVariant, selection]);
+
+  const replacedItemIds = useMemo(
+    () => new Set(activePlannedChanges.replaces.map((r) => r.itemId)),
+    [activePlannedChanges.replaces],
+  );
+
+  const editingMoveBaseItem = useMemo(() => {
+    if (ghost || !editingPlannedMove || !activeVariant) return null;
+    const found = activeVariant.items.find((i) => i.id === editingPlannedMove.movedItemId);
+    if (!found || found.floorId !== floor.id) return null;
+    return found;
+  }, [ghost, editingPlannedMove, activeVariant, floor.id]);
+
+  const editingMoveGhostItem = useMemo<PlacedItem | null>(() => {
+    if (!editingMoveBaseItem || !editingPlannedMove) return null;
+    return {
+      ...editingMoveBaseItem,
+      position: editingPlannedMove.position,
+      rotationDeg: editingPlannedMove.rotationDeg,
+      elevationMm: editingPlannedMove.elevationMm,
+    };
+  }, [editingMoveBaseItem, editingPlannedMove]);
 
   const [draggingId, setDraggingId] = useState<string | null>(null);
   const dragSessionRef = useRef<{
     itemId: string;
+    isPlannedMoveGhost?: boolean;
     grabOffsetMm: Point2DMm;
     grabOffsetYMm: number;
     initialRotationDeg: number;
@@ -1047,6 +1265,7 @@ export function PlacedItemsMesh({
     project,
     floor,
     items,
+    editingMoveGhostItem,
     gridStep: display.gridSnapEnabled ? display.gridStepMm : 0,
     elevationMm,
     ceilingAt,
@@ -1055,6 +1274,7 @@ export function PlacedItemsMesh({
     project,
     floor,
     items,
+    editingMoveGhostItem,
     gridStep: display.gridSnapEnabled ? display.gridStepMm : 0,
     elevationMm,
     ceilingAt,
@@ -1076,7 +1296,7 @@ export function PlacedItemsMesh({
         }
         session.active = true;
         document.body.style.cursor = 'grabbing';
-        if (stateRef.current.project) {
+        if (!session.isPlannedMoveGhost && stateRef.current.project) {
           pushUndoSnapshot(stateRef.current.project);
         }
       }
@@ -1089,8 +1309,16 @@ export function PlacedItemsMesh({
       );
       raycaster.setFromCamera(ndc, camera);
 
-      const { floor: curFloor, items: curItems, gridStep, elevationMm: curElevMm } = stateRef.current;
-      const activeItem = curItems.find((i) => i.id === session.itemId);
+      const {
+        floor: curFloor,
+        items: curItems,
+        editingMoveGhostItem: curGhost,
+        gridStep,
+        elevationMm: curElevMm,
+      } = stateRef.current;
+      const activeItem = session.isPlannedMoveGhost
+        ? curGhost
+        : curItems.find((i) => i.id === session.itemId);
       if (!activeItem) return;
 
       // Wall-mounted items in 3D view: slide along host wall + drag vertically to change height!
@@ -1136,13 +1364,21 @@ export function PlacedItemsMesh({
                 },
               );
 
-              movePlacedItem(
-                activeItem.id,
-                snappedWall.position,
-                snappedWall.elevationMm,
-                snappedWall.rotationDeg,
-                false,
-              );
+              if (session.isPlannedMoveGhost) {
+                updateEditingPlannedMove({
+                  position: snappedWall.position,
+                  elevationMm: snappedWall.elevationMm,
+                  rotationDeg: snappedWall.rotationDeg,
+                });
+              } else {
+                movePlacedItem(
+                  activeItem.id,
+                  snappedWall.position,
+                  snappedWall.elevationMm,
+                  snappedWall.rotationDeg,
+                  false,
+                );
+              }
               setActiveSnapGuides(snappedWall.guides);
               publishLiveDrawBadge({
                 worldPos: [
@@ -1220,17 +1456,25 @@ export function PlacedItemsMesh({
         }
       }
 
-      movePlacedItem(
-        activeItem.id,
-        snapped.position,
-        snapped.elevationMm,
-        snapped.rotationDeg,
-        false,
-        {
-          hostItemId: snapped.hostItemId,
-          hostSurfaceId: snapped.hostSurfaceId,
-        },
-      );
+      if (session.isPlannedMoveGhost) {
+        updateEditingPlannedMove({
+          position: snapped.position,
+          elevationMm: snapped.elevationMm,
+          rotationDeg: snapped.rotationDeg,
+        });
+      } else {
+        movePlacedItem(
+          activeItem.id,
+          snapped.position,
+          snapped.elevationMm,
+          snapped.rotationDeg,
+          false,
+          {
+            hostItemId: snapped.hostItemId,
+            hostSurfaceId: snapped.hostSurfaceId,
+          },
+        );
+      }
       setActiveSnapGuides(snapped.guides);
       if (snapped.snapLabel) {
         publishLiveDrawBadge({
@@ -1269,7 +1513,7 @@ export function PlacedItemsMesh({
       window.removeEventListener('pointermove', onPointerMove);
       window.removeEventListener('pointerup', finishDrag);
     };
-  }, [draggingId, camera, gl.domElement, movePlacedItem, pushUndoSnapshot, setDraggingHandle, setActiveSnapGuides, setActiveStackState]);
+  }, [draggingId, camera, gl.domElement, movePlacedItem, updateEditingPlannedMove, pushUndoSnapshot, setDraggingHandle, setActiveSnapGuides, setActiveStackState]);
 
   // Immediately re-snap when cycling stack surfaces ([ / ] / PgUp / PgDn / Mobile Shelf chip) during drag
   useEffect(() => {
@@ -1380,67 +1624,164 @@ export function PlacedItemsMesh({
 
   return (
     <group position={[0, elevationMm * MM_TO_M, 0]}>
-      {items.map((item) => (
-        <SinglePlacedItemMesh
-          key={item.id}
-          item={item}
-          selected={!ghost && selection?.kind === 'item' && selection.id === item.id}
-          ghost={ghost}
-          emitLightNode={activeLightItemIds.has(item.id)}
-          onSelect={() => setSelection({ kind: 'item', id: item.id })}
-          onPrepareDrag={(target, grabOffsetMm, hitWorldYMm, startClientX, startClientY) => {
-            if (!project) return;
-            setDraggingHandle(true);
-            const hostWall =
-              target.mountType === 'wall'
-                ? findHostWallForItem(
-                    target.position,
-                    target.depthMm,
-                    floor.walls,
-                    elevationMm,
-                    target.elevationMm,
-                  )
-                : null;
-            dragSessionRef.current = {
-              itemId: target.id,
-              grabOffsetMm,
-              grabOffsetYMm: target.elevationMm - (hitWorldYMm - elevationMm),
-              initialRotationDeg: target.rotationDeg,
-              initialElevationMm: target.elevationMm,
-              hostWall,
-              startClientX,
-              startClientY,
-              active: false,
-            };
-            setDraggingId(target.id);
-          }}
-          onLockedDragAttempt={(target) => {
-            publishLiveDrawBadge({
-              worldPos: [
-                target.position.x * MM_TO_M,
-                (elevationMm + target.elevationMm + target.heightMm + 180) * MM_TO_M,
-                target.position.z * MM_TO_M,
-              ],
-              text: 'Locked · unlock in Inspector',
-              tone: 'warning',
-            });
-          }}
-          onMeasureHit={(worldPt) =>
-            recordMeasurePoint({
-              x: Math.round(worldPt.x / MM_TO_M),
-              y: Math.max(0, Math.round(worldPt.y / MM_TO_M) - elevationMm),
-              z: Math.round(worldPt.z / MM_TO_M),
-            })
-          }
-          onMeasureHover={(worldPt) =>
-            setMeasureHover({
-              x: Math.round(worldPt.x / MM_TO_M),
-              y: Math.max(0, Math.round(worldPt.y / MM_TO_M) - elevationMm),
-              z: Math.round(worldPt.z / MM_TO_M),
-            })
-          }
-        />
-      ))}
+      {items.map((item) => {
+        const isPickMode = !ghost && plannedChangePickMode !== null;
+        const isPickEligible =
+          isPickMode &&
+          getPlacedItemOwnership(item) === 'owned' &&
+          item.id !== plannedChangePickMode.toBuyItemId;
+        return (
+          <SinglePlacedItemMesh
+            key={item.id}
+            item={item}
+            selected={
+              !ghost &&
+              !editingPlannedMove &&
+              selection?.kind === 'item' &&
+              selection.id === item.id
+            }
+            ghost={ghost}
+            emitLightNode={activeLightItemIds.has(item.id)}
+            replacedMarker={replacedItemIds.has(item.id)}
+            pickKind={isPickMode ? plannedChangePickMode.kind : null}
+            pickEligible={isPickEligible}
+            onPick={() => pickOwnedItemForPlannedChange(item.id)}
+            onSelect={() => setSelection({ kind: 'item', id: item.id })}
+            onPrepareDrag={(target, grabOffsetMm, hitWorldYMm, startClientX, startClientY) => {
+              if (!project) return;
+              if (plannedChangePreviewItemId) return;
+              setDraggingHandle(true);
+              const hostWall =
+                target.mountType === 'wall'
+                  ? findHostWallForItem(
+                      target.position,
+                      target.depthMm,
+                      floor.walls,
+                      elevationMm,
+                      target.elevationMm,
+                    )
+                  : null;
+              dragSessionRef.current = {
+                itemId: target.id,
+                grabOffsetMm,
+                grabOffsetYMm: target.elevationMm - (hitWorldYMm - elevationMm),
+                initialRotationDeg: target.rotationDeg,
+                initialElevationMm: target.elevationMm,
+                hostWall,
+                startClientX,
+                startClientY,
+                active: false,
+              };
+              setDraggingId(target.id);
+            }}
+            onLockedDragAttempt={(target) => {
+              publishLiveDrawBadge({
+                worldPos: [
+                  target.position.x * MM_TO_M,
+                  (elevationMm + target.elevationMm + target.heightMm + 180) * MM_TO_M,
+                  target.position.z * MM_TO_M,
+                ],
+                text: 'Locked · unlock in Inspector',
+                tone: 'warning',
+              });
+            }}
+            onMeasureHit={(worldPt) =>
+              recordMeasurePoint({
+                x: Math.round(worldPt.x / MM_TO_M),
+                y: Math.max(0, Math.round(worldPt.y / MM_TO_M) - elevationMm),
+                z: Math.round(worldPt.z / MM_TO_M),
+              })
+            }
+            onMeasureHover={(worldPt) =>
+              setMeasureHover({
+                x: Math.round(worldPt.x / MM_TO_M),
+                y: Math.max(0, Math.round(worldPt.y / MM_TO_M) - elevationMm),
+                z: Math.round(worldPt.z / MM_TO_M),
+              })
+            }
+          />
+        );
+      })}
+
+      {/* Planned move ghosts & floor arrows for selected to-buy item */}
+      {showMarkers &&
+        activePlannedChanges.moves.map((mv) => {
+          if (mv.item.floorId !== floor.id) return null;
+          if (editingPlannedMove && editingPlannedMove.movedItemId === mv.itemId) return null;
+          const ghostCopy: PlacedItem = {
+            ...mv.item,
+            position: mv.position,
+            rotationDeg: mv.rotationDeg,
+            elevationMm: mv.elevationMm ?? mv.item.elevationMm,
+          };
+          return (
+            <group key={`planned-move-${mv.itemId}`}>
+              <SinglePlacedItemMesh
+                item={ghostCopy}
+                selected={false}
+                ghost={false}
+                preview
+                dashedFootprint
+                onSelect={() => {}}
+                onPrepareDrag={() => {}}
+                onLockedDragAttempt={() => {}}
+                onMeasureHit={() => {}}
+                onMeasureHover={() => {}}
+              />
+              <MoveArrow3D from={mv.item.position} to={mv.position} color="#2F5FD0" />
+            </group>
+          );
+        })}
+
+      {/* Live draggable ghost when editing a planned move position */}
+      {editingMoveBaseItem && editingMoveGhostItem && (
+        <group>
+          <SinglePlacedItemMesh
+            item={editingMoveGhostItem}
+            selected={false}
+            ghost={false}
+            preview
+            draggableGhost
+            dashedFootprint
+            onSelect={() => {}}
+            onPrepareDrag={(target, grabOffsetMm, hitWorldYMm, startClientX, startClientY) => {
+              if (!project) return;
+              setDraggingHandle(true);
+              const hostWall =
+                target.mountType === 'wall'
+                  ? findHostWallForItem(
+                      target.position,
+                      target.depthMm,
+                      floor.walls,
+                      elevationMm,
+                      target.elevationMm,
+                    )
+                  : null;
+              dragSessionRef.current = {
+                itemId: target.id,
+                isPlannedMoveGhost: true,
+                grabOffsetMm,
+                grabOffsetYMm: target.elevationMm - (hitWorldYMm - elevationMm),
+                initialRotationDeg: target.rotationDeg,
+                initialElevationMm: target.elevationMm,
+                hostWall,
+                startClientX,
+                startClientY,
+                active: false,
+              };
+              setDraggingId(`planned-move-ghost:${target.id}`);
+            }}
+            onLockedDragAttempt={() => {}}
+            onMeasureHit={() => {}}
+            onMeasureHover={() => {}}
+          />
+          <MoveArrow3D
+            from={editingMoveBaseItem.position}
+            to={editingMoveGhostItem.position}
+            color="#2F5FD0"
+          />
+        </group>
+      )}
 
       {placingPreviewItem && (
         <SinglePlacedItemMesh

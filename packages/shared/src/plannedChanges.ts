@@ -418,6 +418,30 @@ export function commitPlannedChanges(
 }
 
 /**
+ * Returns the set of owned item IDs that are replaced by at least one currently
+ * visible (`visibleOnPlan !== false`) to-buy item.
+ */
+export function getReplacedByVisibleToBuyIds(items: PlacedItem[]): Set<string> {
+  const ownedIds = new Set<string>();
+  for (const item of items) {
+    if (getPlacedItemOwnership(item) === 'owned') {
+      ownedIds.add(item.id);
+    }
+  }
+  const replaced = new Set<string>();
+  for (const item of items) {
+    if (getPlacedItemOwnership(item) !== 'to_buy') continue;
+    if (item.visibleOnPlan === false) continue;
+    for (const rep of item.plannedChanges?.replaces ?? []) {
+      if (rep.itemId !== item.id && ownedIds.has(rep.itemId)) {
+        replaced.add(rep.itemId);
+      }
+    }
+  }
+  return replaced;
+}
+
+/**
  * Lists all to-buy items in `variant` that replace or move `ownedItemId`.
  */
 export function getItemsReferencing(

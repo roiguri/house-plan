@@ -237,4 +237,65 @@ describe('useEditorStore planned changes', () => {
     )!;
     expect(origHamper.plannedChanges).toBeUndefined();
   });
+
+  it('hides replaced item whenever its to-buy item is presented on the plan, and restores it when hidden', () => {
+    const project = makeBedroomProject();
+    useEditorStore.getState().openLoadedProject(project);
+    useEditorStore.getState().setSelection({ kind: 'item', id: 'item-c8f71e51' });
+
+    useEditorStore.getState().startPickingPlannedChange('item-c8f71e51', 'replaces');
+    useEditorStore.getState().pickOwnedItemForPlannedChange('item-c25cf068');
+
+    const proj1 = useEditorStore.getState().project!;
+    const floorId = proj1.floors[0]!.id;
+
+    // Hamper is visibleOnPlan === true -> KLUNKA bag must not appear even with preview off
+    const visibleItems = getEffectiveFloorPlacedItems(proj1, floorId, null);
+    expect(visibleItems.find((i) => i.id === 'item-c8f71e51')).toBeDefined();
+    expect(visibleItems.find((i) => i.id === 'item-c25cf068')).toBeUndefined();
+
+    // Hide the hamper -> KLUNKA bag reappears
+    useEditorStore.getState().togglePlanItemVisibility('item-c8f71e51');
+    const proj2 = useEditorStore.getState().project!;
+    const itemsWhenHidden = getEffectiveFloorPlacedItems(proj2, floorId, null);
+    expect(itemsWhenHidden.find((i) => i.id === 'item-c8f71e51')).toBeUndefined();
+    expect(itemsWhenHidden.find((i) => i.id === 'item-c25cf068')).toBeDefined();
+  });
+
+  it('allows moving a locked owned item only during to-buy move edit and on apply', () => {
+    const project = makeBedroomProject();
+    project.variants![0]!.items = project.variants![0]!.items.map((it) =>
+      it.id === 'item-8cf16d32' ? { ...it, locked: true } : it,
+    );
+    useEditorStore.getState().openLoadedProject(project);
+
+    // Normal nudge on locked mirror is blocked
+    useEditorStore.getState().setSelection({ kind: 'item', id: 'item-8cf16d32' });
+    useEditorStore.getState().nudgeSelectedItem(0, -100);
+    const mirrorAfterNormalNudge = getActiveVariant(useEditorStore.getState().project!).items.find(
+      (i) => i.id === 'item-8cf16d32',
+    )!;
+    expect(mirrorAfterNormalNudge.position).toEqual({ x: -1400, z: 900 });
+
+    // During to-buy planned-move edit, ghost can be nudged & committed without moving the real mirror yet
+    useEditorStore.getState().setSelection({ kind: 'item', id: 'item-c8f71e51' });
+    useEditorStore.getState().startPickingPlannedChange('item-c8f71e51', 'moves');
+    useEditorStore.getState().pickOwnedItemForPlannedChange('item-8cf16d32');
+    useEditorStore.getState().nudgeSelectedItem(0, -400);
+    expect(useEditorStore.getState().editingPlannedMove?.position).toEqual({ x: -1400, z: 500 });
+    useEditorStore.getState().commitEditingPlannedMove();
+
+    const mirrorStillAtOrigin = getActiveVariant(useEditorStore.getState().project!).items.find(
+      (i) => i.id === 'item-8cf16d32',
+    )!;
+    expect(mirrorStillAtOrigin.position).toEqual({ x: -1400, z: 900 });
+
+    // Applying the purchase moves the locked mirror to its planned spot
+    useEditorStore.getState().confirmApplyPlannedChanges('item-c8f71e51');
+    const mirrorAfterApply = getActiveVariant(useEditorStore.getState().project!).items.find(
+      (i) => i.id === 'item-8cf16d32',
+    )!;
+    expect(mirrorAfterApply.position).toEqual({ x: -1400, z: 500 });
+    expect(mirrorAfterApply.locked).toBe(true);
+  });
 });

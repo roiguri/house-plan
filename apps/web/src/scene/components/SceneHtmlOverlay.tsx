@@ -194,12 +194,13 @@ export function SceneHtmlOverlay() {
     ) {
       return [];
     }
+    const visibleIds = new Set(placedItems.map((p) => p.id));
     const variant = getActiveVariant(project);
     const changes = getPlannedChangesFor(variant, selection.id);
     return changes.replaces
-      .filter((r) => r.item.floorId === activeFloor.id && r.item.visibleOnPlan !== false)
+      .filter((r) => r.item.floorId === activeFloor.id && visibleIds.has(r.item.id))
       .map((r) => r.item);
-  }, [project, activeFloor, plannedChangePreviewItemId, cameraMode, selection]);
+  }, [project, activeFloor, placedItems, plannedChangePreviewItemId, cameraMode, selection]);
 
   const selectedItem = useMemo(() => {
     if (selection?.kind !== 'item') return null;

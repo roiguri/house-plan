@@ -5,6 +5,7 @@ import {
   describePlannedMoveDelta,
   getItemsReferencing,
   getPlannedChangesFor,
+  getReplacedByVisibleToBuyIds,
   removePlannedChangeReferences,
   validatePlannedChanges,
   type LayoutVariant,
@@ -248,5 +249,20 @@ describe('plannedChanges shared helpers', () => {
     expect(
       describePlannedMoveDelta({ x: 1000, z: 1000 }, { x: 1250, z: 1000 }, 0, 0, 'cm'),
     ).toBe('move 25 cm east');
+  });
+
+  it('getReplacedByVisibleToBuyIds hides replaced owned items only when the to-buy item is visible', () => {
+    const bag = makeItem({ id: 'item-bag', name: 'KLUNKA bag', ownership: 'owned' });
+    const hamperVisible = makeItem({
+      id: 'item-hamper',
+      name: 'Twin hamper',
+      ownership: 'to_buy',
+      visibleOnPlan: true,
+      plannedChanges: { replaces: [{ itemId: 'item-bag', fate: 'store' }] },
+    });
+    expect(getReplacedByVisibleToBuyIds([bag, hamperVisible]).has('item-bag')).toBe(true);
+
+    const hamperHidden = { ...hamperVisible, visibleOnPlan: false };
+    expect(getReplacedByVisibleToBuyIds([bag, hamperHidden]).has('item-bag')).toBe(false);
   });
 });

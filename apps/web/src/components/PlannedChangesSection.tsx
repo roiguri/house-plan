@@ -1,5 +1,17 @@
 import { useMemo } from 'react';
-import { ArrowRight, Check, Crosshair, Eye, Move, Plus, RotateCw, X } from 'lucide-react';
+import {
+  ArrowDown,
+  ArrowLeft,
+  ArrowRight,
+  ArrowUp,
+  Check,
+  Crosshair,
+  Eye,
+  Move,
+  Plus,
+  RotateCw,
+  X,
+} from 'lucide-react';
 import {
   PLANNED_REPLACE_FATE_LABELS,
   describePlannedMoveDelta,
@@ -281,7 +293,34 @@ export function PlannedChangesSection({
               Positioning ghost: {editingMoveTarget.name}
             </div>
             <div className="text-[10.5px] text-[#57534E]">
-              Drag the ghost copy on the plan or use arrow keys.
+              Drag the ghost copy on the plan or nudge (5 cm):
+            </div>
+            <div className="grid grid-cols-4 gap-1">
+              {(
+                [
+                  ['North', 0, -50, ArrowUp],
+                  ['South', 0, 50, ArrowDown],
+                  ['West', -50, 0, ArrowLeft],
+                  ['East', 50, 0, ArrowRight],
+                ] as const
+              ).map(([dir, dx, dz, Icon]) => (
+                <button
+                  key={dir}
+                  type="button"
+                  aria-label={`Nudge ghost 5 cm ${dir.toLowerCase()}`}
+                  onClick={() =>
+                    updateEditingPlannedMove({
+                      position: {
+                        x: editingPlannedMove.position.x + dx,
+                        z: editingPlannedMove.position.z + dz,
+                      },
+                    })
+                  }
+                  className="inline-flex items-center justify-center rounded border border-[#E5E2DC] bg-white py-1 text-[#18181B] hover:border-[#2F5FD0] hover:text-[#2F5FD0]"
+                >
+                  <Icon className="h-3.5 w-3.5" />
+                </button>
+              ))}
             </div>
             <div className="flex items-center gap-1.5 pt-0.5">
               <button

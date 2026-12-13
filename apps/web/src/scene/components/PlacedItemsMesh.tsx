@@ -87,6 +87,7 @@ interface SinglePlacedItemMeshProps {
   pickKind?: 'replaces' | 'moves' | null;
   draggableGhost?: boolean;
   dashedFootprint?: boolean;
+  nonInteractive?: boolean;
   onSelect: () => void;
   onPick?: () => void;
   onPrepareDrag: (
@@ -135,11 +136,11 @@ function MultiFacePhotoBox({
   isLockedSelection: boolean;
   ghost: boolean;
   preview: boolean;
-  onClick: (e: ThreeEvent<MouseEvent>) => void;
-  onPointerDown: (e: ThreeEvent<PointerEvent>) => void;
-  onPointerMove: (e: ThreeEvent<PointerEvent>) => void;
-  onPointerOver: (e: ThreeEvent<PointerEvent>) => void;
-  onPointerOut: (e: ThreeEvent<PointerEvent>) => void;
+  onClick?: (e: ThreeEvent<MouseEvent>) => void;
+  onPointerDown?: (e: ThreeEvent<PointerEvent>) => void;
+  onPointerMove?: (e: ThreeEvent<PointerEvent>) => void;
+  onPointerOver?: (e: ThreeEvent<PointerEvent>) => void;
+  onPointerOut?: (e: ThreeEvent<PointerEvent>) => void;
 }) {
   const [loadedMap, setLoadedMap] = useState<Partial<Record<keyof FaceTextures, THREE.Texture>>>({});
 
@@ -271,6 +272,7 @@ function SinglePlacedItemMesh({
   pickKind = null,
   draggableGhost = false,
   dashedFootprint = false,
+  nonInteractive = false,
   onSelect,
   onPick,
   onPrepareDrag,
@@ -868,6 +870,16 @@ function SinglePlacedItemMesh({
 
   const highlightColor = preview ? '#1E7F5C' : isLockedSelection ? '#B45309' : '#2F5FD0';
 
+  const pointerHandlers = nonInteractive
+    ? {}
+    : {
+        onClick: handleClick,
+        onPointerDown: handlePointerDown,
+        onPointerMove: handlePointerMove,
+        onPointerOver: handlePointerOver,
+        onPointerOut: handlePointerOut,
+      };
+
   return (
     <group
       position={[
@@ -876,7 +888,7 @@ function SinglePlacedItemMesh({
         item.position.z * MM_TO_M,
       ]}
       rotation={[0, rotY, 0]}
-      onDoubleClick={handleDoubleClick}
+      onDoubleClick={nonInteractive ? undefined : handleDoubleClick}
     >
       {isGlbModel && item.modelAsset ? (
         <NormalizedGlbModel
@@ -888,11 +900,7 @@ function SinglePlacedItemMesh({
           locked={Boolean(item.locked)}
           ghost={ghost}
           preview={preview}
-          onClick={handleClick}
-          onPointerDown={handlePointerDown}
-          onPointerMove={handlePointerMove}
-          onPointerOver={handlePointerOver}
-          onPointerOut={handlePointerOut}
+          {...pointerHandlers}
         />
       ) : isMultiFaceBox && item.faceTextures ? (
         <MultiFacePhotoBox
@@ -906,11 +914,7 @@ function SinglePlacedItemMesh({
           isLockedSelection={isLockedSelection}
           ghost={ghost}
           preview={preview}
-          onClick={handleClick}
-          onPointerDown={handlePointerDown}
-          onPointerMove={handlePointerMove}
-          onPointerOver={handlePointerOver}
-          onPointerOut={handlePointerOut}
+          {...pointerHandlers}
         />
       ) : (
         parts.map((part, idx) => {
@@ -921,11 +925,7 @@ function SinglePlacedItemMesh({
               material={materials[idx]}
               castShadow={!ghost && !preview && !part.transparent}
               receiveShadow={!ghost && !preview}
-              onClick={handleClick}
-              onPointerDown={handlePointerDown}
-              onPointerMove={handlePointerMove}
-              onPointerOver={handlePointerOver}
-              onPointerOut={handlePointerOut}
+              {...pointerHandlers}
             />
           );
           if (!part.motion) return meshNode;
@@ -1243,6 +1243,7 @@ export function PlacedItemsMesh({
       position: editingPlannedMove.position,
       rotationDeg: editingPlannedMove.rotationDeg,
       elevationMm: editingPlannedMove.elevationMm,
+      locked: false,
     };
   }, [editingMoveBaseItem, editingPlannedMove]);
 
@@ -1641,6 +1642,7 @@ export function PlacedItemsMesh({
               selection.id === item.id
             }
             ghost={ghost}
+            nonInteractive={!ghost && editingPlannedMove?.movedItemId === item.id}
             emitLightNode={activeLightItemIds.has(item.id)}
             replacedMarker={replacedItemIds.has(item.id)}
             pickKind={isPickMode ? plannedChangePickMode.kind : null}

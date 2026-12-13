@@ -442,6 +442,68 @@ export function getReplacedByVisibleToBuyIds(items: PlacedItem[]): Set<string> {
 }
 
 /**
+ * Pure helper: returns the items array with all currently visible (`visibleOnPlan !== false`)
+ * to-buy items' planned changes applied:
+ * - Replaced owned items are hidden.
+ * - Moved owned items appear at their planned position/rotation/elevation (hidden at their original spot).
+ * Never mutates the input array or any item inside it.
+ */
+export function applyVisibleToBuyPlannedChanges(items: PlacedItem[]): PlacedItem[] {
+  const ownedIds = new Set<string>();
+  for (const item of items) {
+    if (getPlacedItemOwnership(item) === 'owned') {
+      ownedIds.add(item.id);
+    }
+  }
+
+  const replacedIds = new Set<string>();
+  const movesById = new Map<string, PlannedMove>();
+
+  for (const item of items) {
+    if (getPlacedItemOwnership(item) !== 'to_buy') continue;
+    if (item.visibleOnPlan === false) continue;
+    const pc = item.plannedChanges;
+    if (!pc) continue;
+    for (const rep of pc.replaces ?? []) {
+      if (rep.itemId !== item.id && ownedIds.has(rep.itemId)) {
+        replacedIds.add(rep.itemId);
+      }
+    }
+    for (const mv of pc.moves ?? []) {
+      if (mv.itemId !== item.id && ownedIds.has(mv.itemId) && !replacedIds.has(mv.itemId)) {
+        movesById.set(mv.itemId, mv);
+      }
+    }
+  }
+
+  if (replacedIds.size === 0 && movesById.size === 0) {
+    return items;
+  }
+
+  const result: PlacedItem[] = [];
+  for (const item of items) {
+    if (replacedIds.has(item.id)) {
+      continue;
+    }
+    const mv = movesById.get(item.id);
+    if (mv) {
+      result.push({
+        ...item,
+        position: { x: Math.round(mv.position.x), z: Math.round(mv.position.z) },
+        rotationDeg: normalizeAngleDeg(mv.rotationDeg),
+        elevationMm:
+          mv.elevationMm !== undefined ? Math.max(0, Math.round(mv.elevationMm)) : item.elevationMm,
+        hostItemId: undefined,
+        hostSurfaceId: undefined,
+      });
+      continue;
+    }
+    result.push(item);
+  }
+  return result;
+}
+
+/**
  * Lists all to-buy items in `variant` that replace or move `ownedItemId`.
  */
 export function getItemsReferencing(

@@ -1206,13 +1206,24 @@ export function PlacedItemsMesh({
       floor.id,
       ghost ? null : plannedChangePreviewItemId,
     );
-    return focusedRoom ? all.filter((item) => isPlacedItemInRoom(item, focusedRoom)) : all;
-  }, [project, floor.id, focusedRoom, ghost, plannedChangePreviewItemId]);
+    const filtered = focusedRoom ? all.filter((item) => isPlacedItemInRoom(item, focusedRoom)) : all;
+    if (!ghost && editingPlannedMove) {
+      return filtered.filter((item) => item.id !== editingPlannedMove.movedItemId);
+    }
+    return filtered;
+  }, [project, floor.id, focusedRoom, ghost, plannedChangePreviewItemId, editingPlannedMove]);
 
   const activeVariant = useMemo(
     () => (project ? getActiveVariant(project) : null),
     [project],
   );
+
+  const selectedToBuyItem = useMemo(() => {
+    if (!activeVariant || selection?.kind !== 'item') return null;
+    const found = activeVariant.items.find((i) => i.id === selection.id);
+    if (!found || getPlacedItemOwnership(found) !== 'to_buy') return null;
+    return found;
+  }, [activeVariant, selection]);
 
   const showMarkers =
     !ghost && !plannedChangePreviewItemId && cameraMode !== 'walk' && selection?.kind === 'item';
@@ -1651,7 +1662,7 @@ export function PlacedItemsMesh({
             onSelect={() => setSelection({ kind: 'item', id: item.id })}
             onPrepareDrag={(target, grabOffsetMm, hitWorldYMm, startClientX, startClientY) => {
               if (!project) return;
-              if (plannedChangePreviewItemId) return;
+              if (plannedChangePreviewItemId && target.id !== plannedChangePreviewItemId) return;
               setDraggingHandle(true);
               const hostWall =
                 target.mountType === 'wall'
@@ -1710,6 +1721,18 @@ export function PlacedItemsMesh({
         activePlannedChanges.moves.map((mv) => {
           if (mv.item.floorId !== floor.id) return null;
           if (editingPlannedMove && editingPlannedMove.movedItemId === mv.itemId) return null;
+          const alreadyRenderedAtPlannedSpot =
+            selectedToBuyItem !== null && selectedToBuyItem.visibleOnPlan !== false;
+          if (alreadyRenderedAtPlannedSpot) {
+            return (
+              <MoveArrow3D
+                key={`planned-move-${mv.itemId}`}
+                from={mv.item.position}
+                to={mv.position}
+                color="#2F5FD0"
+              />
+            );
+          }
           const ghostCopy: PlacedItem = {
             ...mv.item,
             position: mv.position,

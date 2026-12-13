@@ -17,11 +17,14 @@ import {
   X,
 } from 'lucide-react';
 import {
+  PLANNED_REPLACE_FATE_LABELS,
+  describePlannedMoveDelta,
   ensureProjectVariants,
   formatLength,
   formatPriceCents,
   getActiveVariant,
   getCatalogItemOwnership,
+  getPlannedChangesFor,
   getVariantPlanToBuyEntries,
   type CurrencyCode,
   type VariantPlanEntry,
@@ -66,6 +69,9 @@ export function MobileToBuySheet({
   const updatePlannedItem = useEditorStore((s) => s.updatePlannedItem);
   const updatePlacedItem = useEditorStore((s) => s.updatePlacedItem);
   const markPlannedItemOwned = useEditorStore((s) => s.markPlannedItemOwned);
+  const requestMarkItemOwned = useEditorStore((s) => s.requestMarkItemOwned);
+  const setSelection = useEditorStore((s) => s.setSelection);
+  const setActiveFloor = useEditorStore((s) => s.setActiveFloor);
   const togglePlanItemVisibility = useEditorStore((s) => s.togglePlanItemVisibility);
   const soloPlanItem = useEditorStore((s) => s.soloPlanItem);
   const setAllPlanItemsVisibility = useEditorStore((s) => s.setAllPlanItemsVisibility);
@@ -97,6 +103,46 @@ export function MobileToBuySheet({
     () => (activeVariant ? getVariantPlanToBuyEntries(activeVariant) : []),
     [activeVariant],
   );
+
+  const plannedChangesById = useMemo(() => {
+    const map = new Map<string, ReturnType<typeof getPlannedChangesFor>>();
+    if (!activeVariant) return map;
+    for (const entry of entries) {
+      if (entry.kind !== 'placed') continue;
+      const resolved = getPlannedChangesFor(activeVariant, entry.id);
+      if (resolved.replaces.length > 0 || resolved.moves.length > 0) {
+        map.set(entry.id, resolved);
+      }
+    }
+    return map;
+  }, [activeVariant, entries]);
+
+  const whenItArrives = useMemo(() => {
+    const list: Array<{
+      entry: VariantPlanEntry;
+      changes: ReturnType<typeof getPlannedChangesFor>;
+    }> = [];
+    for (const entry of entries) {
+      if (entry.kind !== 'placed') continue;
+      const changes = plannedChangesById.get(entry.id);
+      if (changes && (changes.replaces.length > 0 || changes.moves.length > 0)) {
+        list.push({ entry, changes });
+      }
+    }
+    return list;
+  }, [entries, plannedChangesById]);
+
+  const selectPlacedEntry = (entry: VariantPlanEntry) => {
+    if (entry.kind !== 'placed' || !entry.floorId) return;
+    if (!entry.visibleOnPlan) {
+      togglePlanItemVisibility(entry.id);
+    }
+    if (normalized && entry.floorId !== normalized.activeFloorId) {
+      setActiveFloor(entry.floorId);
+    }
+    setSelection({ kind: 'item', id: entry.id });
+    onClose();
+  };
 
   const existingGroups = useMemo(() => {
     const set = new Set<string>();
@@ -506,9 +552,15 @@ export function MobileToBuySheet({
                               <div
                                 className={`min-w-0 flex-1 ${isPlaced && !isVisible ? 'opacity-60' : ''}`}
                               >
-                                <div className="truncate text-[13px] font-semibold text-[#18181B]">
+                                <button
+                                  type="button"
+                                  onClick={() => selectPlacedEntry(entry)}
+                                  className={`block max-w-full truncate text-left text-[13px] font-semibold text-[#18181B] ${
+                                    isPlaced ? 'active:text-[#2F5FD0]' : 'cursor-default'
+                                  }`}
+                                >
                                   {entry.name}
-                                </div>
+                                </button>
                                 <div className="mt-0.5 flex items-center gap-1.5 text-[11px] text-[#8C8881]">
                                   {entry.priceCents !== undefined && (
                                     <span className="font-mono-num font-semibold text-[#18181B]">
@@ -525,6 +577,30 @@ export function MobileToBuySheet({
                                     </span>
                                   )}
                                 </div>
+                                {(() => {
+                                  const ch = isPlaced ? plannedChangesById.get(entry.id) : undefined;
+                                  if (!ch) return null;
+                                  const parts: string[] = [];
+                                  if (ch.replaces.length > 0) {
+                                    parts.push(
+                                      `replaces ${ch.replaces.map((r) => r.item.name).join(', ')}`,
+                                    );
+                                  }
+                                  if (ch.moves.length > 0) {
+                                    parts.push(
+                                      `moves ${ch.moves.map((m) => m.item.name).join(', ')}`,
+                                    );
+                                  }
+                                  return (
+                                    <button
+                                      type="button"
+                                      onClick={() => selectPlacedEntry(entry)}
+                                      className="mt-0.5 block max-w-full truncate text-left text-[11px] font-medium text-[#2F5FD0]"
+                                    >
+                                      → {parts.join(' · ')}
+                                    </button>
+                                  );
+                                })()}
                               </div>
 
                               {isPlaced ? (
@@ -661,7 +737,14 @@ export function MobileToBuySheet({
                                         <button
                                           type="button"
                                           onClick={() => {
-                                            markPlannedItemOwned(entry.id, entry.kind);
+                                            if (entry.kind === 'placed') {
+                                              requestMarkItemOwned(entry.id);
+                                              if (plannedChangesById.has(entry.id)) {
+                                                onClose();
+                                              }
+                                            } else {
+                                              markPlannedItemOwned(entry.id, 'unplaced');
+                                            }
                                             setExpandedId(null);
                                           }}
                                           className="inline-flex items-center gap-1 rounded-lg border border-[#1E7F5C]/30 bg-[#E7F5EE] px-2.5 py-1.5 text-[11.5px] font-semibold text-[#1E7F5C]"
@@ -694,6 +777,47 @@ export function MobileToBuySheet({
                   </div>
                 );
               })
+            )}
+
+            {whenItArrives.length > 0 && (
+              <div className="overflow-hidden rounded-2xl border border-[#E5E2DC] bg-white/95">
+                <div className="border-b border-[#EFECE6] bg-[#FAF9F6] px-3 py-2 text-[11px] font-semibold tracking-wider text-[#57534E] uppercase">
+                  When it arrives
+                </div>
+                <div className="divide-y divide-[#F2EFE9] px-3 py-2">
+                  {whenItArrives.map(({ entry, changes }) => (
+                    <div key={`mob-arrives-${entry.id}`} className="py-1.5 first:pt-0 last:pb-0">
+                      <button
+                        type="button"
+                        onClick={() => selectPlacedEntry(entry)}
+                        className="text-left text-[12.5px] font-semibold text-[#18181B] active:text-[#2F5FD0]"
+                      >
+                        {entry.name}
+                      </button>
+                      <ul className="mt-0.5 space-y-0.5 pl-3 text-[11.5px] text-[#57534E]">
+                        {changes.replaces.map((rep) => (
+                          <li key={`mob-rep-${rep.itemId}`}>
+                            {rep.item.name} —{' '}
+                            {PLANNED_REPLACE_FATE_LABELS[rep.fate ?? 'store'].toLowerCase()}
+                          </li>
+                        ))}
+                        {changes.moves.map((mv) => (
+                          <li key={`mob-mv-${mv.itemId}`} className="font-mono-num">
+                            {mv.item.name} —{' '}
+                            {describePlannedMoveDelta(
+                              mv.item.position,
+                              mv.position,
+                              mv.item.rotationDeg,
+                              mv.rotationDeg,
+                              normalized.unitSystem,
+                            )}
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  ))}
+                </div>
+              </div>
             )}
           </div>
         </>

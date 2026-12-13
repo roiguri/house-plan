@@ -212,7 +212,9 @@ export function Mobile3DViewer({ projectId, onBack, onOpenSnap }: Mobile3DViewer
 
   const selectedItem =
     project && activeFloor && selection?.kind === 'item'
-      ? getFloorPlacedItems(project, activeFloor.id).find((i) => i.id === selection.id) ?? null
+      ? getFloorPlacedItems(project, activeFloor.id, { includeHidden: true }).find(
+          (i) => i.id === selection.id,
+        ) ?? null
       : null;
 
   useEffect(() => {

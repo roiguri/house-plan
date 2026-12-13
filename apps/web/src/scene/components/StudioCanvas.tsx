@@ -282,7 +282,7 @@ export function StudioCanvas() {
 
       {/* Planned-changes Pick Mode banner */}
       {plannedChangePickMode && (
-        <div className="pointer-events-auto absolute top-3 left-1/2 z-30 flex -translate-x-1/2 items-center gap-2 rounded-full border border-[#2F5FD0]/40 bg-[#FFFFFF]/96 px-3.5 py-1.5 text-[12px] font-medium text-[#18181B] shadow-md backdrop-blur-xs">
+        <div className="pointer-events-auto absolute top-16 left-1/2 z-30 flex max-w-[calc(100%-1.5rem)] -translate-x-1/2 flex-wrap items-center justify-center gap-2 rounded-full border border-[#2F5FD0]/40 bg-[#FFFFFF]/96 px-3.5 py-1.5 text-[12px] font-medium text-[#18181B] shadow-md backdrop-blur-xs md:top-3">
           <span>
             {plannedChangePickMode.kind === 'replaces'
               ? 'Click an owned item to replace'
@@ -300,7 +300,7 @@ export function StudioCanvas() {
 
       {/* Planned-move ghost editing banner */}
       {editingPlannedMove && (
-        <div className="pointer-events-auto absolute top-3 left-1/2 z-30 flex -translate-x-1/2 items-center gap-2 rounded-full border border-[#2F5FD0]/40 bg-[#FFFFFF]/96 px-3.5 py-1.5 text-[12px] font-medium text-[#18181B] shadow-md backdrop-blur-xs">
+        <div className="pointer-events-auto absolute top-16 left-1/2 z-30 flex max-w-[calc(100%-1.5rem)] -translate-x-1/2 flex-wrap items-center justify-center gap-2 rounded-2xl border border-[#2F5FD0]/40 bg-[#FFFFFF]/96 px-3.5 py-1.5 text-[12px] font-medium text-[#18181B] shadow-md backdrop-blur-xs md:top-3 md:rounded-full">
           <span>
             Drag <strong className="font-semibold text-[#2F5FD0]">{editingMoveItemName ?? 'item'}</strong> ghost to planned spot
           </span>
@@ -334,7 +334,7 @@ export function StudioCanvas() {
 
       {/* Per-item Preview banner */}
       {plannedChangePreviewItemId && !editingPlannedMove && !plannedChangePickMode && (
-        <div className="pointer-events-auto absolute top-3 left-1/2 z-30 flex -translate-x-1/2 items-center gap-2 rounded-full border border-[#1E7F5C]/40 bg-[#E7F5EE]/96 px-3.5 py-1.5 text-[12px] font-medium text-[#1E7F5C] shadow-md backdrop-blur-xs">
+        <div className="pointer-events-auto absolute top-16 left-1/2 z-30 flex max-w-[calc(100%-1.5rem)] -translate-x-1/2 flex-wrap items-center justify-center gap-2 rounded-full border border-[#1E7F5C]/40 bg-[#E7F5EE]/96 px-3.5 py-1.5 text-[12px] font-medium text-[#1E7F5C] shadow-md backdrop-blur-xs md:top-3">
           <Eye className="h-3.5 w-3.5" />
           <span>
             Previewing after buying <strong>{previewItemName ?? 'item'}</strong>

@@ -6,7 +6,7 @@ import { apiClient } from '../../api/client';
 import { useEditorStore } from '../../store/useEditorStore';
 
 const MM_TO_M = 0.001;
-const PAD_MM = 500;
+const PAD_MM = 120;
 const MAX_RENDER_DIM = 1600;
 const DEBOUNCE_MS = 1800;
 

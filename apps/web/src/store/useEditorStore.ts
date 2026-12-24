@@ -136,6 +136,7 @@ export type PlacedItemPatch = Partial<
     | 'currency'
     | 'ownership'
     | 'visibleOnPlan'
+    | 'haEntityId'
     | 'brand'
     | 'store'
     | 'productUrl'

@@ -340,6 +340,7 @@ export const LightFixtureSchema = z.object({
   kelvin: z.number().int().min(1800).max(6500).default(3000),
   beamAngleDeg: z.number().min(15).max(180).default(75),
   enabled: z.boolean().default(true),
+  haEntityId: z.string().trim().min(1).max(120).optional(),
   locked: z.boolean().optional(),
 });
 export type LightFixture = z.infer<typeof LightFixtureSchema>;
@@ -376,6 +377,7 @@ export const MepPointSchema = z.object({
   elevationMm: z.number().int().nonnegative(),
   circuit: z.string().max(60).optional(),
   spec: z.string().max(120).optional(),
+  haEntityId: z.string().trim().min(1).max(120).optional(),
   locked: z.boolean().optional(),
 });
 export type MepPoint = z.infer<typeof MepPointSchema>;
@@ -925,6 +927,7 @@ export const PlacedItemSchema = z
     sourcePhotoUrl: z.string().max(500).optional(),
     modelAsset: ModelAssetConfigSchema.optional(),
     pendingMeshJobId: z.string().min(1).optional(),
+    haEntityId: z.string().trim().min(1).max(120).optional(),
     locked: z.boolean().optional(),
   })
   .superRefine(validateItemVerticalRules);

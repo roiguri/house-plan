@@ -978,7 +978,7 @@ function SinglePlacedItemMesh({
       )}
 
       {(selected || preview) && !ghost && (
-        <group>
+        <group userData={{ haHideInFloorplan: true }}>
           {(selected || draggableGhost) && (!preview || draggableGhost) && (
             <lineSegments geometry={bboxEdges} raycast={() => null}>
               <lineBasicMaterial color={draggableGhost ? '#2F5FD0' : highlightColor} />
@@ -1001,7 +1001,7 @@ function SinglePlacedItemMesh({
       )}
 
       {replacedMarker && !selected && !ghost && !preview && (
-        <group>
+        <group userData={{ haHideInFloorplan: true }}>
           <lineSegments geometry={bboxEdges} raycast={() => null}>
             <lineBasicMaterial color="#C83232" />
           </lineSegments>
@@ -1010,7 +1010,7 @@ function SinglePlacedItemMesh({
       )}
 
       {pickHovered && pickEligible && !ghost && !preview && (
-        <group>
+        <group userData={{ haHideInFloorplan: true }}>
           <lineSegments geometry={bboxEdges} raycast={() => null}>
             <lineBasicMaterial color={pickKind === 'replaces' ? '#C83232' : '#2F5FD0'} />
           </lineSegments>

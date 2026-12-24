@@ -1,12 +1,12 @@
 import { useEffect, useRef } from 'react';
 import { useThree } from '@react-three/fiber';
 import * as THREE from 'three';
-import { getFloorPlacedItems, getPlacedItemOwnership, type Floor } from '@house-plan/shared';
+import { type Floor } from '@house-plan/shared';
 import { apiClient } from '../../api/client';
 import { useEditorStore } from '../../store/useEditorStore';
 
 const MM_TO_M = 0.001;
-const PAD_MM = 120;
+const PAD_MM = 150;
 const MAX_RENDER_DIM = 1600;
 const DEBOUNCE_MS = 1800;
 
@@ -56,9 +56,6 @@ export function HaFloorplanCapture({ activeFloor, activeElevationMm }: HaFloorpl
       inFlightRef.current = true;
 
       try {
-        const items = getFloorPlacedItems(project, activeFloor.id).filter(
-          (item) => getPlacedItemOwnership(item) !== 'to_buy',
-        );
         let minX = Number.POSITIVE_INFINITY;
         let maxX = Number.NEGATIVE_INFINITY;
         let minZ = Number.POSITIVE_INFINITY;
@@ -71,17 +68,13 @@ export function HaFloorplanCapture({ activeFloor, activeElevationMm }: HaFloorpl
           if (z > maxZ) maxZ = z;
         };
 
+        // Frame strictly to the apartment walls so stray/off-plan items never add empty margins.
         for (const w of activeFloor.walls) {
           const pad = Math.ceil(w.thicknessMm / 2);
           include(w.start.x - pad, w.start.z - pad);
           include(w.start.x + pad, w.start.z + pad);
           include(w.end.x - pad, w.end.z - pad);
           include(w.end.x + pad, w.end.z + pad);
-        }
-        for (const item of items) {
-          const halfSpan = Math.ceil(Math.hypot(item.widthMm, item.depthMm) / 2);
-          include(item.position.x - halfSpan, item.position.z - halfSpan);
-          include(item.position.x + halfSpan, item.position.z + halfSpan);
         }
 
         if (!Number.isFinite(minX) || !Number.isFinite(minZ)) return;

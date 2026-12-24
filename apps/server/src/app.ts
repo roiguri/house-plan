@@ -16,6 +16,7 @@ import { registerWindowPresetRoutes } from './routes/windowPresets.js';
 import { registerMaterialRoutes, seedStarterMaterials } from './routes/materials.js';
 import { registerProjectRoutes } from './routes/projects.js';
 import { registerShareRoutes } from './routes/shares.js';
+import { registerHaExportRoutes } from './routes/haExport.js';
 
 export interface BuildServerOptions {
   dbPath?: string;
@@ -66,6 +67,7 @@ export async function buildServer(options: BuildServerOptions = {}): Promise<App
   registerAiRoutes(app, db, assetsDir);
   registerCompanionRoutes(app, db, assetsDir);
   registerShareRoutes(app, db);
+  registerHaExportRoutes(app, db, assetsDir);
 
   const webDistDir =
     options.webDistDir === undefined ? defaults.webDistDir : options.webDistDir;

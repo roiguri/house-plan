@@ -2989,6 +2989,23 @@ export function RightInspector() {
               disabled={isLocked}
               onChangeMm={(mm) => updateLightFixture(selectedLight.id, { elevationMm: mm })}
             />
+            <div>
+              <label className="mb-1 block text-[11px] font-medium text-[#57534E]">
+                Home Assistant Entity ID
+              </label>
+              <input
+                type="text"
+                disabled={isLocked}
+                value={selectedLight.haEntityId ?? ''}
+                onChange={(e) =>
+                  updateLightFixture(selectedLight.id, {
+                    haEntityId: e.target.value.trim() || undefined,
+                  })
+                }
+                placeholder="light.living_room"
+                className="w-full rounded-md border border-[#E5E2DC] bg-[#F7F6F3] px-2.5 py-1.5 font-mono text-[11.5px] text-[#18181B]"
+              />
+            </div>
             <div className="border-t border-[#E5E2DC] pt-3">
               <button
                 type="button"
@@ -3080,6 +3097,23 @@ export function RightInspector() {
               </div>
 
               {/* IEC 60 cm Wet-Zone Clearance Check */}
+              <div>
+                <label className="mb-1 block text-[11px] font-medium text-[#57534E]">
+                  Home Assistant Entity ID
+                </label>
+                <input
+                  type="text"
+                  disabled={isLocked}
+                  value={selectedMep.haEntityId ?? ''}
+                  onChange={(e) =>
+                    updateMepPoint(selectedMep.id, {
+                      haEntityId: e.target.value.trim() || undefined,
+                    })
+                  }
+                  placeholder="switch.main_boiler"
+                  className="w-full rounded-md border border-[#E5E2DC] bg-[#F7F6F3] px-2 py-1 font-mono text-[11.5px] text-[#18181B]"
+                />
+              </div>
               {wetConflicts.length > 0 ? (
                 <div className="flex items-start gap-2 rounded-lg border border-[#C83232]/30 bg-[#C83232]/8 p-2.5 text-[11.5px] text-[#C83232]">
                   <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
@@ -3529,6 +3563,24 @@ export function RightInspector() {
               </div>
 
               <PlannedChangesSection item={selectedItem} />
+
+              <div className="border-t border-[#E5E2DC] pt-3">
+                <label className="mb-1 block text-[11px] font-medium text-[#57534E]">
+                  Home Assistant Entity ID
+                </label>
+                <input
+                  type="text"
+                  disabled={isLocked}
+                  value={selectedItem.haEntityId ?? ''}
+                  onChange={(e) =>
+                    updatePlacedItem(selectedItem.id, {
+                      haEntityId: e.target.value.trim() || undefined,
+                    })
+                  }
+                  placeholder="climate.living_room_ac"
+                  className="w-full rounded-md border border-[#E5E2DC] bg-[#F7F6F3] px-2.5 py-1.5 font-mono text-[11.5px] text-[#18181B]"
+                />
+              </div>
 
               <div className="grid grid-cols-2 gap-2 border-t border-[#E5E2DC] pt-3.5">
                 <button

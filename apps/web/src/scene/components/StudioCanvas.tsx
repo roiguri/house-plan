@@ -24,6 +24,7 @@ import { CadOverlays3D } from './CadOverlays3D';
 import { InteractionLayer } from './InteractionLayer';
 import { WalkPegmanLayer } from './WalkPegmanLayer';
 import { ProjectionSync, SceneHtmlOverlay } from './SceneHtmlOverlay';
+import { HaFloorplanCapture } from './HaFloorplanCapture';
 import { CoverFrameOverlay } from '../../components/CoverFrameOverlay';
 
 const MM_TO_M = 0.001;
@@ -183,6 +184,7 @@ export function StudioCanvas() {
 
         <SceneCameraRig />
         <ProjectionSync />
+        <HaFloorplanCapture activeFloor={activeFloor} activeElevationMm={activeElevationMm} />
 
         {/* Matte warm alabaster drafting plane at active floor elevation */}
         <mesh

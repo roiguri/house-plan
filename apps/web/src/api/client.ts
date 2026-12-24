@@ -171,6 +171,31 @@ export const apiClient = {
     });
   },
 
+  uploadHaFloorplanRender(
+    projectId: string,
+    file: Blob,
+    bounds: {
+      floorId: string;
+      minX: number;
+      maxX: number;
+      minZ: number;
+      maxZ: number;
+      widthPx: number;
+      heightPx: number;
+    },
+  ): Promise<{ ok: boolean; imageUrl: string }> {
+    const formData = new FormData();
+    formData.append('bounds', JSON.stringify(bounds));
+    formData.append('file', file, 'ha-floorplan.png');
+    return requestJson<{ ok: boolean; imageUrl: string }>(
+      `/api/projects/${encodeURIComponent(projectId)}/ha-floorplan-render`,
+      {
+        method: 'PUT',
+        body: formData,
+      },
+    );
+  },
+
   async uploadBlueprint(
     projectId: string,
     file: Blob,

@@ -883,6 +883,9 @@ function SinglePlacedItemMesh({
 
   return (
     <group
+      userData={{
+        haHideInFloorplan: Boolean(ghost || preview || getPlacedItemOwnership(item) === 'to_buy'),
+      }}
       position={[
         item.position.x * MM_TO_M,
         (item.elevationMm - (item.hangBelowMm ?? 0)) * MM_TO_M,
